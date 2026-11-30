@@ -74,7 +74,7 @@ void main() {
 
   for (final method in TaxMethod.values) {
     testWidgets(
-        '${method.name} menus render and Home opens the review-filtered Trips tab',
+        '${method.name} menus render and Home navigates Review, Records, and Pack',
         (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -84,31 +84,36 @@ void main() {
       final key = GlobalKey();
       await tester.pumpWidget(wrap(state, key));
       await tester.pumpAndSettle();
-      expect(find.text('Review trips').hitTestable(), findsOneWidget);
+      expect(find.text('Review records').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
       await capture(tester, key, '${method.name}-home');
 
-      await tester.tap(find.text('Review trips').hitTestable());
+      await tester.tap(find.text('Review records').hitTestable());
       await tester.pumpAndSettle();
-      final ledger = tester.widget<TripsLedgerTab>(find.byType(TripsLedgerTab));
-      expect(ledger.initialFilter, 'Needs review');
-      expect(ledger.initialVehicleId, state.primaryVehicle!.id);
-      expect(ledger.financialYear, state.activeTaxRule.financialYear);
+      expect(
+        tester
+            .widget<ScaffoldBottomNavBar>(find.byType(ScaffoldBottomNavBar))
+            .currentIndex,
+        1,
+      );
+      expect(tester.takeException(), isNull);
+      await capture(tester, key, '${method.name}-review');
+
+      await tester.tap(find.text('Records').hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.byType(TripsLedgerTab), findsOneWidget);
       expect(find.byType(ScaffoldBottomNavBar), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await capture(tester, key, '${method.name}-trips-review');
-
-      await tester.tap(find.text('All').hitTestable());
-      await tester.pumpAndSettle();
       await capture(tester, key, '${method.name}-trips');
-      await tester.tap(find.text('Tax').hitTestable());
+
+      await tester.tap(find.text('Pack').hitTestable());
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await capture(tester, key, '${method.name}-tax');
 
       await tester.tap(find.text('Home').hitTestable());
       await tester.pumpAndSettle();
-      final summary = find.text('View tax summary →');
+      final summary = find.text('Open accountant pack');
       await tester.scrollUntilVisible(summary, 280,
           scrollable: find
               .descendant(
@@ -122,7 +127,7 @@ void main() {
           reason: 'Tax summary stays in the main navigation.');
       final nav = tester
           .widget<ScaffoldBottomNavBar>(find.byType(ScaffoldBottomNavBar));
-      expect(nav.currentIndex, method == TaxMethod.centsPerKm ? 2 : 3);
+      expect(nav.currentIndex, 3);
       expect(tester.takeException(), isNull);
     });
 
@@ -135,7 +140,7 @@ void main() {
       await tester.pumpWidget(wrap(state, GlobalKey(), scale: 2));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'Home at 200% text size');
-      for (final label in ['Trips', 'Tax']) {
+      for (final label in ['Review', 'Records', 'Pack']) {
         await tester.tap(find.text(label).hitTestable().last);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull,
@@ -157,7 +162,7 @@ void main() {
     state.selectVehicle('audit');
     await tester.pumpWidget(wrap(state, GlobalKey()));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Review trips').hitTestable());
+    await tester.tap(find.text('Records').hitTestable());
     await tester.pumpAndSettle();
     state.selectVehicle('second');
     await tester.pumpAndSettle();

@@ -27,9 +27,9 @@ class ScaffoldBottomNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     const destinations = <(String, IconData)>[
       ('Home', AppIcons.home),
-      ('Review', Icons.fact_check_outlined),
-      ('Records', AppIcons.trips),
-      ('Pack', AppIcons.tax),
+      ('Trips', AppIcons.trips),
+      ('Expenses', Icons.receipt_long_outlined),
+      ('Tax', AppIcons.tax),
     ];
 
     return Material(
@@ -75,13 +75,9 @@ class ScaffoldBottomNavBar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Container(
+              SizedBox(
                 width: 48,
                 height: 32,
-                decoration: BoxDecoration(
-                  color: selected ? AppColor.brandTint : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
-                ),
                 child: Icon(destination.$2,
                     size: 22,
                     color: selected ? AppColor.brand : AppColor.inkMuted),

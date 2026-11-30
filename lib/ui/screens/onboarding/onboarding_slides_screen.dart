@@ -6,9 +6,9 @@ import '../../../core/theme/app_space.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../widgets/kiloclaim_brand_lockup.dart';
 import '../../widgets/tactile_primary_button.dart';
-import 'widgets/welcome_trip_preview.dart';
+import 'widgets/welcome_evidence_preview.dart';
 
-/// A brief, explorable introduction before account and vehicle setup.
+/// A brief introduction before account and vehicle setup.
 class OnboardingSlidesScreen extends StatefulWidget {
   final VoidCallback onComplete;
   const OnboardingSlidesScreen({super.key, required this.onComplete});
@@ -24,11 +24,6 @@ class _OnboardingSlidesScreenState extends State<OnboardingSlidesScreen>
     duration: AppMotion.welcome,
   );
   bool _started = false;
-
-  @override
-  void initState() {
-    super.initState();
-  }
 
   @override
   void didChangeDependencies() {
@@ -76,56 +71,49 @@ class _OnboardingSlidesScreenState extends State<OnboardingSlidesScreen>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) =>
-                          SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(
-                            S.xl, S.xl, S.xl, S.lg),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            minHeight: constraints.maxHeight - S.xl - S.lg,
-                          ),
-                          child: IntrinsicHeight(
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(
+                              S.xl, S.lg, S.xl, S.xxl),
+                          sliver: SliverToBoxAdapter(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 KiloClaimBrandLockup(
                                     compact: false, markProgress: _entrance),
-                                SizedBox(
-                                    height:
-                                        MediaQuery.textScalerOf(context)
-                                                    .scale(1) >
-                                                1.3
-                                            ? S.lg
-                                            : S.xxxl),
+                                const SizedBox(height: S.xxl),
                                 _reveal(
-                                  Text(
-                                    'Drives logged automatically.\nReceipts linked in one tap.',
-                                    style: AppType.title,
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Knock off without\nthe paperwork chase.',
+                                        style: AppType.title,
+                                      ),
+                                      const SizedBox(height: S.sm),
+                                      Text(
+                                        'Site trips and receipts, together for your accountant.',
+                                        style: AppType.body
+                                            .copyWith(color: AppColor.inkMuted),
+                                      ),
+                                    ],
                                   ),
                                   0.1,
-                                ),
-                                const SizedBox(height: S.sm),
-                                _reveal(
-                                  Text(
-                                    'KiloClaim records your site trips in the background and keeps every receipt with the job.',
-                                    style: AppType.body
-                                        .copyWith(color: AppColor.inkMuted),
-                                  ),
-                                  0.15,
-                                ),
-                                const SizedBox(height: S.xxl),
-                                Expanded(
-                                  child: _reveal(
-                                    WelcomeTripPreview(progress: _entrance),
-                                    0.22,
-                                  ),
                                 ),
                               ],
                             ),
                           ),
                         ),
-                      ),
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(horizontal: S.xl),
+                          sliver: SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: WelcomeEvidencePreview(progress: _entrance),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   Padding(
@@ -133,6 +121,15 @@ class _OnboardingSlidesScreenState extends State<OnboardingSlidesScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColor.ink,
+                            minimumSize: const Size(48, 48),
+                          ),
+                          onPressed: () => showWelcomeEvidenceDetails(context),
+                          child: const Text('See what goes in the pack'),
+                        ),
+                        const SizedBox(height: S.sm),
                         TactilePrimaryButton(
                           label: 'Get started',
                           baseColor: AppColor.brand,

@@ -25,14 +25,18 @@ import UserNotifications
     private let parkedRegionIdentifier = "KiloClaimParkedGeofence"
 
     private let parkedGeofenceRadiusMeters: CLLocationDistance = 200.0
-    private let disconnectGraceSeconds: TimeInterval = 180.0
+    private let disconnectGraceSeconds: TimeInterval = 90.0
     private let stationaryAutoStopSeconds: TimeInterval = 240.0
 
     private var powerState: PowerState = .deepSleep
     private var disconnectGraceWorkItem: DispatchWorkItem?
     private var isAutomotiveConfirmed = false
     private var isTargetBluetoothConnected = false
+    private var isCarPlayConnected = false
+    private var isBluetoothHfpConnected = false
     private var tripTriggeredByBluetooth = false
+    private var tripConfidence: Double = 0.55
+    private var tripDetectionSource: String = "motionAutomotiveOnly"
 
     private var startLocation: CLLocation?
     private var lastLocation: CLLocation?
@@ -136,6 +140,7 @@ import UserNotifications
         if activity.automotive && activity.confidence != .low {
             isAutomotiveConfirmed = true
             cancelDisconnectGraceTimer()
+            updateTripFusionConfidence()
 
             if powerState == .armed {
                 NSLog("[KiloClaim Native] CoreMotion automotive confirmed after geofence exit. Starting drive.")
@@ -143,7 +148,7 @@ import UserNotifications
             }
         } else if activity.walking || activity.stationary {
             isAutomotiveConfirmed = false
-            if powerState == .activeDriving && !isTargetBluetoothConnected && activity.walking && activity.confidence == .high {
+            if powerState == .activeDriving && !isTargetBluetoothConnected && !isCarPlayConnected && activity.walking && activity.confidence == .high {
                 scheduleDisconnectGraceTimer()
             }
         }
@@ -158,40 +163,66 @@ import UserNotifications
     }
 
     private func checkActiveAudioRoute() {
-        let defaults = UserDefaults.standard
-        guard let targetName = defaults.string(forKey: userDefaultsKeyTargetBT), !targetName.isEmpty else {
-            isTargetBluetoothConnected = false
-            return
-        }
-
         let route = AVAudioSession.sharedInstance().currentRoute
-        let allPorts = route.outputs + route.inputs
-        let bluetoothPortTypes: Set<AVAudioSession.Port> = [
-            .bluetoothHFP,
-            .bluetoothA2DP,
-            .bluetoothLE,
-            .carAudio
-        ]
+        let outputs = route.outputs
 
-        let connected = allPorts.contains { port in
-            guard bluetoothPortTypes.contains(port.portType) else { return false }
-            let portNameLower = port.portName.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-            return portNameLower == targetName || portNameLower.contains(targetName)
+        isCarPlayConnected = outputs.contains { $0.portType == .carAudio }
+        isBluetoothHfpConnected = outputs.contains { $0.portType == .bluetoothHFP }
+
+        let defaults = UserDefaults.standard
+        let targetName = defaults.string(forKey: userDefaultsKeyTargetBT)
+        var targetMatched = false
+
+        if let targetName = targetName, !targetName.isEmpty {
+            let allPorts = outputs + route.inputs
+            let bluetoothPortTypes: Set<AVAudioSession.Port> = [
+                .bluetoothHFP,
+                .bluetoothA2DP,
+                .bluetoothLE,
+                .carAudio
+            ]
+
+            targetMatched = allPorts.contains { port in
+                guard bluetoothPortTypes.contains(port.portType) else { return false }
+                let portNameLower = port.portName.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+                return portNameLower == targetName || portNameLower.contains(targetName)
+            }
         }
 
-        isTargetBluetoothConnected = connected
+        isTargetBluetoothConnected = targetMatched
+        updateTripFusionConfidence()
 
-        if connected {
+        let hasVehicleRoute = targetMatched || isCarPlayConnected || (isBluetoothHfpConnected && isAutomotiveConfirmed)
+        if hasVehicleRoute {
             cancelDisconnectGraceTimer()
             if powerState == .deepSleep || powerState == .armed {
-                NSLog("[KiloClaim Native] Classic BT / CarPlay route connected (\(targetName)). Starting autonomous trip.")
-                startNativeRecording(triggeredByBluetooth: true, seedLocation: parkedAnchorLocation)
+                NSLog("[KiloClaim Native] Vehicle audio route connected (CarPlay=\(isCarPlayConnected), HFP=\(isBluetoothHfpConnected), targetBT=\(targetMatched)). Starting autonomous trip.")
+                startNativeRecording(triggeredByBluetooth: targetMatched || isCarPlayConnected || isBluetoothHfpConnected, seedLocation: parkedAnchorLocation)
             } else if powerState == .disconnectGrace {
                 powerState = .activeDriving
-                tripTriggeredByBluetooth = true
+                tripTriggeredByBluetooth = targetMatched || isCarPlayConnected || isBluetoothHfpConnected
             }
         } else if powerState == .activeDriving && tripTriggeredByBluetooth {
             scheduleDisconnectGraceTimer()
+        }
+    }
+
+    private func evaluateSensorFusion() -> (confidence: Double, detectionSource: String) {
+        if isCarPlayConnected {
+            return (0.95, "carPlayAudioRoute")
+        }
+        if isBluetoothHfpConnected && isAutomotiveConfirmed {
+            return (0.85, "bluetoothHfpWithMotion")
+        }
+        return (0.55, "motionAutomotiveOnly")
+    }
+
+    private func updateTripFusionConfidence() {
+        guard powerState == .activeDriving || powerState == .disconnectGrace else { return }
+        let fusion = evaluateSensorFusion()
+        if fusion.confidence >= tripConfidence {
+            tripConfidence = fusion.confidence
+            tripDetectionSource = fusion.detectionSource
         }
     }
 
@@ -202,12 +233,12 @@ import UserNotifications
         powerState = .disconnectGrace
         if disconnectGraceWorkItem != nil { return }
 
-        NSLog("[KiloClaim Native] Vehicle stop/disconnect detected. Starting 3-minute grace window.")
+        NSLog("[KiloClaim Native] Vehicle stop/disconnect detected. Starting 90-second grace window.")
         let workItem = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
             self.disconnectGraceWorkItem = nil
-            if self.powerState == .disconnectGrace && !self.isAutomotiveConfirmed && !self.isTargetBluetoothConnected {
-                NSLog("[KiloClaim Native] 3-minute grace elapsed. Finalizing native trip.")
+            if self.powerState == .disconnectGrace && !self.isAutomotiveConfirmed && !self.isTargetBluetoothConnected && !self.isCarPlayConnected {
+                NSLog("[KiloClaim Native] 90-second grace elapsed. Finalizing native trip.")
                 self.finalizeNativeTrip()
             } else if self.powerState == .disconnectGrace {
                 self.scheduleDisconnectGraceTimer()
@@ -343,6 +374,9 @@ import UserNotifications
         stationarySince = nil
         accumulatedDistanceMeters = 0.0
         tripStartTime = Date()
+        let initialFusion = evaluateSensorFusion()
+        tripConfidence = initialFusion.confidence
+        tripDetectionSource = initialFusion.detectionSource
 
         DispatchQueue.main.async {
             self.clearParkedGeofence()
@@ -356,11 +390,15 @@ import UserNotifications
         guard powerState == .activeDriving || powerState == .disconnectGrace else { return }
         cancelDisconnectGraceTimer()
         let finalAnchor = lastLocation ?? locationManager?.location
-        let btMatched = tripTriggeredByBluetooth || isTargetBluetoothConnected
+        let btMatched = tripTriggeredByBluetooth || isTargetBluetoothConnected || isCarPlayConnected
+        let finalConfidence = tripConfidence
+        let finalDetectionSource = tripDetectionSource
 
         powerState = .deepSleep
         stationarySince = nil
         tripTriggeredByBluetooth = false
+        tripConfidence = 0.55
+        tripDetectionSource = "motionAutomotiveOnly"
 
         DispatchQueue.main.async {
             self.locationManager?.stopUpdatingLocation()
@@ -383,7 +421,9 @@ import UserNotifications
             "endLatitude": lastLocation?.coordinate.latitude ?? 0.0,
             "endLongitude": lastLocation?.coordinate.longitude ?? 0.0,
             "source": btMatched ? "native_bluetooth_auto" : "native_motion_geofence",
-            "vehicleBluetoothMatched": btMatched
+            "vehicleBluetoothMatched": btMatched,
+            "confidence": finalConfidence,
+            "detectionSource": finalDetectionSource
         ]
 
         var existing = UserDefaults.standard.array(forKey: userDefaultsKeyCompletedTrips) as? [[String: Any]] ?? []

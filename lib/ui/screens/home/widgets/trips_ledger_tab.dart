@@ -705,7 +705,7 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
     final requiresDate =
         scopedStartYear != null && scopedStartYear != currentYear.startYear;
     final initialDate =
-        requiresDate ? AtoFinancialYear(scopedStartYear!).startDate : null;
+        requiresDate ? AtoFinancialYear(scopedStartYear).startDate : null;
     Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => vehicle?.taxMethod == TaxMethod.logbook
             ? LogbookTripEntryScreen(

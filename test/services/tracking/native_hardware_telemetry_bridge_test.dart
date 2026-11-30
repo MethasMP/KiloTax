@@ -36,6 +36,7 @@ void main() {
     });
 
     tearDown(() {
+      NativeHardwareTelemetryBridge.testOverrideIsMobileHost = null;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null);
     });
@@ -46,6 +47,46 @@ void main() {
       // On non-iOS platform tests, verify graceful fallback or simulated response
       final trips = await bridge.fetchCompletedNativeTrips();
       expect(trips, isA<List<Map<String, dynamic>>>());
+    });
+
+    test('Normalizes detectionSource, confidence, and requiresReview for native trips', () async {
+      NativeHardwareTelemetryBridge.testOverrideIsMobileHost = true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'getCompletedNativeTrips') {
+          return [
+            {
+              'id': 'trip_motion_only',
+              'detectionSource': 'motionAutomotiveOnly',
+            },
+            {
+              'id': 'trip_carplay',
+              'detectionSource': 'carPlayAudioRoute',
+            },
+            {
+              'id': 'trip_bluetooth',
+              'detectionSource': 'bluetoothCarAudio',
+            },
+          ];
+        }
+        return null;
+      });
+
+      final bridge = NativeHardwareTelemetryBridge();
+      final trips = await bridge.fetchCompletedNativeTrips();
+
+      expect(trips.length, 3);
+      expect(trips[0]['detectionSource'], 'motionAutomotiveOnly');
+      expect(trips[0]['confidence'], 0.55);
+      expect(trips[0]['requiresReview'], isTrue);
+
+      expect(trips[1]['detectionSource'], 'carPlayAudioRoute');
+      expect(trips[1]['confidence'], 0.95);
+      expect(trips[1]['requiresReview'], isFalse);
+
+      expect(trips[2]['detectionSource'], 'bluetoothCarAudio');
+      expect(trips[2]['confidence'], 0.92);
+      expect(trips[2]['requiresReview'], isFalse);
     });
   });
 }

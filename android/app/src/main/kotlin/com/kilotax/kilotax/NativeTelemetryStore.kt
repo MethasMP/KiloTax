@@ -1,6 +1,7 @@
 package com.kiloclaim.kiloclaim
 
 import android.Manifest
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.content.Context
 import android.content.pm.PackageManager
@@ -19,6 +20,10 @@ object NativeTelemetryStore {
     private const val KEY_TARGET_BT_NAME = "kiloclaim_native_target_bt_name"
     private const val KEY_TARGET_BT_UUID = "kiloclaim_native_target_bt_uuid"
     private const val KEY_COMPLETED_TRIPS = "kiloclaim_native_completed_trips"
+
+    const val HYSTERESIS_WINDOW_MS = 90_000L
+    private const val CONFIDENCE_BLUETOOTH_CAR_AUDIO = 0.92
+    private const val CONFIDENCE_MOTION_AUTOMOTIVE_ONLY = 0.55
 
     fun setTargetBluetoothTarget(context: Context, name: String?, uuid: String?) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -44,7 +49,23 @@ object NativeTelemetryStore {
         return !name.isNullOrBlank() || !uuid.isNullOrBlank()
     }
 
+    fun isCarAudioDevice(context: Context, device: BluetoothDevice): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+            ) {
+                false
+            } else {
+                device.bluetoothClass?.deviceClass == BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO
+            }
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
     fun matchesTargetDevice(context: Context, device: BluetoothDevice): Boolean {
+        if (isCarAudioDevice(context, device)) return true
+
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val targetName = prefs.getString(KEY_TARGET_BT_NAME, null)
         val targetUuid = prefs.getString(KEY_TARGET_BT_UUID, null)
@@ -98,6 +119,9 @@ object NativeTelemetryStore {
             put("endLongitude", endLng)
             put("source", if (vehicleBluetoothMatched) "native_bluetooth_auto" else "native_motion_geofence")
             put("vehicleBluetoothMatched", vehicleBluetoothMatched)
+            put("isCarAudio", vehicleBluetoothMatched)
+            put("detectionSource", if (vehicleBluetoothMatched) "bluetoothCarAudio" else "motionAutomotiveOnly")
+            put("confidence", if (vehicleBluetoothMatched) CONFIDENCE_BLUETOOTH_CAR_AUDIO else CONFIDENCE_MOTION_AUTOMOTIVE_ONLY)
         }
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -122,6 +146,16 @@ object NativeTelemetryStore {
         val list = mutableListOf<Map<String, Any>>()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
+            val btMatched = obj.optBoolean("vehicleBluetoothMatched", true)
+            val detectionSource = obj.optString(
+                "detectionSource",
+                if (btMatched) "bluetoothCarAudio" else "motionAutomotiveOnly"
+            )
+            val confidence = obj.optDouble(
+                "confidence",
+                if (btMatched) CONFIDENCE_BLUETOOTH_CAR_AUDIO else CONFIDENCE_MOTION_AUTOMOTIVE_ONLY
+            )
+            val isCarAudio = obj.optBoolean("isCarAudio", btMatched)
             list.add(
                 mapOf(
                     "id" to obj.optString("id"),
@@ -133,7 +167,10 @@ object NativeTelemetryStore {
                     "endLatitude" to obj.optDouble("endLatitude", 0.0),
                     "endLongitude" to obj.optDouble("endLongitude", 0.0),
                     "source" to obj.optString("source", "native_bluetooth_auto"),
-                    "vehicleBluetoothMatched" to obj.optBoolean("vehicleBluetoothMatched", true)
+                    "vehicleBluetoothMatched" to btMatched,
+                    "isCarAudio" to isCarAudio,
+                    "detectionSource" to detectionSource,
+                    "confidence" to confidence
                 )
             )
         }

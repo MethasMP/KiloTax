@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:kiloclaim/services/tracking/trip_boundary_fusion.dart';
 
 /// Dart bridge to iOS/Android Native background telemetry daemons.
 /// Handles Bluetooth State Restoration / ACL BroadcastReceiver and native GPS logging.
@@ -53,7 +54,20 @@ class NativeHardwareTelemetryBridge {
           await _channel.invokeMethod<List<dynamic>>('getCompletedNativeTrips');
       if (raw == null || raw.isEmpty) return [];
 
-      return raw.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+      return raw.map((item) {
+        final map = Map<String, dynamic>.from(item as Map);
+        final rawSource = map['detectionSource'] as String?;
+        final DetectionSource source = DetectionSource.values.firstWhere(
+          (e) => e.name == rawSource,
+          orElse: () => DetectionSource.manual,
+        );
+        map['detectionSource'] = rawSource ?? DetectionSource.manual.name;
+        final double confidence = (map['confidence'] as num?)?.toDouble() ??
+            TripBoundaryFusion.confidenceFor(source);
+        map['confidence'] = confidence;
+        map['requiresReview'] = TripBoundaryFusion.requiresReview(confidence);
+        return map;
+      }).toList();
     } on MissingPluginException {
       // Graceful fallback during tests or simulator runs without native host
       return [];

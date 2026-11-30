@@ -191,6 +191,19 @@ class AccountantHandoffService {
     }
 
     final reviewIssues = <String>[];
+    if (effectiveTaxpayerName.trim().isEmpty) {
+      reviewIssues
+          .add('Taxpayer full name is missing (required for ATO summary).');
+    }
+    if (vehicle.regoPlate.trim().isEmpty) {
+      reviewIssues.add('Vehicle registration (Rego) is missing.');
+    }
+    if (vehicle.make.trim().isEmpty && vehicle.model.trim().isEmpty) {
+      reviewIssues.add('Vehicle make and model are missing.');
+    }
+    if (!isCpk && vehicle.logbookStartDate == null) {
+      reviewIssues.add('12-week logbook start date is missing.');
+    }
     if (unspecifiedTrips > 0) {
       reviewIssues
           .add('$unspecifiedTrips business trips have unspecified purpose.');

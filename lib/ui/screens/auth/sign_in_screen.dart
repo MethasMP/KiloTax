@@ -80,7 +80,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.light.copyWith(
+        value: SystemUiOverlayStyle.dark.copyWith(
           statusBarColor: Colors.transparent,
           systemNavigationBarColor: AppColor.canvas,
           systemNavigationBarIconBrightness: Brightness.dark,
@@ -88,301 +88,284 @@ class _SignInScreenState extends State<SignInScreen> {
         child: PopScope(
           canPop: !_isBusy,
           child: Scaffold(
-            backgroundColor: AppColor.surfaceNavy,
+            backgroundColor: AppColor.canvas,
             body: SafeArea(
-              bottom: false,
-              child: Center(
+              child: Align(
+                alignment: Alignment.topCenter,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 560),
-                  child: LayoutBuilder(builder: (context, constraints) {
-                    return SingleChildScrollView(
-                      child: ConstrainedBox(
-                        constraints:
-                            BoxConstraints(minHeight: constraints.maxHeight),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _buildHero(context,
-                                compact: constraints.maxHeight < 600 ||
-                                    MediaQuery.textScalerOf(context).scale(1) >
-                                        1.3),
-                            Container(
-                              padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
-                              decoration: const BoxDecoration(
-                                color: AppColor.canvas,
-                                borderRadius: BorderRadius.vertical(
-                                    top: Radius.circular(32)),
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+                        sliver:
+                            SliverToBoxAdapter(child: _buildHeader(context)),
+                      ),
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                        sliver: SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (MediaQuery.sizeOf(context).height >= 680 &&
+                                  MediaQuery.textScalerOf(context).scale(1) <=
+                                      1.3)
+                                const Expanded(
+                                  child: Padding(
+                                    padding: EdgeInsets.only(bottom: 24),
+                                    child: _BackupIllustration(),
+                                  ),
+                                )
+                              else
+                                const Spacer(),
+                              Text('Back up your tax records',
+                                  style: MediaQuery.textScalerOf(context)
+                                              .scale(1) >
+                                          1.3
+                                      ? AppType.titleSmall
+                                      : AppType.title),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Sign in to back up your site trips and receipts.',
+                                style: AppType.body
+                                    .copyWith(color: AppColor.inkMuted),
                               ),
-                              child: SafeArea(
-                                top: false,
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    const Text('Get started with KiloClaim',
-                                        style: AppType.titleSmall),
-                                    const SizedBox(height: 8),
-                                    const Text(
-                                        'Back up your trips and receipts.',
-                                        style: AppType.secondary),
-                                    const SizedBox(height: 24),
-                                    ConstrainedBox(
-                                      key: const ValueKey('sign-in-apple'),
-                                      constraints:
-                                          const BoxConstraints(minHeight: 52),
-                                      child: ElevatedButton(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: AppColors.deepNavy,
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 16, vertical: 16),
-                                          disabledBackgroundColor: AppColors
-                                              .deepNavy
-                                              .withValues(alpha: 0.6),
-                                          disabledForegroundColor: Colors.white
-                                              .withValues(alpha: 0.6),
-                                          shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(14)),
-                                          elevation: 0,
-                                        ),
-                                        onPressed: _isSigningInApple ||
-                                                _isSigningInGoogle
-                                            ? null
-                                            : () async {
-                                                HapticFeedback.mediumImpact();
-                                                setState(() =>
-                                                    _isSigningInApple = true);
-                                                final appState =
-                                                    context.read<AppState>();
-                                                bool navigatedOptimistically =
-                                                    false;
+                              const SizedBox(height: 20),
+                              ConstrainedBox(
+                                key: const ValueKey('sign-in-apple'),
+                                constraints:
+                                    const BoxConstraints(minHeight: 52),
+                                child: ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.deepNavy,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 16, vertical: 16),
+                                    disabledBackgroundColor: AppColors.deepNavy
+                                        .withValues(alpha: 0.6),
+                                    disabledForegroundColor:
+                                        Colors.white.withValues(alpha: 0.6),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(14)),
+                                    elevation: 0,
+                                  ),
+                                  onPressed: _isSigningInApple ||
+                                          _isSigningInGoogle
+                                      ? null
+                                      : () async {
+                                          HapticFeedback.mediumImpact();
+                                          setState(
+                                              () => _isSigningInApple = true);
+                                          final appState =
+                                              context.read<AppState>();
+                                          bool navigatedOptimistically = false;
 
-                                                final authRes = await appState
-                                                    .signInWithApple(
-                                                  onLocalSuccess:
-                                                      (optimisticUser) {
-                                                    navigatedOptimistically =
-                                                        true;
-                                                    if (mounted) {
-                                                      setState(() =>
-                                                          _isSigningInApple =
-                                                              false);
-                                                      _onAuthSuccess(
-                                                          context, appState);
-                                                    }
-                                                  },
-                                                );
-                                                if (!mounted ||
-                                                    navigatedOptimistically) {
-                                                  return;
-                                                }
+                                          final authRes =
+                                              await appState.signInWithApple(
+                                            onLocalSuccess: (optimisticUser) {
+                                              navigatedOptimistically = true;
+                                              if (mounted) {
                                                 setState(() =>
                                                     _isSigningInApple = false);
+                                                _onAuthSuccess(
+                                                    context, appState);
+                                              }
+                                            },
+                                          );
+                                          if (!mounted ||
+                                              navigatedOptimistically) {
+                                            return;
+                                          }
+                                          setState(
+                                              () => _isSigningInApple = false);
 
-                                                if (authRes.success) {
-                                                  if (!navigatedOptimistically &&
-                                                      authRes.user != null &&
-                                                      context.mounted) {
-                                                    _onAuthSuccess(
-                                                        context, appState);
-                                                  }
-                                                } else if (context.mounted &&
-                                                    !_isIgnorable(
-                                                        authRes.errorMessage)) {
-                                                  _showErrorDialog(
-                                                      context,
-                                                      authRes.errorMessage ??
-                                                          '');
-                                                }
-                                              },
-                                        child: AdaptiveRow(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            if (_isSigningInApple)
-                                              const SizedBox(
-                                                width: 18,
-                                                height: 18,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                  strokeWidth: 2,
-                                                  valueColor:
-                                                      AlwaysStoppedAnimation<
-                                                          Color>(Colors.white),
-                                                ),
-                                              )
-                                            else
-                                              SvgPicture.asset(
-                                                'apple.svg',
-                                                width: 18,
-                                                height: 18,
-                                                colorFilter:
-                                                    const ColorFilter.mode(
-                                                        Colors.white,
-                                                        BlendMode.srcIn),
-                                              ),
-                                            const SizedBox(width: 10),
-                                            Flexible(
-                                                child: Text(
-                                              _isSigningInApple
-                                                  ? 'Connecting Apple...'
-                                                  : 'Continue with Apple',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 16,
-                                                letterSpacing: -0.2,
-                                              ),
-                                            )),
-                                          ],
+                                          if (authRes.success) {
+                                            if (!navigatedOptimistically &&
+                                                authRes.user != null &&
+                                                context.mounted) {
+                                              _onAuthSuccess(context, appState);
+                                            }
+                                          } else if (context.mounted &&
+                                              !_isIgnorable(
+                                                  authRes.errorMessage)) {
+                                            _showErrorDialog(context,
+                                                authRes.errorMessage ?? '');
+                                          }
+                                        },
+                                  child: AdaptiveRow(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      if (_isSigningInApple)
+                                        const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            valueColor:
+                                                AlwaysStoppedAnimation<Color>(
+                                                    Colors.white),
+                                          ),
+                                        )
+                                      else
+                                        SvgPicture.asset(
+                                          'apple.svg',
+                                          width: 18,
+                                          height: 18,
+                                          colorFilter: const ColorFilter.mode(
+                                              Colors.white, BlendMode.srcIn),
                                         ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 12),
-                                    ConstrainedBox(
-                                      constraints:
-                                          const BoxConstraints(minHeight: 52),
-                                      child: OutlinedButton(
-                                        style: OutlinedButton.styleFrom(
-                                          backgroundColor: AppColor.surface,
-                                          foregroundColor: AppColor.ink,
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 16, vertical: 16),
-                                          side: const BorderSide(
-                                              color: AppColor.line, width: 1.1),
-                                          shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(14)),
-                                          elevation: 0,
+                                      const SizedBox(width: 10),
+                                      Flexible(
+                                          child: Text(
+                                        _isSigningInApple
+                                            ? 'Connecting Apple...'
+                                            : 'Continue with Apple',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 16,
+                                          letterSpacing: -0.2,
                                         ),
-                                        onPressed: _isSigningInApple ||
-                                                _isSigningInGoogle
-                                            ? null
-                                            : () async {
-                                                HapticFeedback.mediumImpact();
-                                                setState(() =>
-                                                    _isSigningInGoogle = true);
-                                                final appState =
-                                                    context.read<AppState>();
-                                                bool navigatedOptimistically =
-                                                    false;
-
-                                                final authRes = await appState
-                                                    .signInWithGoogle(
-                                                  onLocalSuccess:
-                                                      (optimisticUser) {
-                                                    navigatedOptimistically =
-                                                        true;
-                                                    if (mounted) {
-                                                      setState(() =>
-                                                          _isSigningInGoogle =
-                                                              false);
-                                                      _onAuthSuccess(
-                                                          context, appState);
-                                                    }
-                                                  },
-                                                );
-                                                if (!mounted ||
-                                                    navigatedOptimistically) {
-                                                  return;
-                                                }
-                                                setState(() =>
-                                                    _isSigningInGoogle = false);
-
-                                                if (authRes.success) {
-                                                  if (!navigatedOptimistically &&
-                                                      authRes.user != null &&
-                                                      context.mounted) {
-                                                    _onAuthSuccess(
-                                                        context, appState);
-                                                  }
-                                                } else if (context.mounted &&
-                                                    !_isIgnorable(
-                                                        authRes.errorMessage)) {
-                                                  _showErrorDialog(
-                                                      context,
-                                                      authRes.errorMessage ??
-                                                          '');
-                                                }
-                                              },
-                                        child: AdaptiveRow(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            if (_isSigningInGoogle)
-                                              const SizedBox(
-                                                width: 18,
-                                                height: 18,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                  strokeWidth: 2,
-                                                  valueColor:
-                                                      AlwaysStoppedAnimation<
-                                                          Color>(AppColor.ink),
-                                                ),
-                                              )
-                                            else
-                                              SvgPicture.asset(
-                                                'google.svg',
-                                                width: 18,
-                                                height: 18,
-                                              ),
-                                            const SizedBox(width: 10),
-                                            Flexible(
-                                                child: Text(
-                                              _isSigningInGoogle
-                                                  ? 'Connecting Google...'
-                                                  : 'Continue with Google',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 16,
-                                                letterSpacing: -0.2,
-                                                color: AppColor.ink,
-                                              ),
-                                            )),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    TextButton(
-                                      onPressed:
-                                          _isBusy ? null : _showGuestOptions,
-                                      style: TextButton.styleFrom(
-                                        foregroundColor: AppColor.ink,
-                                        minimumSize: const Size(48, 48),
-                                      ),
-                                      child: const Text(
-                                          'Continue without an account',
-                                          textAlign: TextAlign.center),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    const Text(
-                                        'By continuing, you agree to our',
-                                        textAlign: TextAlign.center,
-                                        style: AppType.secondary),
-                                    Wrap(
-                                      alignment: WrapAlignment.center,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      spacing: 8,
-                                      children: [
-                                        _legalLink(
-                                            'Terms of Service', LegalTab.terms),
-                                        _legalLink(
-                                            'Privacy Policy', LegalTab.privacy),
-                                      ],
-                                    ),
-                                  ],
+                                      )),
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                              const SizedBox(height: 12),
+                              ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(minHeight: 52),
+                                child: OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor: AppColor.surface,
+                                    foregroundColor: AppColor.ink,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 16, vertical: 16),
+                                    side: const BorderSide(
+                                        color: AppColor.line, width: 1.1),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(14)),
+                                    elevation: 0,
+                                  ),
+                                  onPressed: _isSigningInApple ||
+                                          _isSigningInGoogle
+                                      ? null
+                                      : () async {
+                                          HapticFeedback.mediumImpact();
+                                          setState(
+                                              () => _isSigningInGoogle = true);
+                                          final appState =
+                                              context.read<AppState>();
+                                          bool navigatedOptimistically = false;
+
+                                          final authRes =
+                                              await appState.signInWithGoogle(
+                                            onLocalSuccess: (optimisticUser) {
+                                              navigatedOptimistically = true;
+                                              if (mounted) {
+                                                setState(() =>
+                                                    _isSigningInGoogle = false);
+                                                _onAuthSuccess(
+                                                    context, appState);
+                                              }
+                                            },
+                                          );
+                                          if (!mounted ||
+                                              navigatedOptimistically) {
+                                            return;
+                                          }
+                                          setState(
+                                              () => _isSigningInGoogle = false);
+
+                                          if (authRes.success) {
+                                            if (!navigatedOptimistically &&
+                                                authRes.user != null &&
+                                                context.mounted) {
+                                              _onAuthSuccess(context, appState);
+                                            }
+                                          } else if (context.mounted &&
+                                              !_isIgnorable(
+                                                  authRes.errorMessage)) {
+                                            _showErrorDialog(context,
+                                                authRes.errorMessage ?? '');
+                                          }
+                                        },
+                                  child: AdaptiveRow(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      if (_isSigningInGoogle)
+                                        const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            valueColor:
+                                                AlwaysStoppedAnimation<Color>(
+                                                    AppColor.ink),
+                                          ),
+                                        )
+                                      else
+                                        SvgPicture.asset(
+                                          'google.svg',
+                                          width: 18,
+                                          height: 18,
+                                        ),
+                                      const SizedBox(width: 10),
+                                      Flexible(
+                                          child: Text(
+                                        _isSigningInGoogle
+                                            ? 'Connecting Google...'
+                                            : 'Continue with Google',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 16,
+                                          letterSpacing: -0.2,
+                                          color: AppColor.ink,
+                                        ),
+                                      )),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              const Divider(height: 1, color: AppColor.line),
+                              const SizedBox(height: 4),
+                              TextButton(
+                                onPressed: _isBusy ? null : _showGuestOptions,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColor.ink,
+                                  minimumSize: const Size(48, 48),
+                                ),
+                                child: const Text('Continue without an account',
+                                    textAlign: TextAlign.center),
+                              ),
+                              Text('Your records stay on this device.',
+                                  textAlign: TextAlign.center,
+                                  style: AppType.secondary
+                                      .copyWith(color: AppColor.inkMuted)),
+                              const SizedBox(height: 16),
+                              const Text('By continuing, you agree to our',
+                                  textAlign: TextAlign.center,
+                                  style: AppType.secondary),
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                children: [
+                                  _legalLink(
+                                      'Terms of Service', LegalTab.terms),
+                                  _legalLink(
+                                      'Privacy Policy', LegalTab.privacy),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    );
-                  }),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -390,47 +373,20 @@ class _SignInScreenState extends State<SignInScreen> {
         ),
       );
 
-  Widget _buildHero(BuildContext context, {required bool compact}) => Padding(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              if (Navigator.of(context).canPop())
-                IconButton(
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  color: AppColor.onNavy,
-                  onPressed:
-                      _isBusy ? null : () => Navigator.of(context).maybePop(),
-                  icon: const BackButtonIcon(),
-                ),
-              const KiloClaimBrandMark(size: 28),
-              const SizedBox(width: 8),
-              const Text('KiloClaim',
-                  style: TextStyle(
-                      color: AppColor.onNavy,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700)),
-            ]),
-            if (!compact) ...[
-              const SizedBox(height: 24),
-              const Text('Every trip.\nEvery receipt.\nTogether.',
-                  style: TextStyle(
-                      color: AppColor.onNavy,
-                      fontSize: 34,
-                      height: 1.08,
-                      letterSpacing: -1,
-                      fontWeight: FontWeight.w700)),
-              const SizedBox(height: 20),
-              const ExcludeSemantics(
-                  child: SizedBox(
-                height: 64,
-                width: double.infinity,
-                child: CustomPaint(painter: _RecordsIllustration()),
-              )),
-            ],
-          ],
-        ),
+  Widget _buildHeader(BuildContext context) => Row(
+        children: [
+          if (Navigator.of(context).canPop())
+            IconButton(
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              color: AppColor.ink,
+              onPressed:
+                  _isBusy ? null : () => Navigator.of(context).maybePop(),
+              icon: const BackButtonIcon(),
+            ),
+          const KiloClaimBrandMark(size: 28),
+          const SizedBox(width: 8),
+          const Expanded(child: Text('KiloClaim', style: AppType.section)),
+        ],
       );
 
   void _showGuestOptions() {
@@ -571,43 +527,84 @@ class _SignInScreenState extends State<SignInScreen> {
   }
 }
 
-class _RecordsIllustration extends CustomPainter {
-  const _RecordsIllustration();
+class _BackupIllustration extends StatelessWidget {
+  const _BackupIllustration();
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final route = Paint()
-      ..color = AppColor.brandBright
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    final endpoint = size.width - 66;
-    final path = Path()
-      ..moveTo(8, 44)
-      ..lineTo(size.width * .27, 44)
-      ..quadraticBezierTo(size.width * .36, 44, size.width * .36, 26)
-      ..quadraticBezierTo(size.width * .36, 12, size.width * .46, 12)
-      ..lineTo(endpoint, 12);
-    canvas.drawPath(path, route);
-    canvas.drawCircle(
-        const Offset(8, 44), 6, Paint()..color = AppColor.brandBright);
-    canvas.drawCircle(
-        const Offset(8, 44), 2, Paint()..color = AppColor.surfaceNavy);
-    final receipt = RRect.fromRectAndRadius(
-        Rect.fromLTWH(size.width - 54, 0, 48, 60), const Radius.circular(8));
-    canvas.drawRRect(receipt, Paint()..color = AppColor.canvas);
-    final line = Paint()
-      ..color = AppColor.line
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    for (final y in [17.0, 27.0, 37.0]) {
-      canvas.drawLine(Offset(size.width - 43, y),
-          Offset(size.width - (y == 37 ? 27 : 17), y), line);
-    }
-    canvas.drawLine(
-        Offset(size.width - 43, 48), Offset(size.width - 31, 48), route);
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColor.brandTint,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: const Padding(
+          padding: EdgeInsets.all(16),
+          child: FittedBox(
+            fit: BoxFit.contain,
+            child: SizedBox(
+              width: 240,
+              height: 152,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Positioned(
+                    left: 14,
+                    top: 24,
+                    child:
+                        _BackupRecord(icon: Icons.route_outlined, angle: -.16),
+                  ),
+                  Positioned(
+                    right: 14,
+                    top: 24,
+                    child: _BackupRecord(
+                        icon: Icons.receipt_long_outlined, angle: .16),
+                  ),
+                  Positioned(
+                    bottom: 4,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: AppColor.surfaceNavy,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.all(14),
+                        child: Icon(Icons.cloud_upload_outlined,
+                            size: 28, color: AppColor.onNavy),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
+}
+
+class _BackupRecord extends StatelessWidget {
+  const _BackupRecord({required this.icon, required this.angle});
+
+  final IconData icon;
+  final double angle;
 
   @override
-  bool shouldRepaint(covariant _RecordsIllustration oldDelegate) => false;
+  Widget build(BuildContext context) {
+    return Transform.rotate(
+      angle: angle,
+      child: Container(
+        width: 94,
+        height: 94,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColor.surface,
+          border: Border.all(color: AppColor.line),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Icon(icon, size: 34, color: AppColor.brand),
+      ),
+    );
+  }
 }

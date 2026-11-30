@@ -44,6 +44,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Pack details are optional on a compact screen with large text',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          textScaler: const TextScaler.linear(2),
+          disableAnimations: true,
+        ),
+        child: child!,
+      ),
+      home: OnboardingSlidesScreen(onComplete: () {}),
+    ));
+
+    expect(find.text('Site trip · 24.6 km'), findsNothing);
+    await tester.tap(find.text('See what goes in the pack'));
+    await tester.pumpAndSettle();
+    expect(find.text('Site trip · 24.6 km'), findsOneWidget);
+    await tester.ensureVisible(find.text('Done'));
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Get started').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Enabling reduced motion during entrance settles it immediately',
       (tester) async {
     await tester.pumpWidget(welcome(onComplete: () {}));

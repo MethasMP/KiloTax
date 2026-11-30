@@ -19,8 +19,6 @@ class MainScaffoldScreen extends StatefulWidget {
 
 class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
   String _destination = 'home';
-  int _reviewRequest = 0;
-  final _recordsBodyKey = GlobalKey();
   String? _packVehicleId;
   String? _packYear;
   int _packRequest = 0;
@@ -70,7 +68,6 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
     final appState = context.watch<AppState>();
     final taxMethod =
         appState.primaryVehicle?.taxMethod ?? TaxMethod.centsPerKm;
-    final isCpk = taxMethod == TaxMethod.centsPerKm;
     if (_lastPrimaryVehicleId != appState.primaryVehicle?.id ||
         _lastFinancialYear != appState.activeTaxRule.financialYear) {
       _lastPrimaryVehicleId = appState.primaryVehicle?.id;
@@ -82,16 +79,12 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
     }
 
     void switchToTripsTab({String filter = 'All'}) {
-      final recordsContext = _recordsBodyKey.currentContext;
-      if (recordsContext != null) {
-        DefaultTabController.maybeOf(recordsContext)?.animateTo(0);
-      }
       setState(() {
         _tripsFilter = filter;
         _tripsVehicleId = appState.primaryVehicle?.id;
         _tripsFinancialYear = appState.activeTaxRule.financialYear;
         _tripsRequest++;
-        _destination = 'records';
+        _destination = 'trips';
       });
     }
 
@@ -99,52 +92,44 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
           _packVehicleId = appState.primaryVehicle?.id;
           _packYear = appState.activeTaxRule.financialYear;
           _packRequest++;
-          _destination = 'pack';
+          _destination = 'tax';
         });
+
+    void openReview() {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => EvidenceReviewScreen(
+            appState: appState,
+            vehicleId: appState.primaryVehicle?.id,
+            financialYear: appState.activeTaxRule.financialYear,
+            onOpenPack: openPack,
+            allPendingRequest: 0,
+          ),
+        ),
+      );
+    }
+
     final screens = <Widget>[
       EvidenceHomeScreen(
         onViewAll: () => switchToTripsTab(),
-        onReviewTrips: () => setState(() {
-          _reviewRequest++;
-          _destination = 'review';
-        }),
+        onReviewTrips: openReview,
         onViewTax: openPack,
       ),
-      EvidenceReviewScreen(
-          appState: appState,
-          vehicleId: appState.primaryVehicle?.id,
-          financialYear: appState.activeTaxRule.financialYear,
-          onOpenPack: openPack,
-          allPendingRequest: _reviewRequest),
-      DefaultTabController(
-          length: isCpk ? 1 : 2,
-          child: Column(key: _recordsBodyKey, children: [
-            SafeArea(
-                bottom: false,
-                child: TabBar(tabs: [
-                  const Tab(text: 'Trips'),
-                  if (!isCpk) const Tab(text: 'Expenses')
-                ])),
-            Expanded(
-                child: TabBarView(children: [
-              _KeepAliveRecordTab(
-                  child: TripsLedgerTab(
-                      key: ValueKey(_tripsRequest),
-                      appState: appState,
-                      initialFilter: _tripsFilter,
-                      initialVehicleId: _tripsVehicleId,
-                      financialYear: _tripsFinancialYear)),
-              if (!isCpk)
-                const _KeepAliveRecordTab(child: EvidenceExpensesScreen()),
-            ])),
-          ])),
+      TripsLedgerTab(
+        key: ValueKey(_tripsRequest),
+        appState: appState,
+        initialFilter: _tripsFilter,
+        initialVehicleId: _tripsVehicleId,
+        financialYear: _tripsFinancialYear,
+      ),
+      const EvidenceExpensesScreen(),
       TaxSummaryScreen(
           onViewTrips: () => switchToTripsTab(),
           initialVehicleId: _packVehicleId,
           initialFinancialYear: _packYear,
           scopeRequest: _packRequest),
     ];
-    const destinations = ['home', 'review', 'records', 'pack'];
+    const destinations = ['home', 'trips', 'expenses', 'tax'];
     final safeIndex = destinations.indexOf(_destination);
 
     return Scaffold(
@@ -162,23 +147,5 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
             QuickCaptureBottomSheet.show(context, appState),
       ),
     );
-  }
-}
-
-class _KeepAliveRecordTab extends StatefulWidget {
-  final Widget child;
-  const _KeepAliveRecordTab({required this.child});
-  @override
-  State<_KeepAliveRecordTab> createState() => _KeepAliveRecordTabState();
-}
-
-class _KeepAliveRecordTabState extends State<_KeepAliveRecordTab>
-    with AutomaticKeepAliveClientMixin {
-  @override
-  bool get wantKeepAlive => true;
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    return widget.child;
   }
 }

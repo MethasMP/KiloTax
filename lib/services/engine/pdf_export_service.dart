@@ -272,6 +272,22 @@ class PdfExportService {
                     _buildRow('Claim Method', methodLabel),
                     _buildDivider(),
                     _buildRow('Vehicle Registration', regoLabel),
+                    if (vehicle.make.isNotEmpty || vehicle.model.isNotEmpty) ...[
+                      _buildDivider(),
+                      _buildRow(
+                        'Vehicle Make & Model',
+                        _sanitizeForPdf(
+                          '${vehicle.make} ${vehicle.model}'.trim(),
+                        ),
+                      ),
+                    ],
+                    if (!isCpk && vehicle.logbookStartDate != null) ...[
+                      _buildDivider(),
+                      _buildRow(
+                        '12-Week Logbook Period',
+                        '${vehicle.logbookStartDate!.toIso8601String().split("T").first} to ${vehicle.logbookStartDate!.add(const Duration(days: 83)).toIso8601String().split("T").first}',
+                      ),
+                    ],
                     _buildDivider(),
                     _buildRow(
                       'Opening Odometer',
@@ -391,14 +407,14 @@ class PdfExportService {
                     style: pw.TextStyle(fontSize: 8, color: _muted),
                   ),
                   pw.Text(
-                    'Printed: ${DateTime.now().toIso8601String().split("T").first}',
+                    'Generated: ${DateTime.now().toIso8601String().split(".").first}Z',
                     style: pw.TextStyle(fontSize: 8, color: _muted),
                   ),
                 ],
               ),
               pw.SizedBox(height: 2),
               pw.Text(
-                'ITAA 1997 Div 28-C / Subdiv 28-H / s 900-165 compliant. Not tax advice. Non-affiliated with the ATO.',
+                'ITAA 1997 Div 28-C / Subdiv 28-H / s 900-165 compliant. Retain logbook & receipts for 5 years from lodgement.',
                 style: pw.TextStyle(fontSize: 6.5, color: _muted),
               ),
             ],
@@ -639,6 +655,92 @@ class PdfExportService {
         },
       ),
     );
+
+    if (!isCpk && trips.isNotEmpty) {
+      final sortedTrips = List<Trip>.from(trips)
+        ..sort((a, b) => a.date.compareTo(b.date));
+      pdf.addPage(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(36),
+          header: (context) => pw.Padding(
+            padding: const pw.EdgeInsets.only(bottom: 10),
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(
+                  'APPENDIX: JOURNEY-BY-JOURNEY LOG (ITAA 1997 DIV 28)',
+                  style: pw.TextStyle(
+                    fontSize: 9,
+                    fontWeight: pw.FontWeight.bold,
+                    color: _navy,
+                  ),
+                ),
+                pw.Text(
+                  'Rego: $regoLabel | $fyLabel',
+                  style: pw.TextStyle(fontSize: 8, color: _muted),
+                ),
+              ],
+            ),
+          ),
+          footer: (context) => pw.Padding(
+            padding: const pw.EdgeInsets.only(top: 8),
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(
+                  'Retain logbook & receipts for 5 years from lodgement.',
+                  style: pw.TextStyle(fontSize: 7, color: _muted),
+                ),
+                pw.Text(
+                  'Page ${context.pageNumber} of ${context.pagesCount}',
+                  style: pw.TextStyle(fontSize: 7, color: _muted),
+                ),
+              ],
+            ),
+          ),
+          build: (context) => [
+            pw.TableHelper.fromTextArray(
+              headerStyle: pw.TextStyle(
+                fontSize: 8,
+                fontWeight: pw.FontWeight.bold,
+                color: _white,
+              ),
+              headerDecoration: const pw.BoxDecoration(color: _navy),
+              cellStyle: pw.TextStyle(fontSize: 7.5, color: _navy),
+              cellPadding:
+                  const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              border: pw.TableBorder.all(color: _border, width: 0.5),
+              headers: const [
+                'Date',
+                'Type',
+                'Start Odo',
+                'End Odo',
+                'KM',
+                'Purpose',
+              ],
+              data: sortedTrips.map((t) {
+                final dateStr = t.date.toIso8601String().split('T').first;
+                final typeStr = t.isBusiness ? 'Business' : 'Private';
+                final startStr = t.startOdometer > 0
+                    ? t.startOdometer.toStringAsFixed(0)
+                    : '-';
+                final endStr = t.endOdometer > 0
+                    ? t.endOdometer.toStringAsFixed(0)
+                    : '-';
+                final kmStr = t.distanceKm.toStringAsFixed(1);
+                final purposeStr = _sanitizeForPdf(
+                  t.purpose.isNotEmpty
+                      ? t.purpose
+                      : (t.isBusiness ? 'Work travel' : 'Private travel'),
+                );
+                return [dateStr, typeStr, startStr, endStr, kmStr, purposeStr];
+              }).toList(),
+            ),
+          ],
+        ),
+      );
+    }
 
     return pdf.save();
   }
