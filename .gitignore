@@ -65,3 +65,7 @@ app.*.map.json
 .superpowers/brainstorm/.last-port
 .superpowers/brainstorm/.last-token
 **/state/server.pid
+
+# Local agent audit and brainstorm artifacts
+.audit/
+.superpowers/
