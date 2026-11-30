@@ -59,7 +59,7 @@ export const SCHEMA_STRIPPED: Record<string, readonly string[]> = { Agent: ['run
 /** The reviewer dispatch input the guard accepts; snapshot manifests are unchanged by it. */
 export const AGENT_KEYS: readonly string[] = ['prompt', 'description', 'subagent_type', 'run_in_background'];
 /** The newest Claude Code release the pinned PTY runs and the schema canary have checked. */
-export const CHECKED_CLAUDE_CODE = '2.1.292';
+export const CHECKED_CLAUDE_CODE = '2.1.326';
 /**
  * Claude records the model's raw input in the journal but hands PreToolUse its
  * schema-parsed form: file_path resolved (C:\x/y becomes C:\x\y) and keys the
@@ -471,7 +471,15 @@ function requirePublication(phase: Phase, entryOrder: number, entered: Event[], 
   if (current) verifyCloseEdits(entered, closeOrder, init, cwd);
   const reports = entered.filter((e): e is Event & { kind: 'message' } => e.kind === 'message' && e.order > closeOrder &&
     autoplanPhaseCompletions({ status: 'ready', calls: [], assistantMessages: [e] }, 0).some(hit => hit.phase === number[phase]));
-  if (!reports.length) fail('publication_missing', { phase: number[phase] });
+  if (!reports.length) {
+    // A no-op publish whose message carries no visible text published nothing:
+    // its report went into reasoning, which the journal never shows (GST-3062).
+    const noops = entered.filter(e => e.kind === 'use' && e.order > closeOrder && e.name === 'Bash' &&
+      typeof e.input?.command === 'string' && /^\s*true\s+autoplan-published\b/.test(e.input.command));
+    if (noops.length && !noops.some(use => entered.some(e => e.kind === 'message' && sameMessage(e, use))))
+      fail('publication_not_visible', { phase: number[phase] });
+    fail('publication_missing', { phase: number[phase] });
+  }
   if (!flush) return;
   // Text in the same assistant message as a guarded call can be invisible to
   // PreToolUse. A report counts only when it is outside the journaled current
