@@ -9,6 +9,7 @@ import 'widgets/logbook_design.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../state/app_state.dart';
+import '../../widgets/app_toast.dart';
 
 /// Spec #4 & #5: Logbook Setup Flow
 /// "Choose your car claim method -> Logbook -> Setup your logbook:
@@ -30,13 +31,12 @@ class LogbookSetupScreen extends StatefulWidget {
 class _LogbookSetupScreenState extends State<LogbookSetupScreen> {
   late final TextEditingController _odometerController;
   late DateTime _startDate;
+  bool confirmed = false;
 
   @override
   void initState() {
     super.initState();
-    final initialOdo = widget.appState.primaryVehicle?.initialOdometer ?? 0.0;
-    _odometerController = TextEditingController(
-        text: initialOdo > 0 ? initialOdo.toStringAsFixed(0) : '');
+    _odometerController = TextEditingController();
     _startDate = DateTime.now();
   }
 
@@ -46,19 +46,14 @@ class _LogbookSetupScreenState extends State<LogbookSetupScreen> {
     super.dispose();
   }
 
-  DateTime get _endDate =>
-      _startDate.add(Duration(days: AppConstants.statutoryLogbookDays));
+  DateTime get _endDate => DateTime(_startDate.year, _startDate.month,
+      _startDate.day + AppConstants.statutoryLogbookDays - 1);
 
   void _confirmStartLogbook() {
     final odo =
         double.tryParse(_odometerController.text.replaceAll(',', '').trim());
-    if (odo == null || odo <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter a valid starting odometer reading.'),
-          backgroundColor: AppColors.crimson,
-        ),
-      );
+    if (odo == null || !odo.isFinite || odo <= 0) {
+      AppToast.show(context, 'Enter valid starting odometer', isError: true);
       return;
     }
 
@@ -69,13 +64,7 @@ class _LogbookSetupScreenState extends State<LogbookSetupScreen> {
     );
 
     Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.emerald,
-        content: Text('Logbook started. Review each trip as you go.'),
-      ),
-    );
+    AppToast.show(context, 'Logbook started');
   }
 
   @override
@@ -91,7 +80,12 @@ class _LogbookSetupScreenState extends State<LogbookSetupScreen> {
       appBar: logbookAppBar(context, 'Set up logbook'),
       bottomNavigationBar: LogbookFooter(
           label: 'Start 12-week logbook',
-          onPressed: vehicle == null ? null : _confirmStartLogbook),
+          onPressed: vehicle == null ||
+                  !confirmed ||
+                  (vehicle.payloadKg ?? 0) >= 1000 ||
+                  (vehicle.seatingCapacity ?? 0) >= 9
+              ? null
+              : _confirmStartLogbook),
       body: SafeArea(
           top: false,
           child: SingleChildScrollView(
@@ -133,7 +127,15 @@ class _LogbookSetupScreenState extends State<LogbookSetupScreen> {
                       ])),
                   const SizedBox(height: S.xxl),
                   const LogbookSection('Starting odometer',
-                      subtitle: 'Use the reading currently on your dashboard.'),
+                      subtitle:
+                          'Use the dashboard reading from the first day of this period.'),
+                  if ((vehicle?.initialOdometer ?? 0) > 0)
+                    TextButton(
+                      onPressed: () => _odometerController.text =
+                          vehicle.initialOdometer.toString(),
+                      child: Text(
+                          'Use previous reading of ${Formatters.odometer(vehicle!.initialOdometer)} km if it matches the dashboard on ${Formatters.date(_startDate)}'),
+                    ),
                   TextField(
                       controller: _odometerController,
                       keyboardType:
@@ -143,7 +145,37 @@ class _LogbookSetupScreenState extends State<LogbookSetupScreen> {
                       decoration: logbookInput('Odometer reading',
                           hint: 'e.g. 42,150', suffix: 'km')),
                   const SizedBox(height: S.xxl),
+                  CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: confirmed,
+                      onChanged: (v) => setState(() => confirmed = v ?? false),
+                      title: const Text(
+                          'I checked that this vehicle is designed for less than one tonne and fewer than nine people.')),
+                  if ((vehicle?.payloadKg ?? 0) >= 1000 ||
+                      (vehicle?.seatingCapacity ?? 0) >= 9)
+                    const Text(
+                        'The recorded vehicle specifications do not qualify for this car logbook method.'),
                   const LogbookSection('Your 12-week period'),
+                  Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                          onPressed: () async {
+                            final now = DateTime.now();
+                            final d = await showDatePicker(
+                                context: context,
+                                initialDate: _startDate,
+                                firstDate: DateTime(2000),
+                                lastDate: now);
+                            if (mounted &&
+                                d != null &&
+                                !DateUtils.isSameDay(d, _startDate)) {
+                              setState(() {
+                                _startDate = d;
+                                _odometerController.clear();
+                              });
+                            }
+                          },
+                          child: const Text('Choose start date'))),
                   LogbookPanel(
                       child: Column(children: [
                     _PeriodRow(

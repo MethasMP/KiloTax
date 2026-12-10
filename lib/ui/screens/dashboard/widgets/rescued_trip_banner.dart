@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../core/constants/app_constants.dart';
 import '../../../../data/models/in_flight_trip.dart';
 import '../../../../services/tracking/geocoding_service.dart';
 import '../../../../state/app_state.dart';
 import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_typography.dart';
 
 /// Banner widget displayed at the top of Dashboard when an in-flight trip
 /// has been resurrected after an unexpected iOS app kill or crash.
@@ -76,25 +77,10 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
     );
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.deepNavy,
-          content: Row(
-            children: [
-              const Icon(LucideIcons.checkCircle2,
-                  color: AppColors.emerald, size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Trip saved to Logbook! +${widget.orphanedTrip.distanceKm.toStringAsFixed(1)} km added for ATO.',
-                  style: const TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
-          duration: const Duration(seconds: 4),
-        ),
+      AppToast.show(
+        context,
+        'Trip saved (+${widget.orphanedTrip.distanceKm.toStringAsFixed(1)} km)',
+        isError: false,
       );
     }
   }
@@ -119,7 +105,7 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
           ),
           TextButton(
             style: TextButton.styleFrom(
-              foregroundColor: AppColors.crimson,
+              foregroundColor: AppColor.critical,
             ),
             onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text(
@@ -165,7 +151,6 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header Row: Status badge & Dismiss
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -178,16 +163,15 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
                         color: AppColor.attentionStrong,
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
-                          Icon(LucideIcons.shieldCheck,
+                          const Icon(LucideIcons.shieldCheck,
                               size: 13, color: Colors.white),
-                          SizedBox(width: 5),
+                          const SizedBox(width: 5),
                           Text(
                             'RESCUED IN-FLIGHT DRIVE',
-                            style: TextStyle(
+                            style: AppType.eyebrow.copyWith(
                               color: Colors.white,
-                              fontSize: 10,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.6,
                             ),
@@ -198,10 +182,9 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
                     const SizedBox(width: 8),
                     Text(
                       '${trip.distanceKm.toStringAsFixed(1)} km',
-                      style: const TextStyle(
-                        fontSize: 13,
+                      style: AppType.secondary.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: AppColors.deepNavy,
+                        color: AppColor.surfaceNavy,
                       ),
                     ),
                   ],
@@ -212,7 +195,7 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
                   child: IconButton(
                     onPressed: _confirmAndDiscardTrip,
                     icon: const Icon(LucideIcons.x,
-                        size: 18, color: AppColors.muted),
+                        size: 18, color: AppColor.inkMuted),
                     padding: const EdgeInsets.all(12),
                     constraints: const BoxConstraints(
                       minWidth: 48,
@@ -226,11 +209,9 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
             ),
             const SizedBox(height: 8),
 
-            // Main Message
-            const Text(
+            Text(
               'Your previous drive was interrupted when the app closed. KiloClaim protected your tax deduction data.',
-              style: TextStyle(
-                fontSize: 12,
+              style: AppType.navLabel.copyWith(
                 color: AppColor.attentionInk,
                 height: 1.35,
                 fontWeight: FontWeight.w500,
@@ -238,7 +219,6 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
             ),
             const SizedBox(height: 10),
 
-            // Route & Value summary
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
@@ -255,17 +235,16 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
                         Row(
                           children: [
                             const Icon(LucideIcons.mapPin,
-                                size: 12, color: AppColors.muted),
+                                size: 12, color: AppColor.inkMuted),
                             const SizedBox(width: 4),
                             Expanded(
                               child: Text(
                                 _isResolvingAddresses
                                     ? 'Resolving route...'
                                     : '$_startAddress → $_endAddress',
-                                style: const TextStyle(
-                                  fontSize: 11,
+                                style: AppType.navLabel.copyWith(
                                   fontWeight: FontWeight.w600,
-                                  color: AppColors.deepNavy,
+                                  color: AppColor.surfaceNavy,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -281,15 +260,14 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: AppColors.emerald.withValues(alpha: 0.12),
+                      color: AppColor.positive.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
                       '+\$${taxDeductionAud.toStringAsFixed(2)} Tax Claim',
-                      style: const TextStyle(
-                        fontSize: 11,
+                      style: AppType.navLabel.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: AppColors.emerald,
+                        color: AppColor.positive,
                       ),
                     ),
                   ),
@@ -298,17 +276,16 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
             ),
             const SizedBox(height: 12),
 
-            // Actions: 1-Tap Save to Logbook vs Discard
             Row(
               children: [
                 Expanded(
                   child: Semantics(
                     button: true,
                     label: 'Save rescued trip to ATO Logbook',
-                    child: ElevatedButton(
+                    child: FilledButton(
                       onPressed: _isClaiming ? null : _claimTrip,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.deepNavy,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColor.surfaceNavy,
                         foregroundColor: Colors.white,
                         elevation: 0,
                         minimumSize: const Size.fromHeight(48),
@@ -328,17 +305,17 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
                                     AlwaysStoppedAnimation<Color>(Colors.white),
                               ),
                             )
-                          : const FittedBox(
+                          : FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(LucideIcons.fileCheck, size: 16),
-                                  SizedBox(width: 6),
+                                  const Icon(LucideIcons.fileCheck, size: 16),
+                                  const SizedBox(width: 6),
                                   Text(
                                     'Save to ATO Logbook',
-                                    style: TextStyle(
-                                      fontSize: 13,
+                                    style: AppType.secondary.copyWith(
+                                      color: Colors.white,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -365,10 +342,10 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 12),
                     ),
-                    child: const Text(
+                    child: Text(
                       'Discard',
-                      style: TextStyle(
-                        fontSize: 13,
+                      style: AppType.secondary.copyWith(
+                        color: AppColor.attentionInk,
                         fontWeight: FontWeight.w600,
                       ),
                     ),

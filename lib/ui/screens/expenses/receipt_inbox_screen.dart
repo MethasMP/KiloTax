@@ -1,12 +1,15 @@
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_color.dart';
 import '../../../core/theme/app_icons.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../data/models/vehicle_expense.dart';
 import '../../../services/ocr/receipt_audit_service.dart';
 import '../../../services/ocr/receipt_ocr_engine.dart';
 import '../../../services/receipts/receipt_inbox_service.dart';
+import '../../../services/receipts/receipt_pdf_import_service.dart';
 import '../../../services/receipts/receipt_workflow_policy.dart';
 import '../../../services/receipts/receipt_document_integrity.dart';
 import 'expense_detail_screen.dart';
@@ -90,7 +93,6 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
           widget.inbox ?? await ReceiptInboxService.open(_account, _vehicleId);
       _checkAccount();
       _store = store;
-      // Migrate each known legacy per-vehicle inbox into the account-wide store.
       if (widget.inbox == null) {
         for (final v in widget.appState.vehicles) {
           await ReceiptInboxService.open(_account, v.id);
@@ -480,6 +482,68 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
     }
   }
 
+  Future<void> _importPdfInvoice() async {
+    if (_busy || _store == null || _vehicleId == null) return;
+    try {
+      final picked = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf'],
+      );
+      final path = picked?.path;
+      if (path == null || path.isEmpty || !mounted) return;
+
+      setState(() {
+        _busy = true;
+        _status = 'Importing PDF tax invoice…';
+        _error = null;
+      });
+
+      final result = await ReceiptPdfImportService.importPdfFile(
+        pdfFile: File(path),
+        vehicleId: _vehicleId,
+      );
+      if (!mounted) return;
+
+      if (!result.isSuccess || result.draft == null) {
+        setState(() {
+          _error = result.error ?? 'Could not import PDF tax invoice.';
+          _busy = false;
+        });
+        return;
+      }
+
+      final draft = result.draft!;
+      final isDuplicate = _drafts.any(
+            (d) => d.expense.sha256Hash != null &&
+                d.expense.sha256Hash == draft.expense.sha256Hash,
+          ) ||
+          widget.appState.expenses.any(
+            (e) => e.sha256Hash != null &&
+                e.sha256Hash == draft.expense.sha256Hash,
+          );
+
+      if (isDuplicate) {
+        setState(() {
+          _skipped++;
+          _busy = false;
+        });
+        return;
+      }
+
+      await _persist([..._drafts, draft]);
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = 'PDF import failed: $e';
+          _busy = false;
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ready =
@@ -488,7 +552,17 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
         ready.where((d) => _selected.contains(d.expense.id)).toList();
     final total = selected.fold<double>(0, (sum, d) => sum + d.expense.amount);
     return Scaffold(
-      appBar: AppBar(title: const Text('Receipt inbox')),
+      appBar: AppBar(
+        title: const Text('Receipt inbox'),
+        actions: [
+          TextButton.icon(
+            key: const ValueKey('import-pdf-invoice'),
+            onPressed: _busy ? null : _importPdfInvoice,
+            icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+            label: const Text('Import PDF'),
+          ),
+        ],
+      ),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Text(
             '${_drafts.length} drafts · ${ready.length} ready to review together',
@@ -581,8 +655,7 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
                                 Expanded(
                                   child: Text(
                                     issue,
-                                    style: TextStyle(
-                                      fontSize: 12,
+                                    style: AppType.navLabel.copyWith(
                                       fontWeight: issue.startsWith('Low OCR')
                                           ? FontWeight.w700
                                           : FontWeight.w400,

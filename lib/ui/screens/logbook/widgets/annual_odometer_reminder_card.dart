@@ -1,9 +1,10 @@
 import '../../../../core/theme/app_icons.dart';
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_typography.dart';
 import '../../../../data/models/annual_odometer.dart';
 import '../../../../services/tax/ato_tax_period_engine.dart';
 import '../../../../state/app_state.dart';
@@ -52,11 +53,10 @@ class AnnualOdometerReminderCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            const Expanded(
+            Expanded(
               child: Text(
                 'Record EOFY Odometer',
-                style: TextStyle(
-                  fontSize: 17,
+                style: AppType.section.copyWith(
                   fontWeight: FontWeight.w700,
                   color: AppColor.ink,
                 ),
@@ -70,11 +70,7 @@ class AnnualOdometerReminderCard extends StatelessWidget {
           children: [
             Text(
               'Enter the closing odometer for $fyLabel (as at 30 June) for ${vehicle.regoPlate.isNotEmpty ? vehicle.regoPlate : vehicle.model}:',
-              style: const TextStyle(
-                fontSize: 13,
-                color: AppColor.inkMuted,
-                height: 1.4,
-              ),
+              style: AppType.secondary.copyWith(height: 1.4),
             ),
             const SizedBox(height: 16),
             TextField(
@@ -119,7 +115,7 @@ class AnnualOdometerReminderCard extends StatelessWidget {
             child: const Text('Cancel',
                 style: TextStyle(color: AppColor.inkSubtle)),
           ),
-          ElevatedButton(
+          FilledButton(
             onPressed: () {
               final val = double.tryParse(textController.text.trim());
               if (val != null && val >= 0) {
@@ -140,29 +136,15 @@ class AnnualOdometerReminderCard extends StatelessWidget {
                 );
                 appState.recordAnnualOdometer(record);
                 Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    behavior: SnackBarBehavior.floating,
-                    backgroundColor: AppColors.emerald,
-                    content: Row(
-                      children: [
-                        const Icon(LucideIcons.shieldCheck,
-                            color: Colors.white, size: AppIconSize.inline),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '✓ EOFY 30 June odometer (${val.toStringAsFixed(0)} km) secured for $fyLabel.',
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                AppToast.show(
+                  context,
+                  'EOFY odometer (${val.toStringAsFixed(0)} km) saved',
+                  isError: false,
                 );
               }
             },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.emerald,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColor.positive,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
@@ -237,10 +219,9 @@ class AnnualOdometerReminderCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        const Text(
+                        Text(
                           'EOFY Odometer Required',
-                          style: TextStyle(
-                            fontSize: 14,
+                          style: AppType.bodyStrong.copyWith(
                             fontWeight: FontWeight.w700,
                             color: AppColor.attentionInk,
                           ),
@@ -253,10 +234,9 @@ class AnnualOdometerReminderCard extends StatelessWidget {
                             color: AppColor.attentionTintStrong,
                             borderRadius: BorderRadius.circular(6),
                           ),
-                          child: const Text(
+                          child: Text(
                             's 28-125',
-                            style: TextStyle(
-                              fontSize: 10,
+                            style: AppType.navLabel.copyWith(
                               fontWeight: FontWeight.w700,
                               color: AppColor.attentionInk,
                             ),
@@ -267,8 +247,8 @@ class AnnualOdometerReminderCard extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       'Record your June 30 closing odometer to protect your 5-year logbook exemption for $fyLabel.',
-                      style: const TextStyle(
-                        fontSize: 12,
+                      style: AppType.navLabel.copyWith(
+                        fontWeight: FontWeight.w400,
                         height: 1.35,
                         color: AppColor.inkMuted,
                       ),
@@ -282,14 +262,17 @@ class AnnualOdometerReminderCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: ElevatedButton.icon(
+                child: FilledButton.icon(
                   onPressed: () => _showRecordOdometerDialog(context),
                   icon: const Icon(AppIcons.odometer, size: AppIconSize.inline),
-                  label: const Text(
+                  label: Text(
                     'Record 30 June Odometer',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                    style: AppType.secondary.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
                   ),
-                  style: ElevatedButton.styleFrom(
+                  style: FilledButton.styleFrom(
                     backgroundColor: AppColor.brand,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 11),

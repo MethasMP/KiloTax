@@ -68,35 +68,44 @@ class _ReceiptProcessingViewState extends State<ReceiptProcessingView>
             RepaintBoundary(
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(20),
-                child: SizedBox(
-                  height: 280,
-                  child: ColoredBox(
-                    color: AppColor.surfaceMuted,
-                    child: Stack(fit: StackFit.expand, children: [
-                      Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: widget.imagePath == null
-                            ? _previewFallback()
-                            : Image.file(
-                                File(widget.imagePath!),
-                                fit: BoxFit.contain,
-                                excludeFromSemantics: true,
-                                errorBuilder: (_, __, ___) =>
-                                    _previewFallback(),
-                              ),
-                      ),
-                      if (!_reducedMotion)
-                        ExcludeSemantics(
-                          child: AnimatedBuilder(
-                            animation: _sweep,
-                            builder: (_, __) => CustomPaint(
-                              key: const ValueKey('receipt-reading-sweep'),
-                              painter: _ReceiptSweepPainter(_sweep.value),
-                            ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final previewHeight = constraints.maxHeight.isFinite
+                        ? (constraints.maxHeight * 0.42).clamp(140.0, 240.0)
+                        : (constraints.maxWidth.isFinite
+                            ? (constraints.maxWidth * 0.65).clamp(160.0, 240.0)
+                            : 240.0);
+                    return SizedBox(
+                      height: previewHeight,
+                      child: ColoredBox(
+                        color: AppColor.surfaceMuted,
+                        child: Stack(fit: StackFit.expand, children: [
+                          Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: widget.imagePath == null
+                                ? _previewFallback()
+                                : Image.file(
+                                    File(widget.imagePath!),
+                                    fit: BoxFit.contain,
+                                    excludeFromSemantics: true,
+                                    errorBuilder: (_, __, ___) =>
+                                        _previewFallback(),
+                                  ),
                           ),
-                        ),
-                    ]),
-                  ),
+                          if (!_reducedMotion)
+                            ExcludeSemantics(
+                              child: AnimatedBuilder(
+                                animation: _sweep,
+                                builder: (_, __) => CustomPaint(
+                                  key: const ValueKey('receipt-reading-sweep'),
+                                  painter: _ReceiptSweepPainter(_sweep.value),
+                                ),
+                              ),
+                            ),
+                        ]),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -130,17 +139,16 @@ class _ReceiptProcessingViewState extends State<ReceiptProcessingView>
                         children: [
                           Text(
                             'Low OCR Confidence (<70%)${widget.confidence != null ? " (${(widget.confidence! * 100).round()}%)" : ""}',
-                            style: const TextStyle(
-                              fontSize: 12.5,
+                            style: AppType.secondary.copyWith(
                               fontWeight: FontWeight.w700,
                               color: AppColor.attentionInk,
                             ),
                           ),
                           const SizedBox(height: 2),
-                          const Text(
+                          Text(
                             'Faded thermal ink or glare detected. Check merchant, date & total carefully before saving.',
-                            style: TextStyle(
-                              fontSize: 11.5,
+                            style: AppType.navLabel.copyWith(
+                              fontWeight: FontWeight.w400,
                               color: AppColor.ink,
                               height: 1.35,
                             ),

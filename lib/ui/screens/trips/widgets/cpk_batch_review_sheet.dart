@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../core/constants/app_constants.dart';
+import '../../../widgets/app_bottom_sheet.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../data/models/job_site.dart';
 import '../../../../data/models/trip.dart';
@@ -10,6 +11,7 @@ import '../../../../services/engine/trip_confidence_classifier.dart';
 import '../../../../services/tracking/job_site_auto_learner.dart';
 import '../../../../state/app_state.dart';
 import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_typography.dart';
 
 /// Universal Evidence Batch Review alias so Logbook and CPK callers share one engine.
 typedef EvidenceBatchReviewSheet = CpkBatchReviewSheet;
@@ -23,10 +25,8 @@ class CpkBatchReviewSheet extends StatefulWidget {
   const CpkBatchReviewSheet({super.key, required this.appState});
 
   static Future<void> show(BuildContext context, AppState appState) {
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+    return AppBottomSheet.show(
+      context,
       builder: (ctx) => CpkBatchReviewSheet(appState: appState),
     );
   }
@@ -88,40 +88,29 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
         ? _jobRefController.text.trim()
         : null;
 
-    for (final assessment in highConfidenceList) {
-      if (_selectedHighConfidenceIds.contains(assessment.trip.id)) {
-        widget.appState.batchApproveTrips(
-          tripIds: [assessment.trip.id],
-          defaultPurpose: assessment.suggestedPurpose,
-          jobReference: jobRef,
-        );
-      }
+    final selectedAssessments = highConfidenceList
+        .where((a) => _selectedHighConfidenceIds.contains(a.trip.id))
+        .toList();
+
+    for (final assessment in selectedAssessments) {
+      widget.appState.batchApproveTrips(
+        tripIds: [assessment.trip.id],
+        defaultPurpose: assessment.suggestedPurpose,
+        jobReference: jobRef,
+        bulkyToolsCarried: assessment.suggestedBulkyTools ? true : null,
+        reviewMetadata: {
+          'confirmationMethod': '1tap_batch_signoff',
+          'evidenceSignals':
+              assessment.evidenceSignals.map((s) => s.name).toList(),
+        },
+      );
     }
 
     final summaryMsg = isLogbook
-        ? 'Signed off ${_selectedHighConfidenceIds.length} logbook drives (+${totalKm.toStringAsFixed(0)} km)'
-        : 'Signed off ${_selectedHighConfidenceIds.length} work drives (+${Formatters.currency(dollarClaimed)})';
+        ? 'Signed off ${selectedAssessments.length} drives (+${totalKm.toStringAsFixed(0)} km)'
+        : 'Signed off ${selectedAssessments.length} drives (+${Formatters.currency(dollarClaimed)})';
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.deepNavy,
-        content: Row(
-          children: [
-            const Icon(LucideIcons.checkCircle2,
-                color: AppColor.positiveBright, size: 18),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                summaryMsg,
-                style:
-                    const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    AppToast.show(context, summaryMsg, isError: false);
 
     if (widget.appState.missingComplianceTrips.isEmpty) {
       Navigator.of(context).pop();
@@ -144,7 +133,6 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
             : null,
       );
     } else {
-      // Mark as personal journey
       widget.appState.updateTrip(
         trip.copyWith(
           classification: TripClassification.personal,
@@ -190,8 +178,11 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
         .fold(0.0, (sum, a) => sum + a.trip.distanceKm);
     final selectedHighConfidenceDollars = selectedHighConfidenceKm * rate;
 
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.90,
+    return LayoutBuilder(
+      builder: (context, constraints) => Container(
+      height: constraints.hasBoundedHeight
+          ? constraints.maxHeight * 0.90
+          : 660.0,
       padding: EdgeInsets.fromLTRB(
         20,
         14,
@@ -199,7 +190,7 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
         24 + MediaQuery.paddingOf(context).bottom,
       ),
       decoration: const BoxDecoration(
-        color: AppColors.background,
+        color: AppColor.canvas,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
@@ -210,81 +201,77 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
               width: 38,
               height: 4,
               decoration: BoxDecoration(
-                color: AppColors.border,
+                color: AppColor.line,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
           ),
           const SizedBox(height: 12),
 
-          // Header
           Row(
             children: [
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.emeraldLight,
+                  color: AppColor.positiveTint,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: const Icon(LucideIcons.shieldCheck,
-                    color: AppColors.emerald, size: 20),
+                    color: AppColor.positive, size: 20),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'Smart Trip Verification',
-                      style: TextStyle(
-                        fontSize: 17,
+                      style: AppType.section.copyWith(
                         fontWeight: FontWeight.w900,
-                        color: AppColors.deepNavy,
+                        color: AppColor.surfaceNavy,
                         letterSpacing: -0.3,
                       ),
                     ),
                     Text(
                       '${pendingTrips.length} drives pending review',
-                      style:
-                          const TextStyle(fontSize: 12, color: AppColors.muted),
+                      style: AppType.navLabel.copyWith(
+                        fontWeight: FontWeight.w400,
+                      ),
                     ),
                   ],
                 ),
               ),
               IconButton(
-                icon: const Icon(Icons.close_rounded, color: AppColors.muted),
+                icon: const Icon(Icons.close_rounded, color: AppColor.inkMuted),
                 onPressed: () => Navigator.of(context).pop(),
               ),
             ],
           ),
           const SizedBox(height: 14),
 
-          // Optional Job / Client Tag Field
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: AppColor.line),
             ),
             child: Row(
               children: [
-                const Icon(LucideIcons.tag, size: 16, color: AppColors.muted),
+                const Icon(LucideIcons.tag, size: 16, color: AppColor.inkMuted),
                 const SizedBox(width: 10),
                 Expanded(
                   child: TextField(
                     controller: _jobRefController,
-                    style: const TextStyle(
-                      fontSize: 13,
+                    style: AppType.secondary.copyWith(
                       fontWeight: FontWeight.w600,
-                      color: AppColors.ink,
+                      color: AppColor.ink,
                     ),
                     decoration: const InputDecoration(
                       isDense: true,
                       hintText:
                           'Job / Client Reference (Optional, e.g. Job #402)',
-                      hintStyle:
-                          TextStyle(color: AppColors.muted, fontSize: 12.5),
+                      hintStyle: AppType.secondary,
                       border: InputBorder.none,
                       contentPadding: EdgeInsets.symmetric(vertical: 8),
                     ),
@@ -295,7 +282,6 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
           ),
           const SizedBox(height: 14),
 
-          // Content List with Muse Partitioning
           Expanded(
             child: ListView(
               children: [
@@ -305,10 +291,10 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                     margin: const EdgeInsets.only(bottom: 12),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AppColors.emeraldLight,
+                      color: AppColor.positiveTint,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: AppColors.emerald.withValues(alpha: 0.4),
+                        color: AppColor.positive.withValues(alpha: 0.4),
                       ),
                     ),
                     child: Row(
@@ -316,7 +302,7 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                         const Icon(
                           LucideIcons.mapPin,
                           size: 18,
-                          color: AppColors.emerald,
+                          color: AppColor.positive,
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -325,17 +311,15 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                             children: [
                               Text(
                                 'Save "${siteSuggestions.first.name}" as Job Site?',
-                                style: const TextStyle(
-                                  fontSize: 13,
+                                style: AppType.secondary.copyWith(
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.deepNavy,
+                                  color: AppColor.surfaceNavy,
                                 ),
                               ),
                               Text(
                                 'Visited ${siteSuggestions.first.visitCount} work trips. Auto-approves future drives.',
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  color: AppColors.muted,
+                                style: AppType.navLabel.copyWith(
+                                  fontWeight: FontWeight.w400,
                                 ),
                               ),
                             ],
@@ -359,16 +343,16 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                             }
                           },
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.emerald,
+                            backgroundColor: AppColor.positive,
                             foregroundColor: Colors.white,
                             minimumSize: const Size(48, 48),
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                           ),
-                          child: const Text(
+                          child: Text(
                             'Save Site',
-                            style: TextStyle(
-                              fontSize: 12.5,
+                            style: AppType.secondary.copyWith(
                               fontWeight: FontWeight.w700,
+                              color: Colors.white,
                             ),
                           ),
                         ),
@@ -381,16 +365,15 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Row(
-                        children: const [
-                          Icon(LucideIcons.shieldCheck,
-                              size: 14, color: AppColors.emerald),
-                          SizedBox(width: 6),
+                        children: [
+                          const Icon(LucideIcons.shieldCheck,
+                              size: 14, color: AppColor.positive),
+                          const SizedBox(width: 6),
                           Text(
                             'CONFIRMED WORK DRIVES (READY)',
-                            style: TextStyle(
-                              fontSize: 11,
+                            style: AppType.eyebrow.copyWith(
                               fontWeight: FontWeight.w800,
-                              color: AppColors.emerald,
+                              color: AppColor.positive,
                               letterSpacing: 0.6,
                             ),
                           ),
@@ -398,21 +381,17 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                       ),
                       Text(
                         '${highConfidence.length} trips',
-                        style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.muted,
-                            fontWeight: FontWeight.w600),
+                        style: AppType.navLabel,
                       ),
                     ],
                   ),
                   const SizedBox(height: 8),
 
-                  // Hero Sign-off Card
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
-                        colors: [AppColors.deepNavy, AppColor.surfaceNavy],
+                        colors: [AppColor.surfaceNavy, AppColor.surfaceNavy],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -431,9 +410,8 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                                   isLogbook
                                       ? 'LOGBOOK BATCH IMPACT'
                                       : 'BATCH CLAIM VALUE',
-                                  style: const TextStyle(
+                                  style: AppType.eyebrow.copyWith(
                                     color: AppColor.line,
-                                    fontSize: 10,
                                     fontWeight: FontWeight.w800,
                                     letterSpacing: 0.5,
                                   ),
@@ -443,9 +421,8 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                                   isLogbook
                                       ? '+${selectedHighConfidenceKm.toStringAsFixed(0)} km'
                                       : '+${Formatters.currency(selectedHighConfidenceDollars)}',
-                                  style: const TextStyle(
+                                  style: AppType.title.copyWith(
                                     color: AppColor.positiveBright,
-                                    fontSize: 26,
                                     fontWeight: FontWeight.w900,
                                     letterSpacing: -0.5,
                                   ),
@@ -454,9 +431,9 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                             ),
                             SizedBox(
                               height: 48,
-                              child: ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.emerald,
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppColor.positive,
                                   foregroundColor: Colors.white,
                                   minimumSize: const Size(0, 48),
                                   padding: const EdgeInsets.symmetric(
@@ -473,9 +450,10 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                                     size: 16),
                                 label: Text(
                                   'Approve All (${_selectedHighConfidenceIds.length})',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 13),
+                                  style: AppType.secondary.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
                                 ),
                               ),
                             ),
@@ -486,7 +464,6 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                   ),
                   const SizedBox(height: 10),
 
-                  // High-confidence list items
                   ...highConfidence.map((assessment) {
                     final isSelected =
                         _selectedHighConfidenceIds.contains(assessment.trip.id);
@@ -500,8 +477,8 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: isSelected
-                              ? AppColors.emerald.withValues(alpha: 0.5)
-                              : AppColors.border,
+                              ? AppColor.positive.withValues(alpha: 0.5)
+                              : AppColor.line,
                         ),
                       ),
                       child: Row(
@@ -512,7 +489,7 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                             child: Center(
                               child: Checkbox.adaptive(
                                 value: isSelected,
-                                activeColor: AppColors.emerald,
+                                activeColor: AppColor.positive,
                                 onChanged: (val) {
                                   setState(() {
                                     if (val == true) {
@@ -538,37 +515,37 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                                   children: [
                                     Text(
                                       Formatters.dateTime(assessment.trip.date),
-                                      style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.muted),
+                                      style: AppType.navLabel.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                     Text(
                                       isLogbook
                                           ? '+${assessment.trip.distanceKm.toStringAsFixed(1)} km'
                                           : '+${Formatters.currency(tripVal)}',
-                                      style: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: AppColors.emerald),
+                                      style: AppType.secondary.copyWith(
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColor.positive,
+                                      ),
                                     ),
                                   ],
                                 ),
                                 const SizedBox(height: 3),
                                 Text(
                                   '${assessment.trip.originAddress ?? "Origin"} → ${assessment.trip.destinationAddress ?? "Destination"}',
-                                  style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.deepNavy),
+                                  style: AppType.secondary.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColor.surfaceNavy,
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
                                   '${Formatters.distance(assessment.trip.distanceKm)} • ${assessment.decisionReason}',
-                                  style: const TextStyle(
-                                      fontSize: 11, color: AppColors.muted),
+                                  style: AppType.navLabel.copyWith(
+                                    fontWeight: FontWeight.w400,
+                                  ),
                                 ),
                               ],
                             ),
@@ -582,16 +559,15 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
 
                 if (requiresDecision.isNotEmpty) ...[
                   Row(
-                    children: const [
-                      Icon(LucideIcons.alertTriangle,
-                          size: 14, color: AppColors.amberDark),
-                      SizedBox(width: 6),
+                    children: [
+                      const Icon(LucideIcons.alertTriangle,
+                          size: 14, color: AppColor.attentionStrong),
+                      const SizedBox(width: 6),
                       Text(
                         'NEEDS YOUR CONFIRMATION',
-                        style: TextStyle(
-                          fontSize: 11,
+                        style: AppType.eyebrow.copyWith(
                           fontWeight: FontWeight.w800,
-                          color: AppColors.amberDark,
+                          color: AppColor.attentionStrong,
                           letterSpacing: 0.6,
                         ),
                       ),
@@ -626,15 +602,14 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: AppColors.amberLight,
+                                  color: AppColor.attentionTint,
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
                                   Formatters.dateTime(assessment.trip.date),
-                                  style: const TextStyle(
-                                    fontSize: 10.5,
+                                  style: AppType.navLabel.copyWith(
                                     fontWeight: FontWeight.w800,
-                                    color: AppColors.amberDark,
+                                    color: AppColor.attentionStrong,
                                   ),
                                 ),
                               ),
@@ -642,10 +617,9 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                                 isLogbook
                                     ? '+${assessment.trip.distanceKm.toStringAsFixed(1)} km'
                                     : '+${Formatters.currency(tripVal)}',
-                                style: const TextStyle(
-                                  fontSize: 13,
+                                style: AppType.secondary.copyWith(
                                   fontWeight: FontWeight.w900,
-                                  color: AppColors.deepNavy,
+                                  color: AppColor.surfaceNavy,
                                 ),
                               ),
                             ],
@@ -653,29 +627,29 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                           const SizedBox(height: 6),
                           Text(
                             '${assessment.trip.originAddress ?? "Origin"} → ${assessment.trip.destinationAddress ?? "Destination"}',
-                            style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.deepNavy),
+                            style: AppType.secondary.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: AppColor.surfaceNavy,
+                            ),
                           ),
                           const SizedBox(height: 3),
                           Text(
                             '${Formatters.distance(assessment.trip.distanceKm)} • ${assessment.decisionReason}',
-                            style: const TextStyle(
-                                fontSize: 11.5,
-                                color: AppColor.attentionInk,
-                                height: 1.3),
+                            style: AppType.navLabel.copyWith(
+                              fontWeight: FontWeight.w400,
+                              color: AppColor.attentionInk,
+                              height: 1.3,
+                            ),
                           ),
                           const SizedBox(height: 12),
 
-                          // Muse Dual Sign-Off Actions (Work vs Personal)
                           Row(
                             children: [
                               Expanded(
-                                child: ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppColors.emeraldLight,
-                                    foregroundColor: AppColors.emerald,
+                                child: FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: AppColor.positiveTint,
+                                    foregroundColor: AppColor.positive,
                                     elevation: 0,
                                     minimumSize: const Size(0, 48),
                                     padding:
@@ -683,15 +657,16 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(10),
                                       side: const BorderSide(
-                                          color: AppColors.emerald),
+                                          color: AppColor.positive),
                                     ),
                                   ),
                                   icon: const Icon(LucideIcons.check, size: 14),
-                                  label: const Text(
+                                  label: Text(
                                     'Claim Work Trip',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 12),
+                                    style: AppType.navLabel.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColor.positive,
+                                    ),
                                   ),
                                   onPressed: () => _resolveIndividualTrip(
                                     assessment.trip,
@@ -704,7 +679,7 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                               Expanded(
                                 child: OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppColors.muted,
+                                    foregroundColor: AppColor.inkMuted,
                                     minimumSize: const Size(0, 48),
                                     padding:
                                         const EdgeInsets.symmetric(vertical: 8),
@@ -712,14 +687,14 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
                                         borderRadius:
                                             BorderRadius.circular(10)),
                                     side: const BorderSide(
-                                        color: AppColors.border),
+                                        color: AppColor.line),
                                   ),
                                   icon: const Icon(LucideIcons.home, size: 14),
-                                  label: const Text(
+                                  label: Text(
                                     'Personal',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 12),
+                                    style: AppType.navLabel.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                   onPressed: () => _resolveIndividualTrip(
                                     assessment.trip,
@@ -739,6 +714,7 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

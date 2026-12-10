@@ -4,8 +4,8 @@ import '../../../services/tax/ato_tax_period_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../services/engine/evidence_review_service.dart';
@@ -313,7 +313,7 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
                   decoration: BoxDecoration(
                     color: AppColor.surfaceSunken,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: AppColor.line),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -323,20 +323,19 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
                           Container(
                             padding: const EdgeInsets.all(6),
                             decoration: BoxDecoration(
-                              color: AppColors.amber.withValues(alpha: 0.15),
+                              color: AppColor.attention.withValues(alpha: 0.15),
                               shape: BoxShape.circle,
                             ),
                             child: const Icon(LucideIcons.listTodo,
-                                size: 18, color: AppColors.amber),
+                                size: 18, color: AppColor.attention),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               '${visibleItems.length} ${visibleItems.length == 1 ? "item needs" : "items need"} attention',
-                              style: const TextStyle(
-                                fontSize: 16,
+                              style: AppType.cardTitle.copyWith(
                                 fontWeight: FontWeight.w800,
-                                color: AppColors.ink,
+                                color: AppColor.ink,
                               ),
                             ),
                           ),
@@ -346,11 +345,9 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
                         const SizedBox(height: 8),
                         Text(
                           digestSummary,
-                          style: const TextStyle(
-                            fontSize: 13,
+                          style: AppType.secondary.copyWith(
                             fontWeight: FontWeight.w500,
-                            color: AppColors.muted,
-                            height: 1.35,
+                            color: AppColor.inkMuted,
                           ),
                         ),
                       ],
@@ -448,7 +445,10 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
                     .where((t) =>
                         !t.isDeleted &&
                         t.classification != TripClassification.personal)
-                    .toList())
+                    .toList(),
+                receiptLatitude: expense.captureLatitude,
+                receiptLongitude: expense.captureLongitude,
+              )
             : null;
         widgets.add(
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

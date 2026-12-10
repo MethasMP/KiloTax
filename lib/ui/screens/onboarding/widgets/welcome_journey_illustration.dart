@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_color.dart';
 
@@ -29,7 +31,11 @@ class _JourneyPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.scale(size.width / 224, size.height / 144);
+    final scale = math.min(size.width / 224, size.height / 144);
+    final dx = (size.width - 224 * scale) * 0.5;
+    final dy = (size.height - 144 * scale) * 0.5;
+    canvas.translate(dx, dy);
+    canvas.scale(scale);
     final route = Path()
       ..moveTo(28, 103)
       ..lineTo(56, 103)

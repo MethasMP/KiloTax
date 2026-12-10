@@ -5,9 +5,9 @@ import '../evidence/evidence_review_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../core/constants/app_constants.dart';
 import '../../../services/notifications/notification_service.dart';
 import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_typography.dart';
 
 class NotificationsDropdown extends StatefulWidget {
   final NotificationService notificationService;
@@ -72,20 +72,23 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
 
     return Material(
       color: Colors.transparent,
-      child: Container(
-        margin: EdgeInsets.only(
-          top: topPadding + 10,
-          left: 14,
-          right: 14,
-        ),
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.70,
-        ),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Container(
+          margin: EdgeInsets.only(
+            top: topPadding + 10,
+            left: 14,
+            right: 14,
+          ),
+          constraints: BoxConstraints(
+            maxHeight: constraints.maxHeight.isFinite
+                ? constraints.maxHeight * 0.70
+                : double.infinity,
+          ),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(24),
           border: Border.all(
-            color: AppColors.border.withValues(alpha: 0.8),
+            color: AppColor.line.withValues(alpha: 0.8),
             width: 1.2,
           ),
           boxShadow: [
@@ -95,7 +98,7 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
               offset: const Offset(0, 12),
             ),
             BoxShadow(
-              color: AppColors.deepNavy.withValues(alpha: 0.05),
+              color: AppColor.surfaceNavy.withValues(alpha: 0.05),
               blurRadius: 8,
               offset: const Offset(0, 4),
             ),
@@ -107,7 +110,6 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Header
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 16, 14, 12),
                 child: AdaptiveRow(
@@ -119,23 +121,22 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
                           width: 32,
                           height: 32,
                           decoration: BoxDecoration(
-                            color: AppColors.workBlue.withValues(alpha: 0.08),
+                            color: AppColor.surfaceNavy.withValues(alpha: 0.08),
                             borderRadius: BorderRadius.circular(9),
                           ),
                           child: const Icon(
                             LucideIcons.bell,
                             size: 16,
-                            color: AppColors.workBlue,
+                            color: AppColor.surfaceNavy,
                           ),
                         ),
                         const SizedBox(width: 10),
-                        const Text(
+                        Text(
                           'Activity & Alerts',
-                          style: TextStyle(
-                            fontSize: 16.5,
+                          style: AppType.cardTitle.copyWith(
                             fontWeight: FontWeight.w800,
                             letterSpacing: -0.3,
-                            color: AppColors.ink,
+                            color: AppColor.ink,
                           ),
                         ),
                         if (widget.notificationService.unreadCount > 0) ...[
@@ -149,9 +150,8 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
                             ),
                             child: Text(
                               '${widget.notificationService.unreadCount}',
-                              style: const TextStyle(
+                              style: AppType.navLabel.copyWith(
                                 color: Colors.white,
-                                fontSize: 11,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
@@ -174,19 +174,18 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 8),
                             ),
-                            child: const Text(
+                            child: Text(
                               'Mark all read',
-                              style: TextStyle(
-                                fontSize: 12,
+                              style: AppType.navLabel.copyWith(
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.workBlue,
+                                color: AppColor.surfaceNavy,
                               ),
                             ),
                           ),
                         IconButton(
                           onPressed: () => Navigator.of(context).pop(),
                           icon: const Icon(LucideIcons.x,
-                              size: 18, color: AppColors.muted),
+                              size: 18, color: AppColor.inkMuted),
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
                           constraints:
@@ -197,9 +196,8 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
                   ],
                 ),
               ),
-              const Divider(height: 1, color: AppColors.border),
+              const Divider(height: 1, color: AppColor.line),
 
-              // Notification List or Empty State
               if (list.isEmpty)
                 Padding(
                   padding:
@@ -210,27 +208,26 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
                         width: 48,
                         height: 48,
                         decoration: const BoxDecoration(
-                          color: AppColors.background,
+                          color: AppColor.canvas,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(LucideIcons.bellOff,
-                            size: 22, color: AppColors.muted),
+                            size: 22, color: AppColor.inkMuted),
                       ),
                       const SizedBox(height: 12),
-                      const Text(
+                      Text(
                         'All caught up!',
-                        style: TextStyle(
-                          fontSize: 14.5,
+                        style: AppType.bodyStrong.copyWith(
                           fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
+                          color: AppColor.ink,
                         ),
                       ),
                       const SizedBox(height: 4),
-                      const Text(
+                      Text(
                         'Trip detections and tax reminders will appear here.',
                         textAlign: TextAlign.center,
-                        style:
-                            TextStyle(fontSize: 12.5, color: AppColors.muted),
+                        style: AppType.secondary
+                            .copyWith(color: AppColor.inkMuted),
                       ),
                     ],
                   ),
@@ -243,7 +240,7 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
                     itemCount: list.length,
                     separatorBuilder: (_, __) => const Divider(
                       height: 1,
-                      color: AppColors.border,
+                      color: AppColor.line,
                       indent: 64,
                     ),
                     itemBuilder: (ctx, idx) {
@@ -282,14 +279,13 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
                   ),
                 ),
 
-              // Subtle bottom pull-to-close indicator
               Center(
                 child: Container(
                   margin: const EdgeInsets.only(top: 6, bottom: 8),
                   width: 32,
                   height: 3.5,
                   decoration: BoxDecoration(
-                    color: AppColors.border.withValues(alpha: 0.8),
+                    color: AppColor.line.withValues(alpha: 0.8),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -297,6 +293,7 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -365,11 +362,10 @@ class _NotificationTile extends StatelessWidget {
               Expanded(
                 child: Text(
                   notification.title,
-                  style: TextStyle(
-                    fontSize: 13.5,
+                  style: AppType.secondary.copyWith(
                     fontWeight:
                         notification.isRead ? FontWeight.w600 : FontWeight.w800,
-                    color: AppColors.ink,
+                    color: AppColor.ink,
                   ),
                 ),
               ),
@@ -388,11 +384,11 @@ class _NotificationTile extends StatelessWidget {
             padding: const EdgeInsets.only(top: 2),
             child: Text(
               notification.body,
-              style: TextStyle(
-                fontSize: 12,
+              style: AppType.navLabel.copyWith(
+                fontWeight: FontWeight.w400,
                 color: notification.isRead
-                    ? AppColors.muted
-                    : AppColors.ink.withValues(alpha: 0.8),
+                    ? AppColor.inkMuted
+                    : AppColor.ink.withValues(alpha: 0.8),
                 height: 1.3,
               ),
             ),

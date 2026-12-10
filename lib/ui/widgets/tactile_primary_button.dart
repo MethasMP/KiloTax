@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/theme/app_color.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Shared action button with Material semantics, focus and disabled states.
 /// The minimum height grows to accommodate large text and wrapped labels.
@@ -83,10 +84,7 @@ class _TactilePrimaryButtonState extends State<TactilePrimaryButton>
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            textStyle: Theme.of(context)
-                .textTheme
-                .labelLarge
-                ?.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
+            textStyle: AppType.cardTitle.copyWith(color: foreground),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

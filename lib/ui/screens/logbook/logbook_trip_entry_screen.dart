@@ -8,11 +8,11 @@ import '../../../core/theme/app_space.dart';
 import 'widgets/logbook_design.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../../core/constants/app_constants.dart';
 import '../../../data/models/trip.dart';
 import '../../../state/app_state.dart';
+import '../../widgets/app_toast.dart';
 import '../trips/widgets/logbook_odometer_card.dart';
-import '../trips/widgets/trip_purpose_selector.dart';
+import '../../../services/engine/evidence_review_service.dart';
 
 /// Dedicated Trip Entry Screen for Logbook Method (TR 97/11)
 /// 100% Focused on Gapless Continuous Odometer & Statutory Business/Personal Ratio.
@@ -39,7 +39,9 @@ class LogbookTripEntryScreen extends StatefulWidget {
 }
 
 class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
-  String _selectedPurpose = '';
+  bool? _privateUse;
+  late final TextEditingController _reason;
+  DateTime? _endDate;
   late DateTime _tripDate;
   bool _dateConfirmed = true;
   late TextEditingController _distanceController;
@@ -55,10 +57,19 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
     final gap = widget.odometerGap;
     _dateConfirmed = gap == null && !widget.requireDateConfirmation;
     _tripDate = detected?.date ?? widget.initialDate ?? DateTime.now();
-    _selectedPurpose = detected?.classification == TripClassification.personal
-        ? 'Personal'
-        : detected?.purpose ?? '';
-    if (gap != null) _selectedPurpose = '';
+    _privateUse = gap != null ||
+            detected == null ||
+            detected.classification == TripClassification.unclassified
+        ? null
+        : detected.classification == TripClassification.personal;
+    _reason = TextEditingController(
+        text: detected != null &&
+                _privateUse != true &&
+                EvidenceReviewService.hasMeaningfulBusinessPurpose(
+                    detected.purpose)
+            ? detected.purpose
+            : '');
+    _endDate = detected?.recordedEndDate;
     _currentDistance = gap?.distance ?? widget.detectedTrip?.distanceKm ?? 0.0;
     _distanceController = TextEditingController(
       text: _currentDistance > 0 ? _currentDistance.toStringAsFixed(1) : '',
@@ -86,6 +97,7 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
 
   @override
   void dispose() {
+    _reason.dispose();
     _distanceController.dispose();
     _originController.dispose();
     _destinationController.dispose();
@@ -96,32 +108,30 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
     if (widget.vehicleId == null &&
         widget.appState.primaryVehicle == null &&
         widget.detectedTrip == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Choose a vehicle before adding a trip.')));
+      AppToast.show(context, 'Choose a vehicle first', isError: true);
       return;
     }
-    if (_selectedPurpose.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Choose a trip purpose before saving.')));
+    var purpose = _privateUse == true ? 'Personal' : _reason.text.trim();
+    if (_privateUse == null ||
+        (_privateUse == false &&
+            !EvidenceReviewService.hasMeaningfulBusinessPurpose(purpose))) {
+      AppToast.show(
+          context,
+          _privateUse == null
+              ? 'Choose business or private use'
+              : 'Describe the work you travelled for',
+          isError: true);
       return;
     }
     if (!_dateConfirmed) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text(
-              'Choose the actual trip date. The odometer does not tell us when you travelled.')));
+      AppToast.show(context, 'Select the trip date', isError: true);
       return;
     }
     HapticFeedback.heavyImpact();
     final parsedDist =
         double.tryParse(_distanceController.text.trim()) ?? _currentDistance;
     if (!parsedDist.isFinite || parsedDist <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: AppColors.crimson,
-          content: Text('Please enter a valid trip distance (km).'),
-        ),
-      );
+      AppToast.show(context, 'Enter valid distance', isError: true);
       return;
     }
 
@@ -139,37 +149,21 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
             (gap.legacyTripId != null &&
                 ((startOdo - gap.startOdo).abs() > 0.01 ||
                     (endOdo - gap.endOdo).abs() > 0.01)))) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text(
-              'The trip must fit the current unrecorded span. Return to the odometer record if it has changed.')));
+      AppToast.show(context, 'Trip exceeds unrecorded span', isError: true);
       return;
     }
-    bool isPersonal = _selectedPurpose == 'Personal';
-    final origin = _originController.text.trim().isNotEmpty
-        ? _originController.text.trim()
-        : (isPersonal ? '[Private Journey]' : 'Work Site / Depot');
-    final dest = _destinationController.text.trim().isNotEmpty
-        ? _destinationController.text.trim()
-        : (isPersonal ? '[Private Journey]' : 'Client Job Location');
-
-    if (!isPersonal &&
-        (_originController.text.trim().isEmpty ||
-            _destinationController.text.trim().isEmpty)) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text(
-              'Enter the starting place and destination for this business trip.')));
-      return;
-    }
-    // Home-to-Work Compliance Guard (TR 2021/1 & TR 95/34)
-    final isBulkyTools = _selectedPurpose == 'Heavy Tools & Equipment' ||
-        _selectedPurpose == 'Carrying Heavy Tools' ||
-        _selectedPurpose == 'Work Site (Bulky Tools Carried)';
+    bool isPersonal = _privateUse == true;
+    final origin = _originController.text.trim();
+    final dest = _destinationController.text.trim();
+    final isBulkyTools = purpose == 'Heavy Tools & Equipment' ||
+        purpose == 'Carrying Heavy Tools' ||
+        purpose == 'Work Site (Bulky Tools Carried)';
     if (!isPersonal) {
       final (isCompliant, warning) =
           widget.appState.validateHomeToWorkCompliance(
         origin: origin,
         destination: dest,
-        purpose: _selectedPurpose,
+        purpose: purpose,
         isBulkyToolsCarried: isBulkyTools,
       );
       if (!isCompliant && warning != null) {
@@ -190,7 +184,7 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
                 ));
         if (!mounted || confirmPersonal != true) return;
         isPersonal = true;
-        _selectedPurpose = 'Personal';
+        purpose = 'Personal';
       }
     }
 
@@ -200,9 +194,7 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
             startOdo: startOdo,
             endOdo: endOdo,
             legacyTripId: gap.legacyTripId)) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text(
-              'This gap has changed. Return to the latest odometer record.')));
+      AppToast.show(context, 'Gap changed, review readings', isError: true);
       return;
     }
     final baseTrip = widget.detectedTrip ??
@@ -210,7 +202,7 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
           id: 'logbook_trip_${DateTime.now().microsecondsSinceEpoch}',
           vehicleId: widget.vehicleId ?? widget.appState.primaryVehicle!.id,
           date: _tripDate,
-          purpose: _selectedPurpose,
+          purpose: purpose,
           taxMethod: TaxMethod.logbook,
           evidenceSource:
               gap == null ? 'manual_retroactive' : 'manual_gap_resolution',
@@ -219,9 +211,10 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
       evidenceSource: gap?.legacyTripId != null
           ? 'user_confirmed_auto_gap'
           : baseTrip.evidenceSource,
+      enteredEndDate: DateUtils.dateOnly(_endDate ?? _tripDate),
       distanceKm: parsedDist,
       date: _tripDate,
-      purpose: _selectedPurpose,
+      purpose: purpose,
       startOdometer: startOdo,
       endOdometer: endOdo,
       classification: isPersonal
@@ -231,16 +224,20 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
       destinationAddress: dest,
     );
 
+    if (widget.detectedTrip?.isMixed == true &&
+        (trip.classification != widget.detectedTrip!.classification ||
+            trip.distanceKm != widget.detectedTrip!.distanceKm)) {
+      AppToast.show(context,
+          'Keep the recorded mixed-use distance and use. Change the split in trip review.',
+          isError: true);
+      return;
+    }
     widget.appState.recordTrip(trip);
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    navigator.pop();
-
-    messenger.showSnackBar(SnackBar(
-      behavior: SnackBarBehavior.floating,
-      content: Text(
-          '${isPersonal ? 'Personal' : 'Business'} trip saved · ${Formatters.date(_tripDate)} · ${parsedDist.toStringAsFixed(1)} km'),
-    ));
+    AppToast.show(
+      context,
+      '${isPersonal ? 'Personal' : 'Business'} trip saved',
+    );
+    Navigator.of(context).pop();
   }
 
   Future<void> _chooseDate() async {
@@ -254,6 +251,9 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
     setState(() {
       _tripDate = DateTime(chosen.year, chosen.month, chosen.day,
           _tripDate.hour, _tripDate.minute);
+      if (_endDate != null &&
+          DateUtils.dateOnly(_endDate!).isBefore(DateUtils.dateOnly(_tripDate)))
+        _endDate = null;
       _dateConfirmed = true;
     });
   }
@@ -326,6 +326,23 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
                               child: Text(TimeOfDay.fromDateTime(_tripDate)
                                   .format(context))),
                         ]),
+                        TextButton(
+                          onPressed: () async {
+                            final start = DateUtils.dateOnly(_tripDate);
+                            final end = await showDatePicker(
+                                context: context,
+                                initialDate: _endDate ?? start,
+                                firstDate: start,
+                                lastDate:
+                                    DateTime.now().isBefore(_endDate ?? start)
+                                        ? (_endDate ?? start)
+                                        : DateTime.now());
+                            if (mounted && end != null)
+                              setState(() => _endDate = end);
+                          },
+                          child: Text(
+                              'End date · ${Formatters.date(_endDate ?? _tripDate)}'),
+                        ),
                         const Divider(height: S.xxl, color: AppColor.hairline),
                         const Text('DISTANCE', style: AppType.eyebrow),
                         const SizedBox(height: S.md),
@@ -333,8 +350,9 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
                             controller: _distanceController,
                             keyboardType: const TextInputType.numberWithOptions(
                                 decimal: true),
-                            style: AppType.metric
-                                .copyWith(fontSize: AppType.title.fontSize),
+                            style: AppType.title.copyWith(
+                                fontFeatures: AppType.tabular,
+                                color: AppColor.surfaceNavy),
                             decoration: logbookInput('Trip distance',
                                 hint: '0.0', suffix: 'km'),
                             onChanged: (val) => setState(() =>
@@ -345,27 +363,43 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
                             controller: _originController,
                             style: AppType.body,
                             textCapitalization: TextCapitalization.words,
-                            decoration: logbookInput('From',
+                            decoration: logbookInput('From (optional)',
                                 hint: 'Starting suburb or depot')),
                         const SizedBox(height: S.md),
                         TextField(
                             controller: _destinationController,
                             style: AppType.body,
                             textCapitalization: TextCapitalization.words,
-                            decoration: logbookInput('To',
+                            decoration: logbookInput('To (optional)',
                                 hint: 'Destination suburb or address')),
                       ])),
                   const SizedBox(height: S.xxl),
-                  TripPurposeSelector(
-                      selectedPurpose: _selectedPurpose,
-                      isLogbook: true,
-                      onPurposeSelected: (p) =>
-                          setState(() => _selectedPurpose = p)),
+                  const Text('What was this trip for?', style: AppType.section),
+                  Wrap(spacing: 8, children: [
+                    for (final private in [false, true])
+                      ChoiceChip(
+                          label: Text(private ? 'Personal' : 'Business'),
+                          selected: _privateUse == private,
+                          onSelected: (_) =>
+                              setState(() => _privateUse = private)),
+                  ]),
+                  if (_privateUse == false)
+                    TextField(
+                        controller: _reason,
+                        maxLines: 2,
+                        decoration: logbookInput('Business purpose',
+                            hint:
+                                'e.g. Inspect roof damage for the Wilson repair')),
                   const SizedBox(height: S.xxl),
                   LogbookOdometerCard(
                       appState: widget.appState,
                       startOdometer: _customStartOdo,
                       endOdometer: endOdo,
+                      onEndOdometerChanged: (val) => setState(() {
+                            _currentDistance = val - _customStartOdo;
+                            _distanceController.text =
+                                _currentDistance.toStringAsFixed(1);
+                          }),
                       onStartOdometerChanged: (val) =>
                           setState(() => _customStartOdo = val)),
                   const SizedBox(height: S.xxl),

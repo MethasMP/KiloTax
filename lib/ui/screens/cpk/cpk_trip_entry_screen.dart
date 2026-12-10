@@ -1,16 +1,17 @@
 import '../../../services/tax/ato_tax_period_engine.dart';
 import '../../widgets/adaptive_row.dart';
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../core/constants/app_constants.dart';
+import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../data/models/trip.dart';
-import '../../../services/engine/purpose_synthesizer_service.dart';
-import '../../../services/tracking/trade_poi_resolver.dart';
+import '../../../services/engine/evidence_review_service.dart';
+
 import '../../../state/app_state.dart';
 import '../logbook/widgets/logbook_design.dart';
-import '../../../core/theme/app_color.dart';
 
 /// Dedicated Trip Entry Screen for Cents-per-Kilometre (CPK) Method
 /// 100% Lean: Net Distance + 1-Tap Bulky Tools Exception. No Odometer. No Personal Trip.
@@ -35,8 +36,7 @@ class CpkTripEntryScreen extends StatefulWidget {
 }
 
 class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
-  String _selectedPurpose = 'Client Site';
-  bool _bulkyToolsCarried = false;
+  late final TextEditingController _purpose;
   late TextEditingController _distanceController;
   late TextEditingController _originController;
   late TextEditingController _destinationController;
@@ -46,41 +46,21 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
   late DateTime _tripDate =
       widget.detectedTrip?.date ?? widget.initialDate ?? DateTime.now();
   late bool _dateConfirmed = !widget.requireDateConfirmation;
-  TradePoiMatch? _detectedTradePoi;
 
   @override
   void initState() {
     super.initState();
     _currentDistance = widget.detectedTrip?.distanceKm ?? 0.0;
-    _bulkyToolsCarried =
-        widget.detectedTrip?.purpose.contains('Bulky Tools') ?? false;
-
-    final origAddress = widget.detectedTrip?.originAddress ?? '';
-    final destAddress = widget.detectedTrip?.destinationAddress ?? '';
-    _detectedTradePoi = TradePoiResolver.resolve(destAddress);
-
-    // Tier 2: Ergonomic Auto-Detection for Tradie Commercial Utes/Vans
-    final origLower = origAddress.toLowerCase();
-    final destLower = destAddress.toLowerCase();
-    final isHomeDeparture =
-        origLower.contains('home') || origLower.contains('residence');
-    final isJobDestination = destLower.contains('site') ||
-        destLower.contains('job') ||
-        destLower.contains('client') ||
-        _detectedTradePoi != null;
-
-    if (isHomeDeparture && isJobDestination) {
-      _bulkyToolsCarried = true;
-    }
-
-    if (_bulkyToolsCarried) {
-      _selectedPurpose = 'Tool Transport';
-    } else if (_detectedTradePoi != null) {
-      _selectedPurpose = 'Supplies Run';
-    } else {
-      _selectedPurpose = 'Client Site';
-    }
-
+    final detected = widget.detectedTrip;
+    _purpose = TextEditingController(
+        text: detected != null &&
+                detected.isBusiness &&
+                EvidenceReviewService.hasMeaningfulBusinessPurpose(
+                    detected.purpose)
+            ? detected.purpose
+            : '');
+    final origAddress = detected?.originAddress ?? '';
+    final destAddress = detected?.destinationAddress ?? '';
     _distanceController = TextEditingController(
       text: _currentDistance > 0 ? _currentDistance.toStringAsFixed(1) : '',
     );
@@ -97,6 +77,7 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
 
   @override
   void dispose() {
+    _purpose.dispose();
     _distanceController.dispose();
     _originController.dispose();
     _destinationController.dispose();
@@ -107,23 +88,16 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
   void _saveTrip() {
     if (_isSaving) return;
     if (!_dateConfirmed) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Choose the actual trip date before saving.')));
+      AppToast.show(context, 'Choose trip date first', isError: true);
       return;
     }
     setState(() => _isSaving = true);
     HapticFeedback.heavyImpact();
     final parsedDist =
         double.tryParse(_distanceController.text.trim()) ?? _currentDistance;
-    if (parsedDist <= 0) {
+    if (!parsedDist.isFinite || parsedDist <= 0) {
       setState(() => _isSaving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: AppColors.crimson,
-          content: Text('Please enter a valid trip distance (km).'),
-        ),
-      );
+      AppToast.show(context, 'Enter a valid distance', isError: true);
       return;
     }
 
@@ -131,34 +105,40 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
     final dest = _destinationController.text.trim();
     if (origin.isEmpty || dest.isEmpty) {
       setState(() => _isSaving = false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text(
-              'Add the starting and destination locations before saving.')));
+      AppToast.show(context, 'Add start and destination', isError: true);
       return;
     }
     final jobRef = _jobRefController.text.trim().isNotEmpty
         ? _jobRefController.text.trim()
         : null;
 
-    final effectivePurpose = PurposeSynthesizerService.synthesize(
-      selectedPurpose: _selectedPurpose,
-      destination: dest,
-      bulkyToolsCarried: _bulkyToolsCarried,
-      jobReference: jobRef,
-    );
+    final effectivePurpose = _purpose.text.trim();
+    if (!EvidenceReviewService.hasMeaningfulBusinessPurpose(effectivePurpose)) {
+      setState(() => _isSaving = false);
+      AppToast.show(context, 'Describe the work you travelled for',
+          isError: true);
+      return;
+    }
 
-    final trip = Trip(
-      id: widget.detectedTrip?.id ??
-          'cpk_trip_${DateTime.now().millisecondsSinceEpoch}',
-      vehicleId: widget.vehicleId ??
-          widget.detectedTrip?.vehicleId ??
-          widget.appState.primaryVehicle?.id ??
-          'default_vehicle',
+    final vehicleId = widget.detectedTrip?.vehicleId ??
+        widget.vehicleId ??
+        widget.appState.primaryVehicle?.id;
+    if (vehicleId == null) {
+      setState(() => _isSaving = false);
+      AppToast.show(context, 'Choose a vehicle first', isError: true);
+      return;
+    }
+    final base = widget.detectedTrip ??
+        Trip(
+            id: 'cpk_trip_${DateTime.now().microsecondsSinceEpoch}',
+            vehicleId: vehicleId,
+            date: _tripDate,
+            purpose: effectivePurpose,
+            evidenceSource: 'manual_retroactive');
+    final trip = base.copyWith(
       distanceKm: parsedDist,
       date: _tripDate,
       purpose: effectivePurpose,
-      startOdometer: 0.0, // CPK does not track continuous odometer
-      endOdometer: 0.0,
       classification:
           TripClassification.business, // CPK captures claimable business drives
       originAddress: origin,
@@ -168,13 +148,12 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
 
     widget.appState.recordTrip(trip);
     final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     navigator.pop();
-    messenger.showSnackBar(SnackBar(
-      behavior: SnackBarBehavior.floating,
-      content: Text(
-          'Work trip saved · ${Formatters.date(_tripDate)} · ${parsedDist.toStringAsFixed(1)} km'),
-    ));
+    AppToast.show(
+      context,
+      'Trip saved · ${parsedDist.toStringAsFixed(1)} km',
+      isError: false,
+    );
   }
 
   Future<void> _chooseDate() async {
@@ -208,7 +187,7 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
     final claimAmount = _currentDistance * rate;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColor.canvas,
       appBar: AppBar(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
@@ -217,7 +196,7 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
           icon: const Icon(
             Icons.arrow_back_ios_new_rounded,
             size: 18,
-            color: AppColors.ink,
+            color: AppColor.ink,
           ),
           onPressed: () {
             HapticFeedback.lightImpact();
@@ -226,17 +205,16 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
         ),
         title: Text(
           widget.detectedTrip == null ? 'Add trip' : 'Review trip',
-          style: TextStyle(
-            fontSize: 17,
+          style: AppType.section.copyWith(
             fontWeight: FontWeight.w700,
-            color: AppColors.deepNavy,
+            color: AppColor.surfaceNavy,
             letterSpacing: -0.3,
           ),
         ),
         centerTitle: true,
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
-          child: Container(color: AppColors.border, height: 1),
+          child: Container(color: AppColor.line, height: 1),
         ),
       ),
       bottomNavigationBar: LogbookFooter(
@@ -247,13 +225,13 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Trip details', style: AppTextStyles.sectionTitle),
+            const Text('Trip details', style: AppType.section),
             const SizedBox(height: 12),
             Text(
                 hasEstimateScope
                     ? 'Record the distance and work purpose for this trip. Estimate uses $rateCents¢/km.'
                     : 'Record the distance and work purpose. View the estimate in the accountant pack for this vehicle and year.',
-                style: AppTextStyles.secondaryMedium),
+                style: AppType.secondary.copyWith(fontWeight: FontWeight.w500)),
             const SizedBox(height: 12),
             Align(
                 alignment: Alignment.centerLeft,
@@ -277,16 +255,15 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
                   () => _currentDistance = double.tryParse(value.trim()) ?? 0),
             ),
             const SizedBox(height: 20),
-            // Region 2: Journey & Evidence Context (Gestalt Common Region: Audit Proofing)
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: AppColor.line),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.deepNavy.withValues(alpha: 0.03),
+                    color: AppColor.surfaceNavy.withValues(alpha: 0.03),
                     blurRadius: 10,
                     offset: const Offset(0, 4),
                   ),
@@ -297,29 +274,25 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
                 children: [
                   AdaptiveRow(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: const [
+                    children: [
                       Text(
                         'Route',
-                        style: TextStyle(
-                          fontSize: 11,
+                        style: AppType.eyebrow.copyWith(
                           fontWeight: FontWeight.w700,
-                          color: AppColors.muted,
+                          color: AppColor.inkMuted,
                           letterSpacing: 0.5,
                         ),
                       ),
                       Text(
                         'Trip locations',
-                        style: TextStyle(
-                          fontSize: 11,
+                        style: AppType.navLabel.copyWith(
                           fontWeight: FontWeight.w600,
-                          color: AppColors.muted,
+                          color: AppColor.inkMuted,
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 14),
-
-                  // Visual Route Path (Start to End - Gestalt Continuity / Closure)
                   AdaptiveRow(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
@@ -349,13 +322,13 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
                             width: 10,
                             height: 10,
                             decoration: BoxDecoration(
-                              color: AppColors.emerald,
+                              color: AppColor.positive,
                               shape: BoxShape.circle,
                               border: Border.all(color: Colors.white, width: 2),
                               boxShadow: [
                                 BoxShadow(
                                   color:
-                                      AppColors.emerald.withValues(alpha: 0.3),
+                                      AppColor.positive.withValues(alpha: 0.3),
                                   blurRadius: 4,
                                 ),
                               ],
@@ -369,38 +342,36 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
                           children: [
                             TextField(
                               controller: _originController,
-                              style: const TextStyle(
-                                fontSize: 13.5,
+                              style: AppType.secondary.copyWith(
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.ink,
+                                color: AppColor.ink,
                               ),
-                              decoration: const InputDecoration(
+                              decoration: InputDecoration(
                                 isDense: true,
                                 hintText: 'From',
-                                hintStyle: TextStyle(
-                                    color: AppColor.inkSubtle, fontSize: 13),
+                                hintStyle: AppType.secondary
+                                    .copyWith(color: AppColor.inkSubtle),
                                 border: InputBorder.none,
                                 contentPadding:
-                                    EdgeInsets.symmetric(vertical: 4),
+                                    const EdgeInsets.symmetric(vertical: 4),
                               ),
                             ),
                             const Divider(
                                 height: 12, color: AppColor.surfaceMuted),
                             TextField(
                               controller: _destinationController,
-                              style: const TextStyle(
-                                fontSize: 13.5,
+                              style: AppType.secondary.copyWith(
                                 fontWeight: FontWeight.w700,
-                                color: AppColors.deepNavy,
+                                color: AppColor.surfaceNavy,
                               ),
-                              decoration: const InputDecoration(
+                              decoration: InputDecoration(
                                 isDense: true,
                                 hintText: 'To',
-                                hintStyle: TextStyle(
-                                    color: AppColor.inkSubtle, fontSize: 13),
+                                hintStyle: AppType.secondary
+                                    .copyWith(color: AppColor.inkSubtle),
                                 border: InputBorder.none,
                                 contentPadding:
-                                    EdgeInsets.symmetric(vertical: 4),
+                                    const EdgeInsets.symmetric(vertical: 4),
                               ),
                             ),
                           ],
@@ -409,45 +380,15 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
                     ],
                   ),
                   const SizedBox(height: 14),
-
-                  // 1-Tap Quick Destination Chips
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    physics: const BouncingScrollPhysics(),
-                    child: AdaptiveRow(
-                      children: [
-                        _buildQuickLocChip('Client Job Site', () {
-                          _destinationController.text = 'Client Job Site';
-                          setState(() => _selectedPurpose = 'Client Site');
-                        }),
-                        const SizedBox(width: 8),
-                        _buildQuickLocChip('Bunnings Warehouse', () {
-                          _destinationController.text = 'Bunnings Warehouse';
-                          setState(() => _selectedPurpose = 'Supplies Run');
-                        }),
-                        const SizedBox(width: 8),
-                        _buildQuickLocChip('Reece Plumbing', () {
-                          _destinationController.text = 'Reece Plumbing';
-                          setState(() => _selectedPurpose = 'Supplies Run');
-                        }),
-                        const SizedBox(width: 8),
-                        _buildQuickLocChip('Total Tools', () {
-                          _destinationController.text = 'Total Tools';
-                          setState(() => _selectedPurpose = 'Supplies Run');
-                        }),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
                   const Divider(height: 1, color: AppColor.surfaceMuted),
                   const SizedBox(height: 10),
-
                   Material(
                       color: AppColor.surface,
                       child: ExpansionTile(
                         tilePadding: EdgeInsets.zero,
-                        title: const Text('Job reference (optional)',
-                            style: AppTextStyles.secondaryMedium),
+                        title: Text('Job reference (optional)',
+                            style: AppType.secondary
+                                .copyWith(fontWeight: FontWeight.w500)),
                         children: [
                           TextField(
                               controller: _jobRefController,
@@ -460,115 +401,33 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
               ),
             ),
             const SizedBox(height: 18),
-
-            // Region 3: Trade Purpose (Gestalt Common Region: Statutory Purpose)
-            AdaptiveRow(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: const [
-                Text(
-                  'Work purpose',
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink,
-                    letterSpacing: -0.2,
-                  ),
-                ),
-                Text(
-                  'Choose the reason',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.muted,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-
-            // Unified Grouped Card with Dividers (Apple Inset Style)
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.02),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Column(
-                children: [
-                  _buildGroupedPurposeRow(
-                    label: 'Client Site',
-                    subtitle: 'Contract trade works & client visits',
-                    icon: LucideIcons.briefcase,
-                    isSelected: _selectedPurpose == 'Client Site',
-                    isTop: true,
-                    isBottom: false,
-                    onTap: () {
-                      setState(() {
-                        _selectedPurpose = 'Client Site';
-                        _bulkyToolsCarried = false;
-                      });
-                    },
-                  ),
-                  _buildGroupedPurposeRow(
-                    label: 'Supplies Run',
-                    subtitle: 'Bunnings, tools, timber & materials',
-                    icon: LucideIcons.shoppingCart,
-                    isSelected: _selectedPurpose == 'Supplies Run',
-                    isTop: false,
-                    isBottom: false,
-                    onTap: () {
-                      setState(() {
-                        _selectedPurpose = 'Supplies Run';
-                        _bulkyToolsCarried = false;
-                      });
-                    },
-                  ),
-                  _buildGroupedPurposeRow(
-                    label: 'Tool Transport',
-                    subtitle:
-                        'Carried heavy gear (>20kg) with no secure lockup',
-                    icon: LucideIcons.hammer,
-                    isSelected: _selectedPurpose == 'Tool Transport' ||
-                        _bulkyToolsCarried,
-                    isTop: false,
-                    isBottom: true,
-                    onTap: () {
-                      setState(() {
-                        _selectedPurpose = 'Tool Transport';
-                        _bulkyToolsCarried = true;
-                      });
-                    },
-                  ),
-                ],
-              ),
-            ),
+            TextField(
+                controller: _purpose,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                    labelText: 'Business purpose',
+                    hintText: 'e.g. Collect copper pipe for the Carlton repair',
+                    border: OutlineInputBorder())),
             const SizedBox(height: 24),
-
             if (hasEstimateScope)
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
-                title: const Text('Deduction estimate',
-                    style: AppTextStyles.secondaryMedium),
+                title: Text('Deduction estimate',
+                    style: AppType.secondary
+                        .copyWith(fontWeight: FontWeight.w500)),
                 children: [
                   Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const SizedBox(height: 12),
-                        Text('Estimated deduction',
-                            style: AppTextStyles.caption),
+                        const Text('Estimated deduction',
+                            style: AppType.secondary),
                         Text('+${Formatters.currency(claimAmount)}',
-                            style: AppTextStyles.sectionTitle),
+                            style: AppType.section),
                         const SizedBox(height: 8),
                         Text(
                             '${(widget.appState.activeTaxRule.centsPerKmMaxKm - (widget.appState.taxSummary.businessKm + _currentDistance)).clamp(0.0, 5000.0).toStringAsFixed(0)} km remaining of 5,000 km annual ATO quota',
-                            style: AppTextStyles.caption),
+                            style: AppType.secondary),
                         const SizedBox(height: 20),
                       ])
                 ],
@@ -577,172 +436,26 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
               constraints: const BoxConstraints(minHeight: 48),
               child: TextButton.icon(
                 style: TextButton.styleFrom(
-                  foregroundColor: AppColors.muted,
+                  foregroundColor: AppColor.inkMuted,
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12)),
                 ),
                 icon: const Icon(LucideIcons.trash2, size: 15),
-                label: const Text(
+                label: Text(
                   'Cancel without saving',
-                  style: TextStyle(
-                    fontSize: 13,
+                  style: AppType.secondary.copyWith(
+                    color: AppColor.inkMuted,
                     fontWeight: FontWeight.w600,
                     letterSpacing: -0.1,
                   ),
                 ),
                 onPressed: () {
                   HapticFeedback.lightImpact();
-                  final messenger = ScaffoldMessenger.of(context);
                   Navigator.of(context).pop();
-                  messenger.showSnackBar(
-                    const SnackBar(
-                      behavior: SnackBarBehavior.floating,
-                      backgroundColor: AppColors.deepNavy,
-                      content: Text('No trip was saved.'),
-                    ),
-                  );
+                  AppToast.show(context, 'No trip saved', isError: false);
                 },
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildQuickLocChip(String label, VoidCallback onTap) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onTap();
-        },
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          decoration: BoxDecoration(
-            color: AppColor.surfaceMuted,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColor.hairline),
-          ),
-          child: AdaptiveRow(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(LucideIcons.mapPin, size: 12, color: AppColors.muted),
-              const SizedBox(width: 5),
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.deepNavy,
-                  letterSpacing: -0.1,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildGroupedPurposeRow({
-    required String label,
-    required String subtitle,
-    required IconData icon,
-    required bool isSelected,
-    required bool isTop,
-    required bool isBottom,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onTap();
-        },
-        borderRadius: BorderRadius.vertical(
-          top: isTop ? const Radius.circular(16) : Radius.zero,
-          bottom: isBottom ? const Radius.circular(16) : Radius.zero,
-        ),
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-              child: AdaptiveRow(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? AppColors.deepNavy
-                          : AppColor.surfaceMuted,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      icon,
-                      size: 18,
-                      color: isSelected ? Colors.white : AppColors.muted,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          style: TextStyle(
-                            fontWeight:
-                                isSelected ? FontWeight.w700 : FontWeight.w600,
-                            fontSize: 14,
-                            color:
-                                isSelected ? AppColors.deepNavy : AppColors.ink,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.muted,
-                            height: 1.25,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    width: 20,
-                    height: 20,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color:
-                          isSelected ? AppColors.deepNavy : Colors.transparent,
-                      border: Border.all(
-                        color: isSelected ? AppColors.deepNavy : AppColor.line,
-                        width: 1.75,
-                      ),
-                    ),
-                    child: isSelected
-                        ? const Icon(Icons.check, size: 13, color: Colors.white)
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-            if (!isBottom)
-              const Padding(
-                padding: EdgeInsets.only(left: 68),
-                child: Divider(
-                    height: 1, thickness: 1, color: AppColor.surfaceMuted),
-              ),
           ],
         ),
       ),

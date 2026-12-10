@@ -22,6 +22,7 @@ import 'widgets/receipt_processing_view.dart';
 class ScanReceiptScreen extends StatefulWidget {
   final AppState appState;
   final bool autoStartScanner;
+  final bool stayOnCancel;
   final DocumentScannerService? documentScanner;
   final ReceiptOcrEngine? ocrEngine;
   final ReceiptIntelligenceService? intelligenceService;
@@ -32,6 +33,7 @@ class ScanReceiptScreen extends StatefulWidget {
     super.key,
     required this.appState,
     this.autoStartScanner = false,
+    this.stayOnCancel = false,
     this.documentScanner,
     this.ocrEngine,
     this.intelligenceService,
@@ -40,11 +42,13 @@ class ScanReceiptScreen extends StatefulWidget {
   });
 
   static Future<void> show(BuildContext context, AppState appState,
-      {bool openCamera = true}) {
+      {bool openCamera = true, bool stayOnCancel = false}) {
     return Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            ScanReceiptScreen(appState: appState, autoStartScanner: openCamera),
+        builder: (_) => ScanReceiptScreen(
+            appState: appState,
+            autoStartScanner: openCamera,
+            stayOnCancel: stayOnCancel),
       ),
     );
   }
@@ -102,7 +106,6 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
         var isImageBlurry = false;
         late final ReceiptOcrResult ocr;
         try {
-          // Step 1: Preprocess thermal image (assess blur and enhance faded contrast)
           if (_preprocessor != null) {
             final preprocessed = await _preprocessor.preprocessReceipt(
               inputPath: imagePath,
@@ -115,7 +118,6 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
             isImageBlurry = preprocessed.clarity.isBlurry;
           }
 
-          // Step 2: Feed enhanced image to OCR engine
           final engine = widget.ocrEngine ?? ReceiptOcrEngineFactory.create();
           final extraction = await engine.recognizeFile(targetPath);
           ocr = const ReceiptWorkflowPolicy().analyseWithContext(
@@ -230,7 +232,9 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
       if (imagePaths.isNotEmpty) {
         HapticFeedback.heavyImpact();
         await _processBatchImages(imagePaths);
-      } else if (autoLaunch && Navigator.of(context).canPop()) {
+      } else if (autoLaunch &&
+          !widget.stayOnCancel &&
+          Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
       }
     } catch (e, stack) {
@@ -329,94 +333,19 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
                       icon: const Icon(Icons.inbox_outlined),
                       label: const Text('Open saved receipt drafts'),
                     ),
-                    Container(
-                      height: 200,
-                      decoration: BoxDecoration(
-                        color: AppColor.surface,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColor.line, width: 1),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColor.ink.withValues(alpha: 0.04),
-                            blurRadius: 16,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Container(
-                            width: 130,
-                            height: 130,
-                            decoration: BoxDecoration(
-                              color: AppColor.surfaceMuted,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: AppColor.hairline,
-                                width: 1,
-                              ),
-                            ),
-                            child: Center(
-                              child: Icon(
-                                LucideIcons.scanLine,
-                                size: 54,
-                                color: AppColor.brand,
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            bottom: 12,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: AppColor.brandTint,
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: AppColor.brandTintStrong,
-                                  width: 1,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    LucideIcons.sparkles,
-                                    size: 13,
-                                    color: AppColor.brand,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    'ATO Smart Match & Multi-scan',
-                                    style: AppType.eyebrow.copyWith(
-                                      color: AppColor.brand,
-                                      letterSpacing: 0.2,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 28),
-
                     const Text(
-                      'Scan receipt evidence',
+                      'Scan a receipt or invoice',
                       style: AppType.title,
                     ),
                     const SizedBox(height: 8),
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 480),
                       child: const Text(
-                        'Photograph physical fuel and material dockets or upload photos. Text recognition extracts merchant, amount, GST, and auto-links eligible trips.',
+                        'Take a photo or choose one from your library, then check the details.',
                         style: AppType.secondary,
                       ),
                     ),
                     const SizedBox(height: 32),
-
                     FilledButton.icon(
                       onPressed: _isBusy ? null : () => _scanReceipt(),
                       icon: const Icon(LucideIcons.camera, size: 20),
@@ -432,7 +361,6 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-
                     OutlinedButton.icon(
                       onPressed: _isBusy ? null : _pickFromGallery,
                       icon: const Icon(LucideIcons.image, size: 20),
@@ -447,7 +375,6 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-
                     TextButton(
                       onPressed: _isBusy ? null : _navigateToManual,
                       style: TextButton.styleFrom(

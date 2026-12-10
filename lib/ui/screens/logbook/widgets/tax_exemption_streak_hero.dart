@@ -1,6 +1,7 @@
 import '../../../../core/theme/app_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../core/layout/app_text_scale.dart';
 import '../../../../core/theme/app_color.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/theme/app_space.dart';
@@ -264,7 +265,7 @@ class TaxExemptionStreakHero extends StatelessWidget {
                         ? '${_businessPercent.toStringAsFixed(1)}%'
                         : '—'),
           ];
-          if (MediaQuery.textScalerOf(context).scale(1) > 1.3 ||
+          if (AppTextScale.isAccessibility(context) ||
               constraints.maxWidth < 280) {
             return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

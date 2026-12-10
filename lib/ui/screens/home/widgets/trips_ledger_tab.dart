@@ -1,9 +1,9 @@
 import '../../../widgets/adaptive_row.dart';
+import '../../../widgets/app_bottom_sheet.dart';
 import '../../../../core/theme/app_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../core/constants/app_constants.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../data/models/trip.dart';
 import '../../../../data/models/vehicle.dart';
@@ -12,9 +12,6 @@ import '../../cpk/cpk_trip_entry_screen.dart';
 import '../../logbook/logbook_trip_entry_screen.dart';
 import '../../trips/trip_detail_screen.dart';
 import '../../trips/trip_live_tracking_screen.dart';
-import '../../trips/trip_quick_resolve_sheet.dart';
-import '../../trips/widgets/cpk_batch_review_sheet.dart';
-import '../../trips/widgets/bulky_tools_badge.dart';
 import '../../evidence/evidence_review_screen.dart';
 import '../../audit/ato_audit_shield_sheet.dart';
 import '../../trips/back_capture_trip_sheet.dart';
@@ -26,6 +23,8 @@ import '../../../../core/theme/app_typography.dart';
 import 'scaffold_bottom_nav_bar.dart';
 import '../../../../services/engine/evidence_review_service.dart';
 import '../../../../services/tax/ato_tax_period_engine.dart';
+import '../../../../services/tracking/location_permission_service.dart';
+import '../../tracking/tracking_setup_screen.dart';
 
 class TripsLedgerTab extends StatefulWidget {
   final AppState appState;
@@ -95,6 +94,13 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
       for (final item in report.items.whereType<TripReviewItem>())
         item.tripId: item.description,
     };
+    if (activeVehicle?.taxMethod == TaxMethod.logbook) {
+      for (final trip in vehicleTrips.where(_missingLogbookFields)) {
+        _reviewTripIds.add(trip.id);
+        _reviewReasons.putIfAbsent(
+            trip.id, () => 'Check journey dates and readings');
+      }
+    }
     final filteredTrips = vehicleTrips.where((t) {
       if (_selectedFilter == 'Needs review') {
         return _reviewTripIds.contains(t.id);
@@ -118,12 +124,9 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Trips',
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.w700,
-                color: AppColor.ink,
+              style: AppType.title.copyWith(
                 letterSpacing: -0.5,
               ),
             ),
@@ -132,9 +135,7 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
               activeVehicle?.displayName ?? 'Your vehicle',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
+              style: AppType.bodyStrong.copyWith(
                 color: AppColor.inkSubtle,
               ),
             ),
@@ -156,6 +157,21 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
                 Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => TripLiveTrackingScreen(appState: appState),
                 ));
+              } else if (value == 'backCapture' && activeVehicle != null) {
+                AppBottomSheet.show<void>(
+                  context,
+                  builder: (_) => BackCaptureTripSheet(
+                    vehicleId: activeVehicle.id,
+                    taxMethod: activeVehicle.taxMethod,
+                    userProfile: appState.userProfile,
+                    jobSites: appState.jobSites,
+                    initialStartOdometer:
+                        appState.getVehicleCurrentOdometer(activeVehicle.id),
+                    onSave: (trip) {
+                      appState.recordTrip(trip);
+                    },
+                  ),
+                );
               } else if (value == 'evidence') {
                 EvidenceReviewScreen.show(context,
                     appState: appState,
@@ -163,10 +179,8 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
                     financialYear: widget.financialYear);
               } else if (value == 'shield') {
                 final snapshot = appState.buildAuditShieldSnapshot();
-                showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  backgroundColor: Colors.transparent,
+                AppBottomSheet.show<void>(
+                  context,
                   builder: (_) => AtoAuditShieldSheet(
                     slaReport: snapshot.slaReport,
                     windowReport: snapshot.windowReport,
@@ -178,17 +192,14 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
                         ? null
                         : (candidate) {
                             Navigator.of(context).pop();
-                            showModalBottomSheet<void>(
-                              context: context,
-                              isScrollControlled: true,
-                              backgroundColor: Colors.transparent,
+                            AppBottomSheet.show<void>(
+                              context,
                               builder: (_) => BackCaptureTripSheet(
                                 vehicleId: activeVehicle.id,
                                 taxMethod: activeVehicle.taxMethod,
                                 userProfile: appState.userProfile,
                                 jobSites: appState.jobSites,
                                 initialStartOdometer: appState.currentOdometer,
-                                initialPurpose: candidate.suggestedPurpose,
                                 initialDepartureTime:
                                     candidate.receiptTimestamp,
                                 onSave: (trip) {
@@ -213,6 +224,10 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
                     ? 'Open current drive'
                     : 'Start manually'),
               ),
+              if (activeVehicle != null)
+                const PopupMenuItem(
+                    value: 'backCapture',
+                    child: Text('Back-capture missed trip')),
               const PopupMenuItem(
                   value: 'evidence', child: Text('Review evidence')),
               const PopupMenuItem(
@@ -224,7 +239,7 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
           if (appState.vehicles.length > 1)
             PopupMenuButton<String>(
               icon: const Icon(AppIcons.vehicle,
-                  color: AppColors.deepNavy, size: AppIconSize.control),
+                  color: AppColor.surfaceNavy, size: AppIconSize.control),
               tooltip: 'Switch Vehicle Ledger',
               onSelected: (vehId) {
                 setState(() {
@@ -243,12 +258,12 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
                               : AppIcons.unselected,
                           size: AppIconSize.inline,
                           color: v.id == activeVehicleId
-                              ? AppColors.emerald
-                              : AppColors.muted,
+                              ? AppColor.positive
+                              : AppColor.inkMuted,
                         ),
                         const SizedBox(width: 8),
                         Text('${v.regoPlate} (${v.displayName})',
-                            style: const TextStyle(fontSize: 13)),
+                            style: AppType.secondary.copyWith(color: AppColor.ink)),
                       ],
                     ),
                   ),
@@ -262,12 +277,19 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
             child: Column(children: [
           Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              child: Text('FY ${report.financialYear}',
-                  style: AppTextStyles.caption)),
-          // Segmented Filter Bar (Only shown when trips exist to avoid zero-counter clutter)
+              child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(spacing: 12, children: [
+                    Text('FY ${report.financialYear}',
+                        style: AppType.bodyStrong),
+                    if (vehicleTrips.isNotEmpty)
+                      Text(
+                          '${Formatters.distance(vehicleTrips.fold<double>(0, (km, trip) => km + trip.businessDistanceKm))} business',
+                          style: AppType.secondary),
+                  ]))),
           if (vehicleTrips.isNotEmpty)
             Container(
-              color: AppColors.background,
+              color: AppColor.canvas,
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -306,218 +328,26 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
                 ),
               ),
             ),
-
-          // Same-day consecutive business journey chaining (ITAA 1997 s 28-125(3))
-          Builder(
-            builder: (context) {
-              final chains = appState.findSameDayChainCandidates(
-                  vehicleId: activeVehicleId);
-              if (chains.isEmpty) return const SizedBox.shrink();
-              final firstChain = chains.first;
-              return Container(
-                margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: AppColor.surfaceMuted,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColor.hairline),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(LucideIcons.link,
-                        size: 18, color: AppColor.brand),
-                    const SizedBox(width: 10),
-                    Expanded(
+          if (activeVehicle != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text(activeVehicle.taxMethod == TaxMethod.logbook
+                    ? 'Logbook records'
+                    : 'Cents per kilometre records'),
+                children: [
+                  Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
                       child: Text(
-                        '${firstChain.trips.length} consecutive work trips (${firstChain.totalDistanceKm.toStringAsFixed(1)} km) can be combined (s 28-125(3)).',
-                        style: const TextStyle(
-                            fontSize: 12.5, color: AppColors.ink),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () {
-                        appState.chainSameDayBusinessTrips(firstChain.trips);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Combined consecutive work trips.'),
-                          ),
-                        );
-                      },
-                      child: const Text('Combine'),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-
-          // 3M Lean Optimization: Eliminate Muri (Overburden) & Muda (Waiting/Inventory)
-          if (vehicleTrips.any((t) => _reviewTripIds.contains(t.id))) ...[
-            if (_reviewTripIds.length > 5)
-              Container(
-                key: const ValueKey('prominent-batch-review-card'),
-                margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [AppColors.deepNavy, AppColor.surfaceNavy],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.deepNavy.withValues(alpha: 0.15),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: AppColors.emerald.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(LucideIcons.sparkles,
-                              color: AppColors.emerald, size: 18),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${_reviewTripIds.length} Trips Pending Review',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 15,
-                                  letterSpacing: -0.2,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              const Text(
-                                'Approve high-confidence work drives with 1 tap.',
-                                style: TextStyle(
-                                  color: AppColor.onNavyMuted,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FilledButton.icon(
-                            key: const ValueKey('btn-1tap-batch-review'),
-                            onPressed: () {
-                              HapticFeedback.heavyImpact();
-                              CpkBatchReviewSheet.show(context, appState);
-                            },
-                            style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.emerald,
-                              foregroundColor: Colors.white,
-                              minimumSize: const Size(48, 48),
-                              textStyle: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                              ),
-                            ),
-                            icon: const Icon(LucideIcons.checkCheck, size: 18),
-                            label: const Text('1-Tap Batch Review'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: () {
-                            HapticFeedback.mediumImpact();
-                            final nextTrip = vehicleTrips.firstWhere(
-                                (t) => _reviewTripIds.contains(t.id));
-                            TripQuickResolveSheet.show(context,
-                                trip: nextTrip, appState: appState);
-                          },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColor.onNavy,
-                            side: BorderSide(
-                                color: Colors.white.withValues(alpha: 0.25)),
-                            minimumSize: const Size(48, 48),
-                            textStyle: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13,
-                            ),
-                          ),
-                          child: const Text('One by one'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              )
-            else
-              Container(
-                margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: AppColors.amberLight,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                      color: AppColors.amberDark.withValues(alpha: 0.3)),
-                ),
-                child: AdaptiveRow(
-                  children: [
-                    const Icon(AppIcons.warning,
-                        size: AppIconSize.inline, color: AppColors.amberDark),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${_reviewTripIds.length} ${_reviewTripIds.length == 1 ? "trip" : "trips"} to review',
-                            style: AppTextStyles.secondaryMedium,
-                          ),
-                          const SizedBox(height: 4),
-                          const Text('Confirm the type and business purpose.',
-                              style: AppTextStyles.caption),
-                        ],
-                      ),
-                    ),
-                    FilledButton(
-                      onPressed: () {
-                        HapticFeedback.mediumImpact();
-                        final nextTrip = vehicleTrips
-                            .firstWhere((t) => _reviewTripIds.contains(t.id));
-                        TripQuickResolveSheet.show(context,
-                            trip: nextTrip, appState: appState);
-                      },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColor.ink,
-                        foregroundColor: AppColor.onNavy,
-                        minimumSize: const Size(48, 48),
-                        textStyle: AppType.secondary.copyWith(
-                            fontWeight: FontWeight.w600, fontFamily: 'Inter'),
-                      ),
-                      child: const Text('Review next'),
-                    ),
-                  ],
-                ),
+                          activeVehicle.taxMethod == TaxMethod.logbook
+                              ? 'Record the dates, opening and closing odometer readings, kilometres and reason for each journey. Include private travel during your representative logbook period of at least 12 continuous weeks. Record trips as soon as possible after driving.'
+                              : 'Keep a record of how you worked out your work-related kilometres. Include the work purpose for each business journey. A 12-week logbook is not required for this method.',
+                          style: AppType.secondary)),
+                ],
               ),
-          ],
-
-          const Divider(height: 1, color: AppColors.border),
+            ),
+          const Divider(height: 1, color: AppColor.line),
         ])),
         if (filteredTrips.isEmpty)
           SliverToBoxAdapter(
@@ -529,11 +359,12 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const Text('No trips in this filter',
-                            style: AppTextStyles.sectionTitle),
+                            style: AppType.section),
                         const SizedBox(height: 12),
-                        const Text(
+                        Text(
                             'Choose another filter to see your recorded trips.',
-                            style: AppTextStyles.secondaryMedium),
+                            style: AppType.secondary
+                                .copyWith(fontWeight: FontWeight.w500)),
                         const SizedBox(height: 20),
                         OutlinedButton(
                           style: OutlinedButton.styleFrom(
@@ -559,7 +390,8 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
                         taxMethod: appState.primaryVehicle?.taxMethod)),
             sliver: SliverList.separated(
               itemCount: filteredTrips.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              separatorBuilder: (_, __) =>
+                  const Divider(height: 1, color: AppColor.hairline),
               itemBuilder: (_, index) {
                 final trip = filteredTrips[index];
                 final previous =
@@ -575,9 +407,8 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
                         padding:
                             EdgeInsets.fromLTRB(4, index == 0 ? 0 : 14, 4, 12),
                         child: Text(
-                          MaterialLocalizations.of(context)
-                              .formatFullDate(trip.date),
-                          style: AppTextStyles.caption,
+                          Formatters.date(trip.date),
+                          style: AppType.secondary,
                         ),
                       ),
                     _buildTripCard(trip, appState, activeVehicle),
@@ -586,6 +417,10 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
               },
             ),
           ),
+        const SliverPadding(
+          padding: EdgeInsets.only(bottom: 88),
+          sliver: SliverToBoxAdapter(child: SizedBox.shrink()),
+        ),
       ]),
     );
   }
@@ -595,22 +430,42 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
     AppState appState,
     Vehicle? activeVehicle,
   ) {
-    final telemetry = appState.telemetryStatus;
+    final car = activeVehicle?.bluetoothDeviceName ??
+        appState.primaryVehicle?.bluetoothDeviceName;
+    final configured = car != null && car.isNotEmpty;
+    final background = appState.locationPermissionStatus ==
+        AppLocationPermissionStatus.grantedBackground;
+    final isDriving = appState.isDriving;
+    final connected = configured && appState.isBluetoothLinked;
+
     final (String gpsLabel, IconData gpsIcon, Color gpsBg, Color gpsFg) =
-        switch (telemetry) {
-      DriveTelemetryStatus.driving => (
-          'Auto-GPS: Recording',
-          LucideIcons.navigation,
-          AppColor.positiveTint,
-          AppColor.positiveStrong,
-        ),
-      DriveTelemetryStatus.armed => (
-          'Auto-GPS: Armed',
-          LucideIcons.radio,
-          AppColor.surfaceMuted,
-          AppColor.inkMuted,
-        ),
-    };
+        isDriving
+            ? (
+                'Auto-tracking: Recording',
+                LucideIcons.navigation,
+                AppColor.positiveTint,
+                AppColor.positiveStrong,
+              )
+            : (configured && background && connected)
+                ? (
+                    'Auto-tracking: Connected',
+                    LucideIcons.radio,
+                    AppColor.positiveTint,
+                    AppColor.positiveStrong,
+                  )
+                : (configured && background)
+                    ? (
+                        'Auto-tracking: Ready',
+                        LucideIcons.radio,
+                        AppColor.surfaceMuted,
+                        AppColor.inkMuted,
+                      )
+                    : (
+                        'Auto-tracking: Off',
+                        LucideIcons.bluetoothOff,
+                        AppColor.surfaceMuted,
+                        AppColor.inkMuted,
+                      );
 
     final isLogbook = activeVehicle?.taxMethod == TaxMethod.logbook;
     final logbookStarted = activeVehicle?.logbookStartDate != null;
@@ -635,30 +490,48 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
         children: [
           Align(
             alignment: Alignment.centerLeft,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: gpsBg,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
                 borderRadius: R.chipR,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(gpsIcon, size: 14, color: gpsFg),
-                  const SizedBox(width: 6),
-                  Text(
-                    gpsLabel,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: gpsFg,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const TrackingSetupScreen(),
+                  ),
+                ),
+                child: ConstrainedBox(
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: 1,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: gpsBg,
+                        borderRadius: R.chipR,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(gpsIcon, size: 14, color: gpsFg),
+                          const SizedBox(width: 6),
+                          Text(
+                            gpsLabel,
+                            style: AppType.navLabel.copyWith(
+                              color: gpsFg,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 6),
           const Text('No trips yet', style: AppType.section),
           const SizedBox(height: 6),
           Text(
@@ -729,532 +602,118 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
     return first.isNotEmpty ? first : fallback;
   }
 
-  IconData _getTripIcon(Trip trip) {
-    if (_reviewTripIds.contains(trip.id)) {
-      return AppIcons.warning;
-    }
-    if (trip.classification == TripClassification.personal) {
-      return AppIcons.personal;
-    }
-    final text =
-        '${trip.purpose} ${trip.destinationAddress ?? ""} ${trip.originAddress ?? ""}'
-            .toLowerCase();
-    if (text.contains('bunnings') ||
-        text.contains('supplier') ||
-        text.contains('materials') ||
-        text.contains('tools') ||
-        text.contains('hardware') ||
-        text.contains('timber') ||
-        text.contains('depot') ||
-        text.contains('trade')) {
-      return LucideIcons.shoppingBag;
-    }
-    if (text.contains('site') ||
-        text.contains('inspection') ||
-        text.contains('reno') ||
-        text.contains('fitout') ||
-        text.contains('warehouse') ||
-        text.contains('build')) {
-      return LucideIcons.hardHat;
-    }
-    return AppIcons.business;
-  }
-
-  Color _getTripAccentColor(Trip trip, bool isNeedsReview, bool isBusiness) {
-    if (isNeedsReview) return AppColor.attentionStrong;
-    if (!isBusiness) return AppColor.inkSubtle;
-    final text =
-        '${trip.purpose} ${trip.destinationAddress ?? ""} ${trip.originAddress ?? ""}'
-            .toLowerCase();
-    if (text.contains('bunnings') ||
-        text.contains('supplier') ||
-        text.contains('materials') ||
-        text.contains('tools') ||
-        text.contains('timber')) {
-      return AppColor.positive;
-    }
-    if (text.contains('site') ||
-        text.contains('reno') ||
-        text.contains('fitout')) {
-      return AppColor.attentionStrong;
-    }
-    return AppColor.ink;
-  }
-
-  Widget _buildEvidencePill({
-    required String label,
-    required Color fg,
-    required Color bg,
-    bool tabular = false,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: fg,
-          fontFeatures: tabular ? AppType.tabular : null,
-        ),
-      ),
-    );
-  }
+  bool _missingLogbookFields(Trip trip) =>
+      trip.recordedEndDate == null || trip.endOdometer <= trip.startOdometer;
 
   Widget _buildTripCard(Trip trip, AppState appState,
       [Vehicle? vehicleOverride]) {
-    final activeVehicle = vehicleOverride ??
-        appState.vehicles.cast<Vehicle?>().firstWhere(
-              (v) => v?.id == trip.vehicleId,
-              orElse: () => appState.primaryVehicle,
-            ) ??
-        Vehicle(
-          id: 'default',
-          make: 'All Vehicles',
-          model: '',
-          regoPlate: '',
-          initialOdometer: 0.0,
-        );
-
-    final isBusiness = trip.classification == TripClassification.business;
-    final isNeedsReview = _reviewTripIds.contains(trip.id);
-
-    final destName =
-        _cleanPlaceName(trip.destinationAddress, fallback: 'Destination');
-    final originName = _cleanPlaceName(trip.originAddress, fallback: 'Origin');
-    final hasDistinctRoute = trip.originAddress != null &&
-        trip.originAddress != trip.destinationAddress &&
-        originName != destName;
-
-    final icon = _getTripIcon(trip);
-    final accentColor = _getTripAccentColor(trip, isNeedsReview, isBusiness);
-    final claimAmount = trip.distanceKm * appState.activeTaxRule.centsPerKmRate;
-    final isLogbook = activeVehicle.taxMethod == TaxMethod.logbook ||
-        trip.taxMethod == TaxMethod.logbook;
-
-    final distanceText = '${trip.distanceKm.toStringAsFixed(1)} km';
-    final linkedReceiptCount = appState.expenses
-        .where((e) => !e.isDeleted && trip.linkedExpenseIds.contains(e.id))
-        .length;
-    final jobRef = (trip.jobReference ?? '').trim();
-    final isAutoGps = trip.evidenceSource == 'auto_telemetry';
-
-    final cardContent = Material(
+    final private = trip.classification == TripClassification.personal;
+    final needsReview = _reviewTripIds.contains(trip.id);
+    final purpose =
+        EvidenceReviewService.hasMeaningfulBusinessPurpose(trip.purpose)
+            ? trip.purpose.trim()
+            : '';
+    final route = [trip.originAddress, trip.destinationAddress]
+        .whereType<String>()
+        .map((p) => _cleanPlaceName(p, fallback: ''))
+        .where((p) => p.isNotEmpty)
+        .join(' → ');
+    final end = trip.recordedEndDate;
+    final logbook = vehicleOverride?.taxMethod == TaxMethod.logbook;
+    final use = trip.isMixed
+        ? 'Mixed use'
+        : private
+            ? 'Private'
+            : trip.isBusiness
+                ? 'Business'
+                : 'Unclassified';
+    return Material(
+      key: ValueKey(trip.id),
       color: AppColor.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: R.cardR,
-        side: BorderSide(
-          color: isNeedsReview
-              ? AppColor.attention.withValues(alpha: 0.6)
-              : AppColor.hairline,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
         onTap: () =>
             TripDetailScreen.show(context, trip: trip, appState: appState),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: AdaptiveRow(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Refined, contextual category indicator (Replaces repetitive generic briefcase)
-              Container(
-                margin: const EdgeInsets.only(top: 2),
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child:
-                    Icon(icon, color: accentColor, size: AppIconSize.control),
-              ),
-              const SizedBox(width: 12),
-
-              // Main content area: structured hierarchy without horizontal crunch
+          padding: const EdgeInsets.all(16),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isBusiness
-                          ? destName
-                          : (destName != 'Destination'
-                              ? destName
-                              : (isNeedsReview
-                                  ? 'Unclassified trip'
-                                  : 'Personal Drive')),
-                      style: AppType.cardTitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '$distanceText · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(trip.date))}',
-                      style: AppType.secondary
-                          .copyWith(fontFeatures: AppType.tabular),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        _buildEvidencePill(
-                          label: isAutoGps ? 'Auto-GPS' : 'Manual',
-                          fg: isAutoGps
-                              ? AppColor.inkMuted
-                              : AppColor.inkSubtle,
-                          bg: AppColor.surfaceMuted,
-                        ),
-                        if (linkedReceiptCount > 0)
-                          _buildEvidencePill(
-                            label:
-                                '$linkedReceiptCount ${linkedReceiptCount == 1 ? 'receipt' : 'receipts'}',
-                            fg: AppColor.positiveStrong,
-                            bg: AppColor.positiveTint,
-                            tabular: true,
-                          ),
-                        if (jobRef.isNotEmpty)
-                          _buildEvidencePill(
-                            label: 'Job: $jobRef',
-                            fg: AppColor.inkMuted,
-                            bg: AppColor.surfaceMuted,
-                          ),
-                      ],
-                    ),
-                    if (trip.purpose.contains('Bulky Tools') ||
-                        trip.purpose.contains('Heavy Tools')) ...[
-                      const SizedBox(height: 6),
-                      BulkyToolsBadge(
-                        compact: true,
-                        onTap: () =>
-                            BulkyToolsBadge.showAtoExplanationSheet(context),
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-
-                    if (isNeedsReview) ...[
-                      Text(
-                        _reviewReasons[trip.id] ?? 'Check trip details',
-                        style: AppTextStyles.caption.copyWith(
-                          color: AppColor.attentionStrong,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    // Row 2: Route origin context on left, Status / Claim Badge on right
-                    AdaptiveRow(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        if (hasDistinctRoute)
-                          Expanded(
-                            child: Text(
-                              'from $originName',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.muted,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          )
-                        else if (!isNeedsReview)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2.5),
-                            decoration: BoxDecoration(
-                              color: AppColor.surfaceSunken,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: AppColors.border),
-                            ),
-                            child: Text(
-                              isBusiness ? 'Work Drive' : 'Personal Drive',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: isBusiness
-                                    ? AppColors.deepNavy
-                                    : AppColors.muted,
-                              ),
-                            ),
-                          )
-                        else
-                          const Spacer(),
-                        const SizedBox(width: 8),
-                        if (isNeedsReview)
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              HapticFeedback.lightImpact();
-                              TripQuickResolveSheet.show(context,
-                                  trip: trip, appState: appState);
-                            },
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                              foregroundColor: AppColor.attentionInk,
-                              backgroundColor: AppColor.attentionTintSoft,
-                              side: const BorderSide(
-                                  color: AppColor.attentionTintStrong),
-                              textStyle: AppType.secondary.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  fontFamily: 'Inter'),
-                            ),
-                            icon: const Icon(AppIcons.warning,
-                                size: AppIconSize.inline),
-                            label: const Text('Review'),
-                          )
-                        else if (isBusiness) ...[
-                          if (!isLogbook)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 2.5),
-                              decoration: BoxDecoration(
-                                color: AppColor.positiveTint,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                    color: AppColor.positiveTintStrong),
-                              ),
-                              child: Text(
-                                '+${Formatters.currency(claimAmount)}',
-                                style: const TextStyle(
-                                  fontFeatures: AppType.tabular,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14,
-                                  color: AppColor.positiveStrong,
-                                ),
-                              ),
-                            )
-                          else if (hasDistinctRoute)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 2.5),
-                              decoration: BoxDecoration(
-                                color: AppColor.surfaceSunken,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: AppColors.border),
-                              ),
-                              child: const Text(
-                                'Work Drive',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 12,
-                                  color: AppColors.deepNavy,
-                                ),
-                              ),
-                            ),
-                        ] else if (hasDistinctRoute)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2.5),
-                            decoration: BoxDecoration(
-                              color: AppColor.surfaceSunken,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: AppColors.border),
-                            ),
-                            child: const Text(
-                              'Personal Drive',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 12,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
+                  child: Text(use,
+                      style: AppType.secondary.copyWith(
+                          color: needsReview
+                              ? AppColor.attentionStrong
+                              : AppColor.inkMuted))),
+              Text(Formatters.distance(trip.distanceKm),
+                  style: AppType.bodyStrong),
+              const Icon(Icons.chevron_right,
+                  size: 18, color: AppColor.inkSubtle),
+            ]),
+            const SizedBox(height: 6),
+            Text(
+                private
+                    ? 'Private journey'
+                    : purpose.isNotEmpty
+                        ? purpose
+                        : trip.isBusiness
+                            ? 'Add the business purpose'
+                            : 'Confirm the reason for this trip',
+                style: AppType.cardTitle),
+            if (route.isNotEmpty && !private)
+              Text(route, style: AppType.secondary),
+            if (trip.isMixed)
+              Text('${Formatters.distance(trip.businessDistanceKm)} for work',
+                  style: AppType.secondary),
+            if (logbook) ...[
+              const SizedBox(height: 6),
+              Text(
+                  trip.endOdometer > trip.startOdometer
+                      ? 'Odometer  ${trip.startOdometer.toStringAsFixed(1)} → ${trip.endOdometer.toStringAsFixed(1)} km'
+                      : 'Odometer readings missing',
+                  style: AppType.secondary),
+              if (end != null && !DateUtils.isSameDay(trip.date, end))
+                Text('Ended ${Formatters.date(end)}', style: AppType.secondary),
             ],
-          ),
+            if (needsReview) ...[
+              const Divider(color: AppColor.hairline),
+              Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(_reviewReasons[trip.id] ?? 'Check trip details',
+                        style: AppType.secondary),
+                    TextButton(
+                        onPressed: () {
+                          if (logbook && _missingLogbookFields(trip)) {
+                            Navigator.of(context).push(MaterialPageRoute<void>(
+                                builder: (_) => LogbookTripEntryScreen(
+                                    appState: appState,
+                                    vehicleId: trip.vehicleId,
+                                    detectedTrip: trip)));
+                          } else {
+                            WorkflowTripEditor.show(context,
+                                appState: appState, trip: trip);
+                          }
+                        },
+                        child: const Text('Review')),
+                  ]),
+            ],
+          ]),
         ),
       ),
-    );
-
-    return Dismissible(
-      key: ValueKey('dismissible_${trip.id}'),
-      direction: DismissDirection.horizontal,
-      dismissThresholds: const {
-        DismissDirection.startToEnd: 0.35,
-        DismissDirection.endToStart: 0.35,
-      },
-      confirmDismiss: (direction) async {
-        if (trip.review.isNotEmpty) {
-          await WorkflowTripEditor.show(context,
-              appState: appState, trip: trip);
-          return false;
-        }
-        if (direction == DismissDirection.startToEnd) {
-          // Swipe Right: Classify as Business
-          HapticFeedback.mediumImpact();
-          final updated = trip.copyWith(
-            classification: TripClassification.business,
-            purpose: trip.purpose.trim().isEmpty || trip.purpose.contains('?')
-                ? 'Client Site / Job'
-                : trip.purpose,
-          );
-          appState.updateTrip(updated);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: AppColor.positiveStrong,
-              content: const AdaptiveRow(
-                children: [
-                  Icon(AppIcons.business,
-                      color: Colors.white, size: AppIconSize.inline),
-                  SizedBox(width: 8),
-                  Text('Classified as Business (Deductible)',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                ],
-              ),
-              duration: const Duration(seconds: 2),
-            ),
-          );
-        } else if (direction == DismissDirection.endToStart) {
-          // Swipe Left: Classify as Personal
-          HapticFeedback.lightImpact();
-          final updated = trip.copyWith(
-            classification: TripClassification.personal,
-            purpose: trip.purpose.trim().isEmpty || trip.purpose.contains('?')
-                ? 'Personal travel'
-                : trip.purpose,
-          );
-          appState.updateTrip(updated);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: AppColors.deepNavy,
-              content: AdaptiveRow(
-                children: [
-                  Icon(AppIcons.personal,
-                      color: Colors.white, size: AppIconSize.inline),
-                  SizedBox(width: 8),
-                  Text('Classified as Personal',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                ],
-              ),
-              duration: Duration(seconds: 2),
-            ),
-          );
-        }
-        // Return false to keep trip card in list while state updates cleanly without jarring removal animation
-        return false;
-      },
-      background: Container(
-        alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        decoration: BoxDecoration(
-          color: AppColor.positiveStrong,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: const AdaptiveRow(
-          children: [
-            Icon(AppIcons.business,
-                color: Colors.white, size: AppIconSize.control),
-            SizedBox(width: 8),
-            Text(
-              'Business',
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
-              ),
-            ),
-          ],
-        ),
-      ),
-      secondaryBackground: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        decoration: BoxDecoration(
-          color: AppColors.deepNavy,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: const AdaptiveRow(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            Text(
-              'Personal',
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
-              ),
-            ),
-            SizedBox(width: 8),
-            Icon(AppIcons.personal,
-                color: Colors.white, size: AppIconSize.control),
-          ],
-        ),
-      ),
-      child: cardContent,
     );
   }
 
   Widget _buildFilterChip(String label, int count, {bool isAlert = false}) {
     final isSelected = _selectedFilter == label;
-    return GestureDetector(
-      onTap: () {
+    return ChoiceChip(
+      label: Text('${label == 'Personal' ? 'Private' : label}  $count'),
+      selected: isSelected,
+      backgroundColor: isAlert ? AppColor.attentionTint : AppColor.surface,
+      onSelected: (_) {
         HapticFeedback.selectionClick();
         setState(() => _selectedFilter = label);
       },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? AppColors.deepNavy
-              : (isAlert ? AppColors.amberLight : AppColors.card),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected
-                ? AppColors.deepNavy
-                : (isAlert
-                    ? AppColors.amberDark.withValues(alpha: 0.5)
-                    : AppColors.border),
-          ),
-        ),
-        child: AdaptiveRow(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                color: isSelected
-                    ? Colors.white
-                    : (isAlert ? AppColors.amberDark : AppColors.ink),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? Colors.white.withValues(alpha: 0.2)
-                    : (isAlert ? AppColors.amberDark : AppColors.border),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '$count',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: isSelected
-                      ? Colors.white
-                      : (isAlert ? Colors.white : AppColors.muted),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

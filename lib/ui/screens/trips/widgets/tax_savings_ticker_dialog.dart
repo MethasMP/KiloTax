@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../core/constants/app_constants.dart';
+import '../../../widgets/tactile_primary_button.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../data/models/vehicle.dart';
 import '../../../../state/app_state.dart';
 import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_typography.dart';
 
 /// SIGNATURE KILLER INTERACTION:
 /// Tax Savings Ticker Dialog providing immediate positive emotional reinforcement
@@ -42,7 +43,6 @@ class TaxSavingsTickerDialog extends StatelessWidget {
 
     double incremental;
     if (isLogbook) {
-      // In Logbook, every km contributes to business percentage of vehicle running expenses
       final currentRunning = summary.totalRunningExpenses;
       final newTotalKm = summary.totalKm + tripDistanceKm;
       final newBusinessKm = summary.businessKm + tripDistanceKm;
@@ -52,11 +52,9 @@ class TaxSavingsTickerDialog extends StatelessWidget {
           (currentRunning * (newPct / 100.0)) + summary.totalDirectDeductions;
       incremental = (newClaim - summary.logbookClaim).clamp(0.0, 9999.0);
       if (incremental <= 0.0) {
-        // Baseline estimate if no expenses yet: default to statutory rate proxy
         incremental = tripDistanceKm * rate;
       }
     } else {
-      // CPK: min(dist, remaining cap) * rate
       final remainingKm =
           (appState.activeTaxRule.centsPerKmMaxKm - summary.businessKm)
               .clamp(0.0, appState.activeTaxRule.centsPerKmMaxKm);
@@ -110,38 +108,35 @@ class TaxSavingsTickerDialog extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header Icon & Status
             Row(
               children: [
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: const BoxDecoration(
-                    color: AppColors.emeraldLight,
+                    color: AppColor.positiveTint,
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(LucideIcons.check,
-                      color: AppColors.emerald, size: 22),
+                      color: AppColor.positive, size: 22),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'TRIP RECORDED',
-                        style: TextStyle(
-                          fontSize: 11,
+                        style: AppType.eyebrow.copyWith(
                           fontWeight: FontWeight.w800,
-                          color: AppColors.emerald,
+                          color: AppColor.positive,
                           letterSpacing: 0.8,
                         ),
                       ),
                       Text(
                         '${tripDistanceKm.toStringAsFixed(1)} km Work Drive',
-                        style: const TextStyle(
-                          fontSize: 16,
+                        style: AppType.cardTitle.copyWith(
                           fontWeight: FontWeight.w900,
-                          color: AppColors.deepNavy,
+                          color: AppColor.surfaceNavy,
                         ),
                       ),
                     ],
@@ -151,19 +146,18 @@ class TaxSavingsTickerDialog extends StatelessWidget {
             ),
             const SizedBox(height: 20),
 
-            // HERO DOPAMINE PAYOFF BOX
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
-                  colors: [AppColors.deepNavy, AppColor.navyRaised],
+                  colors: [AppColor.surfaceNavy, AppColor.navyRaised],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
                 borderRadius: BorderRadius.circular(18),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.deepNavy.withValues(alpha: 0.15),
+                    color: AppColor.surfaceNavy.withValues(alpha: 0.15),
                     blurRadius: 12,
                     offset: const Offset(0, 4),
                   ),
@@ -175,26 +169,23 @@ class TaxSavingsTickerDialog extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'Estimated Tax Deduction Added',
-                        style: TextStyle(
+                        style: AppType.navLabel.copyWith(
                           color: AppColor.line,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: AppColors.emerald.withValues(alpha: 0.25),
+                          color: AppColor.positive.withValues(alpha: 0.25),
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Text(
+                        child: Text(
                           'ATO ITEM D1',
-                          style: TextStyle(
+                          style: AppType.eyebrow.copyWith(
                             color: Colors.greenAccent,
-                            fontSize: 10,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.4,
                           ),
@@ -209,19 +200,17 @@ class TaxSavingsTickerDialog extends StatelessWidget {
                     children: [
                       Text(
                         '+${Formatters.currency(incrementalClaim)}',
-                        style: const TextStyle(
+                        style: AppType.metric.copyWith(
                           color: Colors.greenAccent,
-                          fontSize: 32,
                           fontWeight: FontWeight.w900,
                           letterSpacing: -0.5,
                         ),
                       ),
                       const SizedBox(width: 8),
-                      const Text(
+                      Text(
                         'AUD',
-                        style: TextStyle(
+                        style: AppType.secondary.copyWith(
                           color: AppColor.line,
-                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -233,19 +222,17 @@ class TaxSavingsTickerDialog extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'FY26 Total Claim to Date',
-                        style: TextStyle(
+                        style: AppType.secondary.copyWith(
                           color: AppColor.line,
-                          fontSize: 12.5,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       Text(
                         Formatters.currency(totalFyClaim),
-                        style: const TextStyle(
+                        style: AppType.bodyStrong.copyWith(
                           color: Colors.white,
-                          fontSize: 14,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
@@ -256,27 +243,24 @@ class TaxSavingsTickerDialog extends StatelessWidget {
             ),
             const SizedBox(height: 16),
 
-            // SMART TIP / ATO INSIGHT
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: AppColors.background,
+                color: AppColor.canvas,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: AppColor.line),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Icon(LucideIcons.lightbulb,
-                      size: 16, color: AppColors.workBlue),
+                      size: 16, color: AppColor.surfaceNavy),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       tipText,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.ink,
-                        fontWeight: FontWeight.w600,
+                      style: AppType.navLabel.copyWith(
+                        color: AppColor.ink,
                         height: 1.35,
                       ),
                     ),
@@ -286,21 +270,11 @@ class TaxSavingsTickerDialog extends StatelessWidget {
             ),
             const SizedBox(height: 20),
 
-            // CLOSE BUTTON
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.workBlue,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-                elevation: 0,
-              ),
+            TactilePrimaryButton(
+              label: 'Done',
+              height: 48,
+              baseColor: AppColor.surfaceNavy,
               onPressed: onDismiss ?? () => Navigator.of(context).pop(),
-              child: const Text(
-                'Done',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-              ),
             ),
           ],
         ),

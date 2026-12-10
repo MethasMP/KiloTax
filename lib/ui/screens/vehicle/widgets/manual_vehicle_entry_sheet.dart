@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_typography.dart';
 import '../../../../data/models/vehicle.dart';
 import '../../../../services/vehicle/australian_vehicle_catalog.dart';
 import '../../../widgets/adaptive_row.dart';
@@ -69,7 +69,7 @@ class __ManualVehicleEntrySheetState extends State<ManualVehicleEntrySheet> {
                 width: 36,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: AppColors.border,
+                  color: AppColor.line,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -78,18 +78,16 @@ class __ManualVehicleEntrySheetState extends State<ManualVehicleEntrySheet> {
             AdaptiveRow(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
+                Text(
                   'Vehicle Details',
-                  style: TextStyle(
+                  style: AppType.section.copyWith(
                     fontWeight: FontWeight.w700,
-                    fontSize: 18,
                     letterSpacing: -0.3,
-                    color: AppColors.ink,
                   ),
                 ),
                 IconButton(
                   icon: const Icon(Icons.close_rounded,
-                      size: 20, color: AppColors.muted),
+                      size: 20, color: AppColor.inkMuted),
                   onPressed: () => Navigator.of(context).pop(),
                   visualDensity: VisualDensity.compact,
                   splashRadius: 18,
@@ -127,19 +125,14 @@ class __ManualVehicleEntrySheetState extends State<ManualVehicleEntrySheet> {
                         controller: controller,
                         focusNode: focusNode,
                         textCapitalization: TextCapitalization.words,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14.5,
-                            color: AppColor.ink),
+                        style: AppType.bodyStrong,
                         decoration: InputDecoration(
                           labelText: 'Make (Brand)',
-                          labelStyle: const TextStyle(
-                              fontSize: 13, color: AppColor.inkSubtle),
+                          labelStyle: AppType.secondary
+                              .copyWith(color: AppColor.inkSubtle),
                           hintText: 'Toyota, Ford',
-                          hintStyle: const TextStyle(
-                              color: AppColor.inkSubtle,
-                              fontWeight: FontWeight.w400,
-                              fontSize: 13),
+                          hintStyle: AppType.secondary
+                              .copyWith(color: AppColor.inkSubtle),
                           filled: true,
                           fillColor: AppColor.canvas,
                           contentPadding: const EdgeInsets.symmetric(
@@ -189,11 +182,7 @@ class __ManualVehicleEntrySheetState extends State<ManualVehicleEntrySheet> {
                                         horizontal: 14, vertical: 10),
                                     child: Text(
                                       option,
-                                      style: const TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColor.ink,
-                                      ),
+                                      style: AppType.bodyStrong,
                                     ),
                                   ),
                                 );
@@ -211,19 +200,14 @@ class __ManualVehicleEntrySheetState extends State<ManualVehicleEntrySheet> {
                   child: TextField(
                     controller: _modelController,
                     textCapitalization: TextCapitalization.words,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14.5,
-                        color: AppColor.ink),
+                    style: AppType.bodyStrong,
                     decoration: InputDecoration(
                       labelText: 'Model',
-                      labelStyle: const TextStyle(
-                          fontSize: 13, color: AppColor.inkSubtle),
+                      labelStyle:
+                          AppType.secondary.copyWith(color: AppColor.inkSubtle),
                       hintText: 'HiLux, Ranger',
-                      hintStyle: const TextStyle(
-                          color: AppColor.inkSubtle,
-                          fontWeight: FontWeight.w400,
-                          fontSize: 13),
+                      hintStyle:
+                          AppType.secondary.copyWith(color: AppColor.inkSubtle),
                       filled: true,
                       fillColor: AppColor.canvas,
                       contentPadding: const EdgeInsets.symmetric(
@@ -247,14 +231,11 @@ class __ManualVehicleEntrySheetState extends State<ManualVehicleEntrySheet> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Padding(
-                  padding: EdgeInsets.only(left: 4, bottom: 6),
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 6),
                   child: Text(
                     'Body Type',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColor.inkSubtle),
+                    style: AppType.navLabel.copyWith(color: AppColor.inkSubtle),
                   ),
                 ),
                 Container(
@@ -291,11 +272,7 @@ class __ManualVehicleEntrySheetState extends State<ManualVehicleEntrySheet> {
                               const SizedBox(width: 10),
                               Text(
                                 type.displayName,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 14,
-                                  color: AppColor.ink,
-                                ),
+                                style: AppType.bodyStrong,
                               ),
                             ],
                           ),

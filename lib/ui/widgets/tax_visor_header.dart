@@ -90,7 +90,6 @@ class TaxVisorHeader extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Top control bar: Leading, optional Status Pill, and Actions
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -111,7 +110,6 @@ class TaxVisorHeader extends StatelessWidget {
                 ),
                 const SizedBox(height: S.md),
 
-                // Title & Subtitle
                 Text(
                   title,
                   style: AppType.title.copyWith(
@@ -128,7 +126,6 @@ class TaxVisorHeader extends StatelessWidget {
                   ),
                 ],
 
-                // Optional Hero / Content Area
                 if (content != null) ...[
                   const SizedBox(height: S.lg),
                   content!,
@@ -137,7 +134,6 @@ class TaxVisorHeader extends StatelessWidget {
             ),
           ),
 
-          // Optional Bottom Widget (e.g. tab strip or progress tracker)
           if (bottom != null) ...[
             bottom!,
             const SizedBox(height: S.sm),

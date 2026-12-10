@@ -5,6 +5,8 @@ import '../../../core/utils/formatters.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../services/tracking/odometer_gap_reconciler.dart';
 import '../../../state/app_state.dart';
+import '../../widgets/app_bottom_sheet.dart';
+import '../../widgets/app_toast.dart';
 import '../logbook/logbook_trip_entry_screen.dart';
 import '../logbook/widgets/gap_bridge_sheet.dart';
 
@@ -62,15 +64,12 @@ class _ScopedOdometerReviewScreenState
       return;
     }
     setState(() => _error = null);
-    ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Starting odometer saved.')));
+    AppToast.show(context, 'Starting odometer saved');
   }
 
   Future<void> _reviewGap(OdometerGap gap) async {
-    final proceed = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final proceed = await AppBottomSheet.show<bool>(
+      context,
       builder: (_) => GapBridgeSheet(gap: gap),
     );
     if (!mounted || proceed != true) return;
@@ -80,8 +79,7 @@ class _ScopedOdometerReviewScreenState
       endOdo: gap.endOdo,
       legacyTripId: gap.legacyTripId,
     )) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('This gap has changed. Review the current readings.')));
+      AppToast.show(context, 'Gap changed, review readings');
       return;
     }
     final legacy = widget.appState.trips

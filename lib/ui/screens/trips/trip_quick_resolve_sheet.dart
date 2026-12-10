@@ -1,7 +1,9 @@
+import '../../../services/engine/evidence_review_service.dart';
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../core/constants/app_constants.dart';
+import '../../widgets/app_bottom_sheet.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/trip_commute_helper.dart';
 import '../../../data/models/trip.dart';
@@ -9,6 +11,7 @@ import '../../../data/models/vehicle.dart';
 import '../../../services/engine/trip_confidence_classifier.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_typography.dart';
 import '../workflow/workflow_trip_editor.dart';
 import 'widgets/trade_gear_registration_sheet.dart';
 import 'widgets/trip_route_preview_widget.dart';
@@ -43,10 +46,8 @@ class TripQuickResolveSheet extends StatefulWidget {
         if (updated != null) onTripResolved?.call(updated);
       });
     }
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+    return AppBottomSheet.show(
+      context,
       builder: (ctx) => TripQuickResolveSheet(
         trip: trip,
         appState: appState,
@@ -88,8 +89,7 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                 widget.trip.evidenceSource == 'native_bluetooth_auto',
       ),
     );
-    _bulkyToolsCarried = widget.trip.purpose.contains('Bulky Tools') ||
-        _assessment.suggestedBulkyTools;
+    _bulkyToolsCarried = widget.trip.purpose.contains('Bulky Tools');
     final profile = widget.appState.userProfile;
     _isOriginHome = isHomeCommute(
       profile,
@@ -113,15 +113,7 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
         .replaceAll('Bulky Tools Carried', '')
         .trim();
 
-    final effectiveInitial = (initialPurpose.isEmpty || initialPurpose == '?')
-        ? (_assessment.suggestedPurpose != 'Personal'
-            ? _assessment.suggestedPurpose
-            : '')
-        : initialPurpose;
-
-    _purposeController = TextEditingController(
-      text: effectiveInitial,
-    );
+    _purposeController = TextEditingController(text: initialPurpose);
   }
 
   String _signalLabel(ClassificationSignal signal) {
@@ -140,6 +132,10 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
         return 'Home Commute';
       case ClassificationSignal.personalPoiDetected:
         return 'Personal Stop';
+      case ClassificationSignal.withinWorkHours:
+        return 'Work Hours';
+      case ClassificationSignal.namedPlaceRuleMatched:
+        return 'Saved Place Rule';
     }
   }
 
@@ -172,7 +168,6 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
       _classification = classification;
       _purposeController.text = purpose;
     });
-    _saveAndClose();
   }
 
   void _saveAndClose() {
@@ -180,9 +175,14 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
     var enteredPurpose = _purposeController.text.trim();
     final bool qualifiesForBulkyTools = _isHomeCommute && _bulkyToolsCarried;
 
-    final effectiveClassification =
-        qualifiesForBulkyTools ? TripClassification.business : _classification;
+    final effectiveClassification = _classification;
 
+    if (effectiveClassification == TripClassification.business &&
+        !EvidenceReviewService.hasMeaningfulBusinessPurpose(enteredPurpose)) {
+      AppToast.show(context, 'Describe the work you travelled for',
+          isError: true);
+      return;
+    }
     if (enteredPurpose.isEmpty &&
         effectiveClassification == TripClassification.personal) {
       enteredPurpose = 'Personal Drive';
@@ -207,22 +207,16 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
 
     widget.appState.updateTrip(updatedTrip);
     final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     navigator.pop();
 
     if (widget.onTripResolved != null) {
       widget.onTripResolved!(updatedTrip);
     } else {
       final isBiz = effectiveClassification == TripClassification.business;
-      messenger.showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: isBiz ? AppColors.emerald : AppColors.deepNavy,
-          content: Text(
-            isBiz ? 'Saved: $effectivePurpose' : 'Marked as personal trip',
-            style: const TextStyle(fontWeight: FontWeight.w500),
-          ),
-        ),
+      AppToast.show(
+        context,
+        isBiz ? 'Saved: $effectivePurpose' : 'Marked as personal trip',
+        isError: false,
       );
     }
   }
@@ -252,38 +246,36 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Drag handle
               Center(
                 child: Container(
                   width: 36,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppColors.border,
+                    color: AppColor.line,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               ),
               const SizedBox(height: 14),
-
-              // Trip Header
-              if ((widget.trip.routePolyline ?? '').isNotEmpty) ...[
-                TripRoutePreviewWidget(
-                  routePolyline: widget.trip.routePolyline,
-                  origin: widget.trip.originAddress?.isNotEmpty == true
-                      ? widget.trip.originAddress!
-                      : 'Origin',
-                  destination: destTitle,
-                  distanceKm: widget.trip.distanceKm,
-                  detectedPoi: widget.trip.detectedPoi,
-                ),
-              ],
+              TripRoutePreviewWidget(
+                trip: widget.trip,
+                routePolyline: widget.trip.routePolyline,
+                isEstimated:
+                    widget.trip.evidenceSource == 'manual_route_reconstructed',
+                origin: widget.trip.originAddress?.isNotEmpty == true
+                    ? widget.trip.originAddress!
+                    : 'Origin',
+                destination: destTitle,
+                distanceKm: widget.trip.distanceKm,
+                detectedPoi: widget.trip.detectedPoi,
+              ),
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
                   color: AppColor.surfaceSunken,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(color: AppColor.line),
                 ),
                 child: Row(
                   children: [
@@ -292,11 +284,11 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: AppColor.line),
                       ),
                       child: const Icon(
                         LucideIcons.mapPin,
-                        color: AppColors.deepNavy,
+                        color: AppColor.surfaceNavy,
                         size: 18,
                       ),
                     ),
@@ -307,10 +299,8 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                         children: [
                           Text(
                             destTitle,
-                            style: const TextStyle(
-                              fontSize: 15,
+                            style: AppType.cardTitle.copyWith(
                               fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -349,7 +339,7 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                                           signal ==
                                               ClassificationSignal
                                                   .homeCommuteGate
-                                      ? AppColors.amberDark
+                                      ? AppColor.attentionStrong
                                       : AppColor.positive,
                                 ),
                             ],
@@ -359,20 +349,16 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                             const SizedBox(height: 6),
                             Text(
                               _assessment.decisionReason,
-                              style: const TextStyle(
-                                fontSize: 11,
+                              style: AppType.navLabel.copyWith(
                                 fontWeight: FontWeight.w500,
-                                color: AppColors.muted,
                               ),
                             ),
                           ],
                           const SizedBox(height: 2),
                           Text(
                             '${Formatters.dateTime(widget.trip.date)} • ${widget.trip.originAddress?.isNotEmpty == true ? widget.trip.originAddress! : "Origin"} → $destTitle',
-                            style: const TextStyle(
-                              fontSize: 11.5,
+                            style: AppType.navLabel.copyWith(
                               fontWeight: FontWeight.w500,
-                              color: AppColors.muted,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -386,10 +372,9 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                       children: [
                         Text(
                           Formatters.distance(widget.trip.distanceKm),
-                          style: const TextStyle(
-                            fontSize: 13,
+                          style: AppType.secondary.copyWith(
                             fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
+                            color: AppColor.ink,
                           ),
                         ),
                         if (widget.appState.primaryVehicle?.taxMethod !=
@@ -397,10 +382,8 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                             claimEst > 0)
                           Text(
                             '~\$${claimEst.toStringAsFixed(0)} claim',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.emerald,
+                            style: AppType.navLabel.copyWith(
+                              color: AppColor.positive,
                             ),
                           ),
                       ],
@@ -409,14 +392,13 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                 ),
               ),
               const SizedBox(height: 14),
-
               if (_assessment.isHighConfidence &&
                   _purposeController.text.trim().isNotEmpty) ...[
                 FilledButton.icon(
                   key: const ValueKey('btn-quick-resolve-1tap-confirm'),
                   onPressed: _saveAndClose,
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.emerald,
+                    backgroundColor: AppColor.positive,
                     foregroundColor: Colors.white,
                     minimumSize: const Size(double.infinity, 48),
                     shape: RoundedRectangleBorder(
@@ -426,16 +408,14 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                   icon: const Icon(LucideIcons.checkCheck, size: 17),
                   label: Text(
                     '1-Tap Confirm: ${_purposeController.text.trim()}',
-                    style: const TextStyle(
-                      fontSize: 13.5,
+                    style: AppType.secondary.copyWith(
                       fontWeight: FontWeight.w700,
+                      color: Colors.white,
                     ),
                   ),
                 ),
                 const SizedBox(height: 12),
               ],
-
-              // Contextual Checkbox Row: Heavy tools (Only for Home commute)
               if (_isHomeCommute) ...[
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
@@ -450,8 +430,8 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: _bulkyToolsCarried
-                            ? AppColors.emerald.withValues(alpha: 0.4)
-                            : AppColors.border,
+                            ? AppColor.positive.withValues(alpha: 0.4)
+                            : AppColor.line,
                       ),
                     ),
                     child: Row(
@@ -461,7 +441,7 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                           height: 20,
                           child: Checkbox(
                             value: _bulkyToolsCarried,
-                            activeColor: AppColors.emerald,
+                            activeColor: AppColor.positive,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(4),
                             ),
@@ -474,21 +454,19 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 'Tools on board (>20kg)',
-                                style: TextStyle(
-                                  fontSize: 13,
+                                style: AppType.secondary.copyWith(
                                   fontWeight: FontWeight.w600,
-                                  color: AppColors.ink,
+                                  color: AppColor.ink,
                                 ),
                               ),
                               Text(
                                 _bulkyToolsCarried
                                     ? 'Claimable travel from home (no secure site locker).'
                                     : 'Commute from home is private unless transporting heavy gear.',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.muted,
+                                style: AppType.navLabel.copyWith(
+                                  fontWeight: FontWeight.w400,
                                 ),
                               ),
                             ],
@@ -500,63 +478,49 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                 ),
                 const SizedBox(height: 14),
               ],
-
-              // Purpose Input (Manual & Live Edit)
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
+                  Text(
                     'Trip purpose',
-                    style: TextStyle(
-                      fontSize: 14,
+                    style: AppType.bodyStrong.copyWith(
                       fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
                     ),
                   ),
                   GestureDetector(
                     onTap: _saveAndClose,
-                    child: const Text(
+                    child: Text(
                       'Save',
-                      style: TextStyle(
-                        fontSize: 14,
+                      style: AppType.bodyStrong.copyWith(
                         fontWeight: FontWeight.w700,
-                        color: AppColors.deepNavy,
+                        color: AppColor.surfaceNavy,
                       ),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
-
-              // Free-text Input Field
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 decoration: BoxDecoration(
                   color: AppColor.surfaceSunken,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(color: AppColor.line),
                 ),
                 child: Row(
                   children: [
                     const Icon(LucideIcons.pencil,
-                        size: 15, color: AppColors.muted),
+                        size: 15, color: AppColor.inkMuted),
                     const SizedBox(width: 8),
                     Expanded(
                       child: TextField(
                         controller: _purposeController,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
-                        ),
+                        style: AppType.bodyStrong,
                         decoration: const InputDecoration(
-                          hintText: 'Type purpose or tap a preset below...',
-                          hintStyle: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w400,
-                            color: AppColors.muted,
-                          ),
+                          hintText:
+                              'e.g. Collect fittings for the Wilson repair',
+                          hintStyle: AppType.secondary,
                           border: InputBorder.none,
                           isDense: true,
                         ),
@@ -571,22 +535,16 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                           });
                         },
                         child: const Icon(Icons.cancel,
-                            size: 16, color: AppColors.muted),
+                            size: 16, color: AppColor.inkMuted),
                       ),
                   ],
                 ),
               ),
               const SizedBox(height: 10),
-
-              // Recent Purposes (Smart Memory)
               if (recentPurposes.isNotEmpty) ...[
                 const Text(
                   'Recent',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.muted,
-                  ),
+                  style: AppType.navLabel,
                 ),
                 const SizedBox(height: 6),
                 Wrap(
@@ -596,14 +554,12 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                     return ActionChip(
                       label: Text(
                         p,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.deepNavy,
+                        style: AppType.navLabel.copyWith(
+                          color: AppColor.surfaceNavy,
                         ),
                       ),
                       backgroundColor: AppColor.surfaceSunken,
-                      side: const BorderSide(color: AppColors.border),
+                      side: const BorderSide(color: AppColor.line),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 6, vertical: 2),
                       shape: RoundedRectangleBorder(
@@ -616,152 +572,30 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                 ),
                 const SizedBox(height: 12),
               ],
-
-              // 1-Tap Fast Presets (Auto 2x2 grid)
-              const Text(
-                'Quick presets',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.muted,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: _QuickPurposeButton(
-                      icon: LucideIcons.briefcase,
-                      label: 'Client / Job',
-                      subtitle: 'Site work, client job',
-                      accentColor: AppColors.workBlue,
-                      onTap: () => _selectPreset(
-                          'Client / Job', TripClassification.business),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _QuickPurposeButton(
-                      icon: LucideIcons.shoppingBag,
-                      label: 'Supplier / Bunnings',
-                      subtitle: 'Materials, tools, parts',
-                      accentColor: AppColors.emerald,
-                      onTap: () => _selectPreset(
-                          'Supplier / Materials', TripClassification.business),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _QuickPurposeButton(
-                      icon: LucideIcons.hardHat,
-                      label: 'Work Site',
-                      subtitle: 'Inspection, build site',
-                      accentColor: AppColors.amber,
-                      onTap: () => _selectPreset(
-                          'Work Site Inspection', TripClassification.business),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _QuickPurposeButton(
-                      icon: LucideIcons.user,
-                      label: 'Personal Drive',
-                      subtitle: 'Private, non-tax trip',
-                      accentColor: AppColors.muted,
-                      onTap: () => _selectPreset(
-                          'Personal Drive', TripClassification.personal),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
+              Wrap(spacing: 8, children: [
+                for (final use in [
+                  TripClassification.business,
+                  TripClassification.personal
+                ])
+                  ChoiceChip(
+                      label: Text(use == TripClassification.business
+                          ? 'Business'
+                          : 'Private'),
+                      selected: _classification == use,
+                      onSelected: (_) => setState(() => _classification = use)),
+              ]),
               Center(
                 child: TextButton.icon(
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(LucideIcons.clock,
-                      size: 14, color: AppColors.muted),
-                  label: const Text(
+                      size: 14, color: AppColor.inkMuted),
+                  label: Text(
                     'Review later',
-                    style: TextStyle(
-                      fontSize: 12.5,
+                    style: AppType.secondary.copyWith(
                       fontWeight: FontWeight.w600,
-                      color: AppColors.muted,
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickPurposeButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String subtitle;
-  final Color accentColor;
-  final VoidCallback onTap;
-
-  const _QuickPurposeButton({
-    required this.icon,
-    required this.label,
-    required this.subtitle,
-    required this.accentColor,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
-          decoration: BoxDecoration(
-            color: AppColor.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, color: accentColor, size: 17),
-              ),
-              const SizedBox(height: 7),
-              Text(
-                label,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13,
-                  color: AppColors.ink,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.muted,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
@@ -790,9 +624,7 @@ class _EvidenceTag extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w600,
+        style: AppType.navLabel.copyWith(
           color: color,
         ),
       ),

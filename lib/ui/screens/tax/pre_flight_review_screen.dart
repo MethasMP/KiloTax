@@ -1,14 +1,17 @@
-import '../../widgets/adaptive_row.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/constants/app_constants.dart';
+import '../../../core/layout/app_text_scale.dart';
+import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_space.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../data/models/annual_odometer.dart';
 import '../../../data/models/vehicle.dart';
@@ -16,6 +19,8 @@ import '../../../services/engine/accountant_handoff_service.dart';
 import '../../../services/engine/accounting_export_validator.dart';
 import '../../../services/engine/tax_email_dispatch_service.dart';
 import '../../../state/app_state.dart';
+import '../../widgets/adaptive_row.dart';
+import '../../widgets/layout/adaptive_action_page.dart';
 import '../logbook/logbook_progress_screen.dart';
 
 /// Pre-flight Review Screen
@@ -125,9 +130,7 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error preparing tax records: $e')),
-        );
+        AppToast.show(context, 'Error preparing tax records', isError: true);
       }
     }
   }
@@ -256,20 +259,15 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
       setState(() => _isLoading = false);
 
       final message = switch (dispatchResult) {
-        EmailDispatchResult.sentViaMailApp =>
-          'Handed off 2 tax files to your email app.',
-        EmailDispatchResult.fallbackToShareSheet =>
-          'Shared 2 tax files via share sheet.',
-        EmailDispatchResult.failed =>
-          'Failed to dispatch files. Please try again.',
+        EmailDispatchResult.sentViaMailApp => 'Sent 2 tax files to email',
+        EmailDispatchResult.fallbackToShareSheet => 'Shared 2 tax files',
+        EmailDispatchResult.failed => 'Failed to dispatch files',
       };
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: AppColors.deepNavy,
-          content: Text(message),
-        ),
+      AppToast.show(
+        context,
+        message,
+        isError: dispatchResult == EmailDispatchResult.failed,
       );
 
       if (dispatchResult != EmailDispatchResult.failed) {
@@ -278,9 +276,7 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Dispatch failed: $e')),
-      );
+      AppToast.show(context, 'Dispatch failed', isError: true);
     }
   }
 
@@ -290,519 +286,545 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
     final rule = widget.appState.activeTaxRule;
 
     if (vehicle == null) {
-      return Scaffold(
+      return AdaptiveActionPage(
+        backgroundColor: AppColor.canvas,
         appBar: AppBar(title: const Text('Pre-flight Review')),
-        body: const Center(child: Text('No active vehicle found.')),
+        bodyBuilder: (context, budget) => SizedBox(
+          height: budget.maxHeight,
+          child: const Center(child: Text('No active vehicle found.')),
+        ),
       );
     }
 
     final isCpk = vehicle.taxMethod == TaxMethod.centsPerKm;
+    final isInitialLoading = _isLoading && _package == null;
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
+    return AdaptiveActionPage(
+      backgroundColor: AppColor.canvas,
+      centerWhenFits: false,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           'Pre-flight Tax Review',
-          style: TextStyle(
-              fontSize: 17, fontWeight: FontWeight.bold, color: AppColors.ink),
+          style: AppType.section.copyWith(fontWeight: FontWeight.w700),
         ),
         centerTitle: true,
-        backgroundColor: Colors.white,
+        backgroundColor: AppColor.surface,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
       ),
-      body: _isLoading && _package == null
-          ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Vehicle & Tax Method Header Card
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: AdaptiveRow(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppColors.deepNavy,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(LucideIcons.car,
-                              color: Colors.white, size: 22),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${vehicle.make} ${vehicle.model}',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.ink,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${vehicle.regoPlate} • FY${rule.financialYear}',
-                                style: const TextStyle(
-                                    fontSize: 12, color: AppColors.muted),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: isCpk
-                                ? AppColors.workBlueLight
-                                : AppColors.emeraldLight,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: isCpk
-                                  ? AppColors.border
-                                  : AppColors.emerald.withValues(alpha: 0.3),
-                            ),
-                          ),
-                          child: Text(
-                            isCpk ? 'Cents/KM' : 'Logbook',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: isCpk
-                                  ? AppColors.deepNavy
-                                  : AppColors.emerald,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-
-                  // Claim Estimate Hero Card
-                  if (_package != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: AppColors.deepNavy,
-                        borderRadius: BorderRadius.circular(14),
+      footerPadding: const EdgeInsets.fromLTRB(S.lg, S.md, S.lg, S.lg),
+      bottomAction: isInitialLoading
+          ? null
+          : AdaptiveRow(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(LucideIcons.eye, size: 16),
+                    label: const Text('Preview PDF'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColor.surfaceNavy,
+                      side: const BorderSide(color: AppColor.line),
+                      minimumSize: const Size.fromHeight(48),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
+                    ),
+                    onPressed: _isLoading ? null : _handlePreviewPdf,
+                  ),
+                ),
+                const SizedBox(width: S.md),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton.icon(
+                    key: const Key('export_button'),
+                    icon: const Icon(LucideIcons.send, size: 16),
+                    label: Text(
+                        (_package?.reviewIssues.isNotEmpty ?? true)
+                            ? 'Share draft for review'
+                            : 'Share records'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColor.surfaceNavy,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(48),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      elevation: 0,
+                    ),
+                    onPressed: (_isLoading || !_canProceedToExport)
+                        ? null
+                        : _handleConfirmAndSend,
+                  ),
+                ),
+              ],
+            ),
+      bodyBuilder: (context, budget) {
+        if (isInitialLoading) {
+          return SizedBox(
+            height: budget.maxHeight,
+            child: const Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        final sectionGap = budget.isCompact ? S.md : 14.0;
+
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            S.lg,
+            budget.isCompact ? S.md : S.lg,
+            S.lg,
+            S.xl,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(S.lg),
+                decoration: BoxDecoration(
+                  color: AppColor.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColor.line),
+                ),
+                child: AdaptiveRow(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColor.surfaceNavy,
+                        borderRadius: R.controlR,
+                      ),
+                      child: const Icon(LucideIcons.car,
+                          color: Colors.white, size: 22),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          AdaptiveRow(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'ESTIMATED BOX D1 DEDUCTION',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.6,
-                                  color: Colors.white70,
+                          Text(
+                            '${vehicle.make} ${vehicle.model}',
+                            style: AppType.cardTitle.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: S.xxs),
+                          Text(
+                            '${vehicle.regoPlate} • FY${rule.financialYear}',
+                            style: AppType.secondary,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: isCpk
+                            ? AppColor.surfaceMuted
+                            : AppColor.positiveTint,
+                        borderRadius: R.chipR,
+                        border: Border.all(
+                          color: isCpk
+                              ? AppColor.line
+                              : AppColor.positive.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Text(
+                        isCpk ? 'Cents/KM' : 'Logbook',
+                        style: AppType.navLabel.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: isCpk
+                              ? AppColor.surfaceNavy
+                              : AppColor.positive,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: sectionGap),
+
+              if (_package != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: AppColor.surfaceNavy,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AdaptiveRow(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              'ESTIMATED BOX D1 DEDUCTION',
+                              style: AppType.eyebrow.copyWith(
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.6,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ),
+                          if (_package!.reviewIssues.isEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: S.sm, vertical: 3),
+                              decoration: BoxDecoration(
+                                color:
+                                    AppColor.positive.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: AppColor.positive
+                                      .withValues(alpha: 0.5),
                                 ),
                               ),
-                              if (_package!.reviewIssues.isEmpty)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.emerald.withValues(alpha: 0.2),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: AppColors.emerald.withValues(alpha: 0.5),
+                              child: AdaptiveRow(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    LucideIcons.shieldCheck,
+                                    size: 13,
+                                    color: AppColor.positive,
+                                  ),
+                                  const SizedBox(width: S.xs),
+                                  Text(
+                                    '100% ATO Compliant',
+                                    style: AppType.navLabel.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColor.positive,
                                     ),
                                   ),
-                                  child: const AdaptiveRow(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        LucideIcons.shieldCheck,
-                                        size: 13,
-                                        color: AppColors.emerald,
-                                      ),
-                                      SizedBox(width: 4),
-                                      Text(
-                                        '100% ATO Compliant',
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.emerald,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      DisplayTextClamp(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
                             '\$${_package!.claimAmount.toStringAsFixed(2)}',
-                            style: const TextStyle(
-                              fontSize: 32,
+                            style: AppType.metric.copyWith(
                               fontWeight: FontWeight.w900,
                               color: Colors.white,
                               letterSpacing: -0.5,
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            isCpk
-                                ? 'Calculated at ${(rule.centsPerKmRate * 100).toInt()}c/km for ${Formatters.distance(_package!.claimAmount / rule.centsPerKmRate)} (capped at 5,000 km)'
-                                : 'Calculated at ${_package!.businessPercentage.toStringAsFixed(1)}% logbook business use across ${_package!.totalExpenses} expense items',
-                            style: const TextStyle(
-                                fontSize: 12, color: Colors.white70),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                  ],
-
-                  // Blocking Validation Errors
-                  if (_validationResult.errors.isNotEmpty) ...[
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.crimson.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.crimson.withValues(alpha: 0.6)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(LucideIcons.alertOctagon, color: AppColors.crimson, size: 20),
-                              SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  'Export Blocked: Fix Errors Before Hand-off',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.crimson,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          ..._validationResult.errors.map(
-                            (err) => Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  const Text('• ',
-                                      style: TextStyle(
-                                          color: AppColors.crimson,
-                                          fontWeight: FontWeight.bold)),
-                                  Expanded(
-                                    child: Text(
-                                      err.message,
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.ink,
-                                      ),
-                                    ),
-                                  ),
-                                  if (err.code == 'NO_CLOSING_ODOMETER' ||
-                                      err.code == 'NO_TRIPS')
-                                    TextButton(
-                                      key: Key('fix_error_${err.code}'),
-                                      onPressed: () =>
-                                          _fixValidationError(err.code),
-                                      style: TextButton.styleFrom(
-                                        foregroundColor: AppColors.crimson,
-                                        minimumSize: const Size(48, 48),
-                                      ),
-                                      child: const Text(
-                                        'Fix Now',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                  ],
-
-                  // Compliance Warnings (require user acknowledgement)
-                  if (_validationResult.warnings.isNotEmpty) ...[
-                    ..._validationResult.warnings.map(
-                      (warn) => Container(
-                        margin: const EdgeInsets.only(bottom: 14),
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: AppColors.amber.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: AppColors.amber),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Icon(LucideIcons.triangleAlert,
-                                    color: AppColors.amber, size: 20),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        'Compliance Warning',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.ink,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        warn.message,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: AppColors.ink,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const Divider(height: 20, color: AppColors.amber),
-                            Row(
-                              children: [
-                                Checkbox(
-                                  key: Key('warning_ack_${warn.code}'),
-                                  value: _acknowledgedWarningCodes.contains(warn.code),
-                                  activeColor: AppColors.deepNavy,
-                                  onChanged: (val) {
-                                    setState(() {
-                                      if (val == true) {
-                                        _acknowledgedWarningCodes.add(warn.code);
-                                      } else {
-                                        _acknowledgedWarningCodes.remove(warn.code);
-                                      }
-                                    });
-                                  },
-                                ),
-                                const Text(
-                                  'I understand',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.ink,
-                                  ),
-                                ),
-                                const Spacer(),
-                                if (warn.code == 'SHORT_LOGBOOK')
-                                  TextButton(
-                                    key: Key('fix_warning_${warn.code}'),
-                                    onPressed: () => _fixWarning(warn.code),
-                                    style: TextButton.styleFrom(
-                                      foregroundColor: AppColors.amberDark,
-                                      minimumSize: const Size(48, 48),
-                                    ),
-                                    child: const Text(
-                                      'View Progress',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ],
                         ),
                       ),
-                    ),
-                  ],
-
-                  // Pre-flight Health & Gap Checklist
-                  const Text(
-                    'Pre-flight Health Checklist',
-                    style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Column(
-                      children: [
-                        _buildChecklistTile(
-                          icon: _package?.unspecifiedTripsCount == 0
-                              ? LucideIcons.circleCheck
-                              : LucideIcons.circleAlert,
-                          iconColor: _package?.unspecifiedTripsCount == 0
-                              ? AppColors.emerald
-                              : AppColors.amber,
-                          title: 'Trip Purpose Specificity',
-                          subtitle: _package?.unspecifiedTripsCount == 0
-                              ? 'All business trips have stated business purpose'
-                              : '${_package?.unspecifiedTripsCount} trips have unstated purpose (will be exported as [Unspecified])',
-                        ),
-                        const Divider(height: 1, indent: 48),
-                        if (!isCpk) ...[
-                          _buildChecklistTile(
-                            icon: _package?.unverifiedReceiptsCount == 0
-                                ? LucideIcons.circleCheck
-                                : LucideIcons.circleAlert,
-                            iconColor: _package?.unverifiedReceiptsCount == 0
-                                ? AppColors.emerald
-                                : AppColors.brandPrimary,
-                            title: 'Digital Tax Invoices Attached',
-                            subtitle:
-                                '${_package?.verifiedReceiptsCount} of ${_package?.totalExpenses} expenses backed by verified receipts',
-                          ),
-                          const Divider(height: 1, indent: 48),
-                        ],
-                        _buildChecklistTile(
-                          icon: widget.appState.pendingOdometerGaps.isEmpty
-                              ? LucideIcons.circleCheck
-                              : LucideIcons.circleAlert,
-                          iconColor: widget.appState.pendingOdometerGaps.isEmpty
-                              ? AppColors.emerald
-                              : AppColors.amber,
-                          title: 'Odometer Continuity',
-                          subtitle: widget.appState.pendingOdometerGaps.isEmpty
-                              ? 'No unexplained odometer gaps detected'
-                              : '${widget.appState.pendingOdometerGaps.length} odometer gaps pending review',
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Deliverables Preview (The EXACT 2 Files)
-                  const Text(
-                    'Accountant Deliverables (Exact 2 Files)',
-                    style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink),
-                  ),
-                  const SizedBox(height: 8),
-                  if (_package != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Column(
-                        children: [
-                          // File 1: PDF Report
-                          _buildFileDeliverableRow(
-                            icon: LucideIcons.fileText,
-                            iconBg: const Color(0xFFEFF6FF),
-                            iconColor: const Color(0xFF2563EB),
-                            fileName: _package!.pdfFile.uri.pathSegments.last,
-                            fileDescription: isCpk
-                                ? 'ATO Box D1 Summary & Declaration (PDF)'
-                                : 'Master Tax Report: 12-Wk Period & D1 401-406 (PDF)',
-                            fileSize:
-                                '${(_package!.pdfFile.lengthSync() / 1024).toStringAsFixed(0)} KB',
-                          ),
-                          const Divider(height: 16),
-                          // File 2: Data Ledger (XLSX Workbook)
-                          _buildFileDeliverableRow(
-                            icon: isCpk
-                                ? LucideIcons.fileSpreadsheet
-                                : LucideIcons.sheet,
-                            iconBg: isCpk
-                                ? const Color(0xFFECFDF5)
-                                : const Color(0xFFF0FDF4),
-                            iconColor: isCpk
-                                ? AppColors.emerald
-                                : const Color(0xFF16A34A),
-                            fileName: _package!.dataFile.uri.pathSegments.last,
-                            fileDescription: isCpk
-                                ? '2-Tab Workbook: Summary, Trip Ledger (XLSX)'
-                                : '3-Tab Workbook: Summary, Trips, Expenses (XLSX)',
-                            fileSize:
-                                '${(_package!.dataFile.lengthSync() / 1024).toStringAsFixed(0)} KB',
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-
-                  // Action Buttons
-                  AdaptiveRow(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          icon: const Icon(LucideIcons.eye, size: 16),
-                          label: const Text('Preview PDF'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.deepNavy,
-                            side: const BorderSide(color: AppColors.border),
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          onPressed: _isLoading ? null : _handlePreviewPdf,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        flex: 2,
-                        child: ElevatedButton.icon(
-                          key: const Key('export_button'),
-                          icon: const Icon(LucideIcons.send, size: 16),
-                          label: Text(
-                              (_package?.reviewIssues.isNotEmpty ?? true)
-                                  ? 'Share draft for review'
-                                  : 'Share records'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.deepNavy,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            elevation: 0,
-                          ),
-                          onPressed: (_isLoading || !_canProceedToExport)
-                              ? null
-                              : _handleConfirmAndSend,
+                      const SizedBox(height: S.sm),
+                      Text(
+                        isCpk
+                            ? 'Calculated at ${(rule.centsPerKmRate * 100).toInt()}c/km for ${Formatters.distance(_package!.claimAmount / rule.centsPerKmRate)} (capped at 5,000 km)'
+                            : 'Calculated at ${_package!.businessPercentage.toStringAsFixed(1)}% logbook business use across ${_package!.totalExpenses} expense items',
+                        style: AppType.secondary.copyWith(
+                          color: Colors.white70,
                         ),
                       ),
                     ],
                   ),
-                ],
+                ),
+                SizedBox(height: sectionGap),
+              ],
+
+              if (_validationResult.errors.isNotEmpty) ...[
+                Container(
+                  padding: const EdgeInsets.all(S.lg),
+                  decoration: BoxDecoration(
+                    color: AppColor.critical.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                        color: AppColor.critical.withValues(alpha: 0.6)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(LucideIcons.alertOctagon,
+                              color: AppColor.critical, size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Export Blocked: Fix Errors Before Hand-off',
+                              style: AppType.bodyStrong.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: AppColor.critical,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      ..._validationResult.errors.map(
+                        (err) => Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Text(
+                                '• ',
+                                style: AppType.bodyStrong.copyWith(
+                                  color: AppColor.critical,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  err.message,
+                                  style: AppType.secondary.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColor.ink,
+                                  ),
+                                ),
+                              ),
+                              if (err.code == 'NO_CLOSING_ODOMETER' ||
+                                  err.code == 'NO_TRIPS')
+                                TextButton(
+                                  key: Key('fix_error_${err.code}'),
+                                  onPressed: () =>
+                                      _fixValidationError(err.code),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: AppColor.critical,
+                                    minimumSize: const Size(48, 48),
+                                  ),
+                                  child: Text(
+                                    'Fix Now',
+                                    style: AppType.secondary.copyWith(
+                                      color: AppColor.critical,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: sectionGap),
+              ],
+
+              if (_validationResult.warnings.isNotEmpty) ...[
+                ..._validationResult.warnings.map(
+                  (warn) => Container(
+                    margin: EdgeInsets.only(bottom: sectionGap),
+                    padding: const EdgeInsets.all(S.lg),
+                    decoration: BoxDecoration(
+                      color: AppColor.attention.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColor.attention),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(LucideIcons.triangleAlert,
+                                color: AppColor.attention, size: 20),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Compliance Warning',
+                                    style: AppType.secondary.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColor.ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: S.xs),
+                                  Text(
+                                    warn.message,
+                                    style: AppType.secondary.copyWith(
+                                      color: AppColor.ink,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Divider(height: 20, color: AppColor.attention),
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: S.sm,
+                          runSpacing: S.xs,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Checkbox(
+                                  key: Key('warning_ack_${warn.code}'),
+                                  value: _acknowledgedWarningCodes
+                                      .contains(warn.code),
+                                  activeColor: AppColor.surfaceNavy,
+                                  onChanged: (val) {
+                                    setState(() {
+                                      if (val == true) {
+                                        _acknowledgedWarningCodes
+                                            .add(warn.code);
+                                      } else {
+                                        _acknowledgedWarningCodes
+                                            .remove(warn.code);
+                                      }
+                                    });
+                                  },
+                                ),
+                                Flexible(
+                                  child: Text(
+                                    'I understand',
+                                    style: AppType.secondary.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColor.ink,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (warn.code == 'SHORT_LOGBOOK')
+                              TextButton(
+                                key: Key('fix_warning_${warn.code}'),
+                                onPressed: () => _fixWarning(warn.code),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColor.attentionStrong,
+                                  minimumSize: const Size(48, 48),
+                                ),
+                                child: Text(
+                                  'View Progress',
+                                  style: AppType.secondary.copyWith(
+                                    color: AppColor.attentionStrong,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+
+              Text(
+                'Pre-flight Health Checklist',
+                style: AppType.bodyStrong.copyWith(fontWeight: FontWeight.w700),
               ),
-            ),
+              const SizedBox(height: S.sm),
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColor.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColor.line),
+                ),
+                child: Column(
+                  children: [
+                    _buildChecklistTile(
+                      icon: _package?.unspecifiedTripsCount == 0
+                          ? LucideIcons.circleCheck
+                          : LucideIcons.circleAlert,
+                      iconColor: _package?.unspecifiedTripsCount == 0
+                          ? AppColor.positive
+                          : AppColor.attention,
+                      title: 'Trip Purpose Specificity',
+                      subtitle: _package?.unspecifiedTripsCount == 0
+                          ? 'All business trips have stated business purpose'
+                          : '${_package?.unspecifiedTripsCount} trips have unstated purpose (will be exported as [Unspecified])',
+                    ),
+                    const Divider(height: 1, indent: 48),
+                    if (!isCpk) ...[
+                      _buildChecklistTile(
+                        icon: _package?.unverifiedReceiptsCount == 0
+                            ? LucideIcons.circleCheck
+                            : LucideIcons.circleAlert,
+                        iconColor: _package?.unverifiedReceiptsCount == 0
+                            ? AppColor.positive
+                            : AppColor.brand,
+                        title: 'Digital Tax Invoices Attached',
+                        subtitle:
+                            '${_package?.verifiedReceiptsCount} of ${_package?.totalExpenses} expenses backed by verified receipts',
+                      ),
+                      const Divider(height: 1, indent: 48),
+                    ],
+                    _buildChecklistTile(
+                      icon: widget.appState.pendingOdometerGaps.isEmpty
+                          ? LucideIcons.circleCheck
+                          : LucideIcons.circleAlert,
+                      iconColor: widget.appState.pendingOdometerGaps.isEmpty
+                          ? AppColor.positive
+                          : AppColor.attention,
+                      title: 'Odometer Continuity',
+                      subtitle: widget.appState.pendingOdometerGaps.isEmpty
+                          ? 'No unexplained odometer gaps detected'
+                          : '${widget.appState.pendingOdometerGaps.length} odometer gaps pending review',
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: S.lg),
+
+              Text(
+                'Accountant Deliverables (Exact 2 Files)',
+                style: AppType.bodyStrong.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: S.sm),
+              if (_package != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(S.md),
+                  decoration: BoxDecoration(
+                    color: AppColor.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColor.line),
+                  ),
+                  child: Column(
+                    children: [
+                      _buildFileDeliverableRow(
+                        icon: LucideIcons.fileText,
+                        iconBg: const Color(0xFFEFF6FF),
+                        iconColor: const Color(0xFF2563EB),
+                        fileName: _package!.pdfFile.uri.pathSegments.last,
+                        fileDescription: isCpk
+                            ? 'ATO Box D1 Summary & Declaration (PDF)'
+                            : 'Master Tax Report: 12-Wk Period & D1 401-406 (PDF)',
+                        fileSize:
+                            '${(_package!.pdfFile.lengthSync() / 1024).toStringAsFixed(0)} KB',
+                      ),
+                      const Divider(height: 16),
+                      _buildFileDeliverableRow(
+                        icon: isCpk
+                            ? LucideIcons.fileSpreadsheet
+                            : LucideIcons.sheet,
+                        iconBg: isCpk
+                            ? const Color(0xFFECFDF5)
+                            : const Color(0xFFF0FDF4),
+                        iconColor: isCpk
+                            ? AppColor.positive
+                            : const Color(0xFF16A34A),
+                        fileName: _package!.dataFile.uri.pathSegments.last,
+                        fileDescription: isCpk
+                            ? '2-Tab Workbook: Summary, Trip Ledger (XLSX)'
+                            : '3-Tab Workbook: Summary, Trips, Expenses (XLSX)',
+                        fileSize:
+                            '${(_package!.dataFile.lengthSync() / 1024).toStringAsFixed(0)} KB',
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -813,30 +835,19 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
     required String subtitle,
   }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: S.md),
       child: AdaptiveRow(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(icon, color: iconColor, size: 20),
-          const SizedBox(width: 12),
+          const SizedBox(width: S.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style:
-                      const TextStyle(fontSize: 11.5, color: AppColors.muted),
-                ),
+                Text(title, style: AppType.bodyStrong),
+                const SizedBox(height: S.xxs),
+                Text(subtitle, style: AppType.secondary),
               ],
             ),
           ),
@@ -859,21 +870,20 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
           padding: const EdgeInsets.all(9),
           decoration: BoxDecoration(
             color: iconBg,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: R.chipR,
           ),
           child: Icon(icon, color: iconColor, size: 18),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: S.md),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 fileName,
-                style: const TextStyle(
-                  fontSize: 12.5,
+                style: AppType.secondary.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
+                  color: AppColor.ink,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -881,19 +891,15 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
               const SizedBox(height: 1),
               Text(
                 fileDescription,
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                style: AppType.navLabel.copyWith(fontWeight: FontWeight.w400),
               ),
             ],
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: S.sm),
         Text(
           fileSize,
-          style: const TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: AppColors.muted,
-          ),
+          style: AppType.navLabel.copyWith(fontFeatures: AppType.tabular),
         ),
       ],
     );

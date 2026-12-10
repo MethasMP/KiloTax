@@ -4,27 +4,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../core/constants/app_constants.dart';
+import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_typography.dart';
+import '../../../../data/models/user_profile.dart';
+import '../../../../services/auth/supabase_auth_service.dart';
 import '../../../../services/engine/tax_pack_share_helper.dart';
 import '../../../../services/storage/local_backup_service.dart';
 import '../../../../state/app_state.dart';
+import '../../../widgets/account_avatar.dart';
+import '../../../widgets/app_bottom_sheet.dart';
+import '../../../widgets/app_toast.dart';
 import '../../../widgets/legal_document_sheet.dart';
 import '../../feedback/feedback_screen.dart';
-import '../../../../core/theme/app_color.dart';
 
 class AccountSettingsSheet {
   static void show(BuildContext context, AppState appState) {
     HapticFeedback.mediumImpact();
-    // Warm DNS/TLS socket to Supabase Auth in background before user taps OAuth buttons
     appState.prewarmAuthConnection();
 
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+    AppBottomSheet.show(
+      context,
+      backgroundColor: AppColor.surface,
       builder: (sCtx) {
         String section = 'Settings';
         bool isSyncing = false;
@@ -41,10 +41,14 @@ class AccountSettingsSheet {
               }
 
               return SafeArea(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                      maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.88),
-                  child: SingleChildScrollView(
+                child: LayoutBuilder(
+                  builder: (_, constraints) => ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: constraints.maxHeight.isFinite
+                          ? constraints.maxHeight * 0.88
+                          : double.infinity,
+                    ),
+                    child: SingleChildScrollView(
                     key: ValueKey(section),
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                     child: Column(
@@ -73,8 +77,7 @@ class AccountSettingsSheet {
                                   const Icon(LucideIcons.chevronLeft, size: 24),
                             ),
                           Expanded(
-                              child: Text(section,
-                                  style: AppTextStyles.sectionTitle)),
+                              child: Text(section, style: AppType.section)),
                           IconButton(
                             tooltip: 'Close settings',
                             constraints: const BoxConstraints(
@@ -86,8 +89,16 @@ class AccountSettingsSheet {
                         const SizedBox(height: 12),
                         if (section == 'Settings') ...[
                           const KiloClaimBrandLockup(compact: true),
-                          const SizedBox(height: 20),
-                          if (!appState.isAuthenticated) ...[
+                          const SizedBox(height: 16),
+                          if (appState.isAuthenticated && user != null) ...[
+                            _buildAccountProfileCard(
+                              user: user,
+                              syncSubtitle: _syncSubtitle(appState, isSyncing),
+                              onTap: () =>
+                                  setSheetState(() => section = 'Account & sync'),
+                            ),
+                            const SizedBox(height: 20),
+                          ] else if (!appState.isAuthenticated) ...[
                             FilledButton.icon(
                               style: FilledButton.styleFrom(
                                 backgroundColor: AppColor.ink,
@@ -113,6 +124,14 @@ class AccountSettingsSheet {
                                       builder: (_) =>
                                           const TrackingSetupScreen()));
                             },
+                          ),
+                          _settingsRow(
+                            icon: LucideIcons.clock,
+                            title: appState.userProfile.workSchedule.enabled
+                                ? 'Work hours · Active'
+                                : 'Work hours',
+                            onTap: () =>
+                                setSheetState(() => section = 'Work hours'),
                           ),
                           const SizedBox(height: 20),
                           _sectionLabel('Data'),
@@ -150,6 +169,165 @@ class AccountSettingsSheet {
                             title: 'Privacy & terms',
                             onTap: () => LegalDocumentSheet.show(sheetCtx),
                           ),
+                          if (appState.isAuthenticated) ...[
+                            const SizedBox(height: 20),
+                            _buildSignOutButton(
+                              context: context,
+                              sheetCtx: sCtx,
+                              appState: appState,
+                            ),
+                          ],
+                        ] else if (section == 'Work hours') ...[
+                          Builder(
+                            builder: (ctx) {
+                              final schedule =
+                                  appState.userProfile.workSchedule;
+                              const dayLabels = [
+                                (1, 'Mon'),
+                                (2, 'Tue'),
+                                (3, 'Wed'),
+                                (4, 'Thu'),
+                                (5, 'Fri'),
+                                (6, 'Sat'),
+                                (7, 'Sun'),
+                              ];
+                              String fmtTime(int h, int m) =>
+                                  '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+
+                              Future<void> saveSchedule(WorkSchedule next) async {
+                                await appState.updateUserProfile(
+                                  appState.userProfile.copyWith(
+                                    workSchedule: next,
+                                  ),
+                                );
+                              }
+
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  const Text(
+                                    'Trips during work hours to saved depots, suppliers, or job sites unlock 1-tap approval while keeping ATO home-commute gates active.',
+                                    style: AppType.secondary,
+                                  ),
+                                  const SizedBox(height: 16),
+                                  SwitchListTile.adaptive(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: const Text(
+                                      'Enable work hours rules',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColor.ink,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      '${fmtTime(schedule.startHour, schedule.startMinute)} – ${fmtTime(schedule.endHour, schedule.endMinute)}',
+                                      style: const TextStyle(
+                                        color: AppColor.inkMuted,
+                                      ),
+                                    ),
+                                    value: schedule.enabled,
+                                    onChanged: (val) => saveSchedule(
+                                      schedule.copyWith(enabled: val),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: dayLabels.map((entry) {
+                                      final isOn =
+                                          schedule.workDays.contains(entry.$1);
+                                      return FilterChip(
+                                        label: Text(entry.$2),
+                                        selected: isOn,
+                                        onSelected: !schedule.enabled
+                                            ? null
+                                            : (selected) {
+                                                final nextDays = Set<int>.from(
+                                                    schedule.workDays);
+                                                if (selected) {
+                                                  nextDays.add(entry.$1);
+                                                } else if (nextDays.length > 1) {
+                                                  nextDays.remove(entry.$1);
+                                                }
+                                                saveSchedule(schedule.copyWith(
+                                                    workDays: nextDays));
+                                              },
+                                      );
+                                    }).toList(),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          onPressed: !schedule.enabled
+                                              ? null
+                                              : () async {
+                                                  final picked =
+                                                      await showTimePicker(
+                                                    context: ctx,
+                                                    initialTime: TimeOfDay(
+                                                      hour: schedule.startHour,
+                                                      minute:
+                                                          schedule.startMinute,
+                                                    ),
+                                                  );
+                                                  if (picked != null) {
+                                                    await saveSchedule(
+                                                      schedule.copyWith(
+                                                        startHour: picked.hour,
+                                                        startMinute:
+                                                            picked.minute,
+                                                      ),
+                                                    );
+                                                  }
+                                                },
+                                          icon: const Icon(LucideIcons.sunrise,
+                                              size: 16),
+                                          label: Text(
+                                            'Start ${fmtTime(schedule.startHour, schedule.startMinute)}',
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          onPressed: !schedule.enabled
+                                              ? null
+                                              : () async {
+                                                  final picked =
+                                                      await showTimePicker(
+                                                    context: ctx,
+                                                    initialTime: TimeOfDay(
+                                                      hour: schedule.endHour,
+                                                      minute:
+                                                          schedule.endMinute,
+                                                    ),
+                                                  );
+                                                  if (picked != null) {
+                                                    await saveSchedule(
+                                                      schedule.copyWith(
+                                                        endHour: picked.hour,
+                                                        endMinute:
+                                                            picked.minute,
+                                                      ),
+                                                    );
+                                                  }
+                                                },
+                                          icon: const Icon(LucideIcons.sunset,
+                                              size: 16),
+                                          label: Text(
+                                            'End ${fmtTime(schedule.endHour, schedule.endMinute)}',
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
                         ] else if (section == 'Sign in') ...[
                           _buildCloudSyncCard(
                               sheetCtx,
@@ -160,11 +338,12 @@ class AccountSettingsSheet {
                               (val) => isSyncing = val,
                               (val) => isSigningIn = val),
                         ] else if (section == 'Account & sync') ...[
-                          if (appState.isAuthenticated) ...[
-                            Text(user?.displayName ?? 'Your account',
-                                style: AppTextStyles.cardPrimary),
-                            if (user != null)
-                              Text(user.email, style: AppTextStyles.caption),
+                          if (appState.isAuthenticated && user != null) ...[
+                            _buildAccountProfileCard(
+                              user: user,
+                              syncSubtitle: null,
+                              onTap: null,
+                            ),
                             const SizedBox(height: 20),
                           ],
                           _buildCloudSyncCard(
@@ -175,451 +354,20 @@ class AccountSettingsSheet {
                               isSigningIn,
                               (val) => isSyncing = val,
                               (val) => isSigningIn = val),
-                        ] else ...[
-                          const Text(
-                              'Manage the records stored on this device.',
-                              style: TextStyle(
-                                  fontSize: 14,
-                                  height: 1.4,
-                                  color: AppColor.inkMuted)),
-                          const SizedBox(height: 20),
-                          // Sign Out with Clean System Neutral Styling (Meta & Apple HIG standard) - Only when Authenticated
                           if (appState.isAuthenticated) ...[
-                            TextButton.icon(
-                              style: TextButton.styleFrom(
-                                foregroundColor: AppColors.ink,
-                                backgroundColor: AppColor.surfaceMuted,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 13),
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12)),
-                              ),
-                              icon: const Icon(LucideIcons.logOut,
-                                  size: 17, color: AppColors.ink),
-                              label: const Text('Sign Out',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 14,
-                                      letterSpacing: -0.1)),
-                              onPressed: () {
-                                Navigator.of(sCtx).pop();
-                                final hasUnsynced = appState.hasUnsyncedChanges;
-
-                                showModalBottomSheet(
-                                  context: context,
-                                  backgroundColor: Colors.transparent,
-                                  isScrollControlled: true,
-                                  builder: (dCtx) => Container(
-                                    padding: EdgeInsets.fromLTRB(
-                                      20,
-                                      16,
-                                      20,
-                                      MediaQuery.of(dCtx).padding.bottom + 16,
-                                    ),
-                                    decoration: const BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.vertical(
-                                          top: Radius.circular(28)),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: AppColor.scrimMedium,
-                                          blurRadius: 30,
-                                          offset: Offset(0, -4),
-                                        ),
-                                      ],
-                                    ),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        // Capsule Drag Handle
-                                        Center(
-                                          child: Container(
-                                            width: 36,
-                                            height: 4,
-                                            decoration: BoxDecoration(
-                                              color: AppColor.line,
-                                              borderRadius:
-                                                  BorderRadius.circular(2),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 18),
-
-                                        // Clean Header
-                                        Row(
-                                          children: [
-                                            Container(
-                                              width: 42,
-                                              height: 42,
-                                              decoration: BoxDecoration(
-                                                color: AppColor.surfaceMuted,
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                              ),
-                                              child: const Icon(
-                                                LucideIcons.logOut,
-                                                color: AppColors.ink,
-                                                size: 19,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 14),
-                                            const Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    'Sign Out',
-                                                    style: TextStyle(
-                                                      fontSize: 20,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      color: AppColors.ink,
-                                                      letterSpacing: -0.45,
-                                                    ),
-                                                  ),
-                                                  SizedBox(height: 2),
-                                                  Text(
-                                                    'Choose what happens to data on this device',
-                                                    style: TextStyle(
-                                                      fontSize: 13.5,
-                                                      color: AppColors.muted,
-                                                      fontWeight:
-                                                          FontWeight.w400,
-                                                      height: 1.3,
-                                                      letterSpacing: -0.15,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 20),
-
-                                        // Offline warning banner if needed
-                                        if (hasUnsynced) ...[
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 14, vertical: 12),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.amberLight,
-                                              borderRadius:
-                                                  BorderRadius.circular(14),
-                                              border: Border.all(
-                                                  color: AppColors.amber
-                                                      .withValues(alpha: 0.3)),
-                                            ),
-                                            child: const Row(
-                                              children: [
-                                                Icon(LucideIcons.cloudOff,
-                                                    color: AppColors.amberDark,
-                                                    size: 18),
-                                                SizedBox(width: 10),
-                                                Expanded(
-                                                  child: Text(
-                                                    'Unsynced logs found. Keeping offline data ensures no tax evidence is lost.',
-                                                    style: TextStyle(
-                                                      fontSize: 12,
-                                                      fontWeight:
-                                                          FontWeight.w500,
-                                                      color:
-                                                          AppColors.amberDark,
-                                                      height: 1.35,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          const SizedBox(height: 16),
-                                        ],
-
-                                        // Unified Grouped Settings List
-                                        Container(
-                                          decoration: BoxDecoration(
-                                            color: AppColor.surfaceSunken,
-                                            borderRadius:
-                                                BorderRadius.circular(18),
-                                            border: Border.all(
-                                                color: AppColors.border,
-                                                width: 1),
-                                          ),
-                                          child: Column(
-                                            children: [
-                                              // Row 1: Keep on this iPhone (Safe & Recommended)
-                                              Material(
-                                                color: Colors.transparent,
-                                                child: InkWell(
-                                                  onTap: () async {
-                                                    HapticFeedback
-                                                        .mediumImpact();
-                                                    Navigator.of(dCtx).pop();
-                                                    await appState.signOut(
-                                                        wipeLocalData: false);
-                                                  },
-                                                  borderRadius:
-                                                      const BorderRadius
-                                                          .vertical(
-                                                          top: Radius.circular(
-                                                              18)),
-                                                  child: Padding(
-                                                    padding:
-                                                        const EdgeInsets.all(
-                                                            16),
-                                                    child: Row(
-                                                      children: [
-                                                        Container(
-                                                          width: 40,
-                                                          height: 40,
-                                                          decoration:
-                                                              BoxDecoration(
-                                                            color: Colors.white,
-                                                            borderRadius:
-                                                                BorderRadius
-                                                                    .circular(
-                                                                        12),
-                                                            border: Border.all(
-                                                              color: AppColors
-                                                                  .border
-                                                                  .withValues(
-                                                                      alpha:
-                                                                          0.8),
-                                                              width: 1,
-                                                            ),
-                                                          ),
-                                                          child: const Icon(
-                                                              LucideIcons
-                                                                  .smartphone,
-                                                              color: AppColors
-                                                                  .deepNavy,
-                                                              size: 19),
-                                                        ),
-                                                        const SizedBox(
-                                                            width: 14),
-                                                        const Expanded(
-                                                          child: Column(
-                                                            crossAxisAlignment:
-                                                                CrossAxisAlignment
-                                                                    .start,
-                                                            children: [
-                                                              Text(
-                                                                'Keep on this iPhone',
-                                                                style:
-                                                                    TextStyle(
-                                                                  fontSize: 15,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w600,
-                                                                  color:
-                                                                      AppColors
-                                                                          .ink,
-                                                                  letterSpacing:
-                                                                      -0.25,
-                                                                ),
-                                                              ),
-                                                              SizedBox(
-                                                                  height: 2),
-                                                              Text(
-                                                                'Fast resume next time you sign in',
-                                                                style:
-                                                                    TextStyle(
-                                                                  fontSize:
-                                                                      12.5,
-                                                                  color:
-                                                                      AppColors
-                                                                          .muted,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w400,
-                                                                  height: 1.25,
-                                                                ),
-                                                              ),
-                                                            ],
-                                                          ),
-                                                        ),
-                                                        const Icon(
-                                                            LucideIcons
-                                                                .chevronRight,
-                                                            size: 16,
-                                                            color:
-                                                                AppColor.line),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-
-                                              // Mathematically Snapped Divider: 16 (pad) + 40 (box) + 14 (gap) = 70
-                                              const Divider(
-                                                  height: 1,
-                                                  indent: 70,
-                                                  endIndent: 16,
-                                                  color: AppColors.border),
-
-                                              // Row 2: Remove from this iPhone (Destructive / Loaner)
-                                              Material(
-                                                color: Colors.transparent,
-                                                child: InkWell(
-                                                  onTap: () async {
-                                                    HapticFeedback
-                                                        .heavyImpact();
-                                                    // This wiped the device with no
-                                                    // confirmation while the subtitle played
-                                                    // it down as safe. The account-deletion
-                                                    // flow below was already guarded.
-                                                    final confirmed =
-                                                        await _confirmWipeLocalData(
-                                                            context);
-                                                    if (confirmed != true) {
-                                                      return;
-                                                    }
-                                                    if (!context.mounted) {
-                                                      return;
-                                                    }
-                                                    final messenger =
-                                                        ScaffoldMessenger.of(
-                                                            context);
-                                                    Navigator.of(dCtx).pop();
-                                                    messenger.showSnackBar(
-                                                      const SnackBar(
-                                                        behavior:
-                                                            SnackBarBehavior
-                                                                .floating,
-                                                        backgroundColor:
-                                                            AppColors.ink,
-                                                        content: Text(
-                                                            'Syncing cloud vault & securely clearing device...'),
-                                                      ),
-                                                    );
-                                                    await appState.signOut(
-                                                        wipeLocalData: true);
-                                                  },
-                                                  borderRadius:
-                                                      const BorderRadius
-                                                          .vertical(
-                                                          bottom:
-                                                              Radius.circular(
-                                                                  18)),
-                                                  child: Padding(
-                                                    padding:
-                                                        const EdgeInsets.all(
-                                                            16),
-                                                    child: Row(
-                                                      children: [
-                                                        Container(
-                                                          width: 40,
-                                                          height: 40,
-                                                          decoration:
-                                                              BoxDecoration(
-                                                            color: AppColor
-                                                                .surfaceMuted,
-                                                            borderRadius:
-                                                                BorderRadius
-                                                                    .circular(
-                                                                        12),
-                                                          ),
-                                                          child: const Icon(
-                                                              LucideIcons
-                                                                  .smartphoneNfc,
-                                                              color: AppColors
-                                                                  .muted,
-                                                              size: 19),
-                                                        ),
-                                                        const SizedBox(
-                                                            width: 14),
-                                                        const Expanded(
-                                                          child: Column(
-                                                            crossAxisAlignment:
-                                                                CrossAxisAlignment
-                                                                    .start,
-                                                            children: [
-                                                              Text(
-                                                                'Remove from this iPhone',
-                                                                style:
-                                                                    TextStyle(
-                                                                  fontSize: 15,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w600,
-                                                                  color:
-                                                                      AppColors
-                                                                          .ink,
-                                                                  letterSpacing:
-                                                                      -0.25,
-                                                                ),
-                                                              ),
-                                                              SizedBox(
-                                                                  height: 2),
-                                                              Text(
-                                                                'Safe for borrowed or shared devices',
-                                                                style:
-                                                                    TextStyle(
-                                                                  fontSize:
-                                                                      12.5,
-                                                                  color:
-                                                                      AppColors
-                                                                          .muted,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w400,
-                                                                  height: 1.25,
-                                                                ),
-                                                              ),
-                                                            ],
-                                                          ),
-                                                        ),
-                                                        const Icon(
-                                                            LucideIcons
-                                                                .chevronRight,
-                                                            size: 16,
-                                                            color:
-                                                                AppColor.line),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(height: 16),
-
-                                        // Cancel Button (Apple iOS Style Filled Secondary)
-                                        SizedBox(
-                                          height: 50,
-                                          child: TextButton(
-                                            style: TextButton.styleFrom(
-                                              backgroundColor:
-                                                  AppColors.background,
-                                              foregroundColor: AppColors.ink,
-                                              shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          14)),
-                                            ),
-                                            onPressed: () =>
-                                                Navigator.of(dCtx).pop(),
-                                            child: const Text(
-                                              'Cancel',
-                                              style: TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w600,
-                                                letterSpacing: -0.2,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
+                            const SizedBox(height: 20),
+                            _buildSignOutButton(
+                              context: context,
+                              sheetCtx: sCtx,
+                              appState: appState,
                             ),
-                            const SizedBox(height: 12),
                           ],
+                        ] else ...[
+                          Text(
+                              'Manage the records stored on this device.',
+                              style: AppType.body
+                                  .copyWith(color: AppColor.inkMuted)),
+                          const SizedBox(height: 20),
 
                           _buildLocalBackupTile(
                               sheetCtx,
@@ -641,23 +389,20 @@ class AccountSettingsSheet {
                             contentPadding: EdgeInsets.zero,
                             minVerticalPadding: 16,
                             leading: const Icon(LucideIcons.trash2,
-                                size: 22, color: AppColors.crimson),
+                                size: 22, color: AppColor.critical),
                             title: Text(
                                 appState.isAuthenticated
                                     ? 'Delete Account & All Data'
                                     : 'Reset Local Data',
-                                style: const TextStyle(
-                                    fontSize: 16,
+                                style: AppType.cardTitle.copyWith(
                                     fontWeight: FontWeight.w500,
-                                    color: AppColors.crimson)),
+                                    color: AppColor.critical)),
                             subtitle: Text(
                                 appState.isAuthenticated
                                     ? 'Permanently erase your account and records.'
                                     : 'Erase the records saved on this device.',
-                                style: const TextStyle(
-                                    fontSize: 14,
-                                    height: 1.4,
-                                    color: AppColor.inkMuted)),
+                                style: AppType.body
+                                    .copyWith(color: AppColor.inkMuted)),
                             trailing: const Icon(LucideIcons.chevronRight,
                                 size: 18, color: AppColor.inkSubtle),
                             onTap: () {
@@ -677,6 +422,7 @@ class AccountSettingsSheet {
                     ),
                   ),
                 ),
+                ),
               );
             },
           ),
@@ -685,11 +431,397 @@ class AccountSettingsSheet {
     );
   }
 
+  static Widget _buildAccountProfileCard({
+    required AuthUser user,
+    required String? syncSubtitle,
+    required VoidCallback? onTap,
+  }) {
+    final trimmedName = (user.displayName ?? '').trim();
+    final trimmedEmail = user.email.trim();
+    final title = trimmedName.isNotEmpty
+        ? trimmedName
+        : (trimmedEmail.isNotEmpty ? trimmedEmail : 'Your account');
+    final showEmailSubtitle = trimmedName.isNotEmpty && trimmedEmail.isNotEmpty;
+    final providerText = AccountAvatar.signedInWithLabel(user.provider);
+    final metaLine = syncSubtitle != null && syncSubtitle.isNotEmpty
+        ? '$providerText · $syncSubtitle'
+        : providerText;
+
+    final content = Padding(
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          AccountAvatar(
+            user: user,
+            size: 46,
+            showProviderBadge: true,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.cardTitle,
+                ),
+                if (showEmailSubtitle) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    trimmedEmail,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppType.secondary,
+                  ),
+                ],
+                const SizedBox(height: 4),
+                Text(
+                  metaLine,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.navLabel.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: AppColor.inkSubtle,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (onTap != null) ...[
+            const SizedBox(width: 8),
+            const Icon(
+              LucideIcons.chevronRight,
+              size: 18,
+              color: AppColor.inkSubtle,
+            ),
+          ],
+        ],
+      ),
+    );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColor.surfaceMuted,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColor.hairline),
+      ),
+      child: onTap == null
+          ? content
+          : Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: onTap,
+                child: content,
+              ),
+            ),
+    );
+  }
+
+  static Widget _buildSignOutButton({
+    required BuildContext context,
+    required BuildContext sheetCtx,
+    required AppState appState,
+  }) {
+    return TextButton.icon(
+      style: TextButton.styleFrom(
+        foregroundColor: AppColor.ink,
+        backgroundColor: AppColor.surfaceMuted,
+        minimumSize: const Size.fromHeight(48),
+        padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      icon: const Icon(LucideIcons.logOut, size: 17, color: AppColor.ink),
+      label: Text(
+        'Sign out',
+        style: AppType.bodyStrong.copyWith(
+          letterSpacing: -0.1,
+        ),
+      ),
+      onPressed: () => _showSignOutSheet(context, sheetCtx, appState),
+    );
+  }
+
+  static void _showSignOutSheet(
+    BuildContext context,
+    BuildContext sheetCtx,
+    AppState appState,
+  ) {
+    Navigator.of(sheetCtx).pop();
+    final hasUnsynced = appState.hasUnsyncedChanges;
+
+    AppBottomSheet.show(
+      context,
+      builder: (dCtx) => Container(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          16,
+          20,
+          MediaQuery.of(dCtx).padding.bottom + 16,
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          boxShadow: [
+            BoxShadow(
+              color: AppColor.scrimMedium,
+              blurRadius: 30,
+              offset: Offset(0, -4),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColor.line,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: AppColor.surfaceMuted,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    LucideIcons.logOut,
+                    color: AppColor.ink,
+                    size: 19,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Sign Out',
+                        style: AppType.metricSmall.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: AppColor.ink,
+                          letterSpacing: -0.45,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Choose what happens to data on this device',
+                        style: AppType.secondary.copyWith(
+                          height: 1.3,
+                          letterSpacing: -0.15,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            if (hasUnsynced) ...[
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: AppColor.attentionTint,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                      color: AppColor.attention.withValues(alpha: 0.3)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(LucideIcons.cloudOff,
+                        color: AppColor.attentionStrong, size: 18),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Unsynced logs found. Keeping offline data ensures no tax evidence is lost.',
+                        style: AppType.navLabel.copyWith(
+                          fontWeight: FontWeight.w500,
+                          color: AppColor.attentionStrong,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+            Container(
+              decoration: BoxDecoration(
+                color: AppColor.surfaceSunken,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: AppColor.line, width: 1),
+              ),
+              child: Column(
+                children: [
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () async {
+                        HapticFeedback.mediumImpact();
+                        Navigator.of(dCtx).pop();
+                        await appState.signOut(wipeLocalData: false);
+                      },
+                      borderRadius:
+                          const BorderRadius.vertical(top: Radius.circular(18)),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: AppColor.line.withValues(alpha: 0.8),
+                                  width: 1,
+                                ),
+                              ),
+                              child: const Icon(LucideIcons.smartphone,
+                                  color: AppColor.surfaceNavy, size: 19),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Keep on this iPhone',
+                                    style: AppType.cardTitle.copyWith(
+                                      letterSpacing: -0.25,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Fast resume next time you sign in',
+                                    style: AppType.secondary.copyWith(
+                                      height: 1.25,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(LucideIcons.chevronRight,
+                                size: 16, color: AppColor.line),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const Divider(
+                      height: 1,
+                      indent: 70,
+                      endIndent: 16,
+                      color: AppColor.line),
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () async {
+                        HapticFeedback.heavyImpact();
+                        final confirmed = await _confirmWipeLocalData(context);
+                        if (confirmed != true) {
+                          return;
+                        }
+                        if (!context.mounted) {
+                          return;
+                        }
+                        Navigator.of(dCtx).pop();
+                        AppToast.show(context, 'Syncing & clearing device');
+                        await appState.signOut(wipeLocalData: true);
+                      },
+                      borderRadius: const BorderRadius.vertical(
+                          bottom: Radius.circular(18)),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: AppColor.surfaceMuted,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Icon(LucideIcons.smartphoneNfc,
+                                  color: AppColor.inkMuted, size: 19),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Remove from this iPhone',
+                                    style: AppType.cardTitle.copyWith(
+                                      letterSpacing: -0.25,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Safe for borrowed or shared devices',
+                                    style: AppType.secondary.copyWith(
+                                      height: 1.25,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(LucideIcons.chevronRight,
+                                size: 16, color: AppColor.line),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 50,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  backgroundColor: AppColor.canvas,
+                  foregroundColor: AppColor.ink,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: () => Navigator.of(dCtx).pop(),
+                child: Text(
+                  'Cancel',
+                  style: AppType.cardTitle.copyWith(
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   static Widget _sectionLabel(String label) => Padding(
         padding: const EdgeInsets.only(bottom: 4),
         child: Text(label,
-            style: const TextStyle(
-                fontSize: 13,
+            style: AppType.secondary.copyWith(
                 fontWeight: FontWeight.w600,
                 color: AppColor.inkMuted)),
       );
@@ -707,15 +839,13 @@ class AccountSettingsSheet {
         horizontalTitleGap: 16,
         leading: Icon(icon, size: 22, color: AppColor.ink),
         title: Text(title,
-            style: const TextStyle(
-                fontSize: 16,
+            style: AppType.cardTitle.copyWith(
                 fontWeight: FontWeight.w500,
                 color: AppColor.ink)),
         subtitle: subtitle == null
             ? null
             : Text(subtitle,
-                style: const TextStyle(
-                    fontSize: 14, height: 1.4, color: AppColor.inkMuted)),
+                style: AppType.body.copyWith(color: AppColor.inkMuted)),
         trailing: const Icon(LucideIcons.chevronRight,
             size: 18, color: AppColor.inkSubtle),
         onTap: onTap,
@@ -743,12 +873,12 @@ class AccountSettingsSheet {
         title: const Text(
           'Delete Account?',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+          style: AppType.section,
         ),
-        content: const Text(
+        content: Text(
           'All cloud backups, trips, and receipts will be permanently removed. This action cannot be undone.',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, height: 1.35, color: AppColor.ink),
+          style: AppType.secondary.copyWith(color: AppColor.ink),
         ),
         actions: [
           TextButton(
@@ -760,30 +890,22 @@ class AccountSettingsSheet {
             ),
           ),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.crimson),
+            style: TextButton.styleFrom(foregroundColor: AppColor.critical),
             onPressed: () async {
               Navigator.of(dialogCtx).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  behavior: SnackBarBehavior.floating,
-                  backgroundColor: AppColors.crimson,
-                  content: Text('Permanently deleting account and all data...'),
-                ),
-              );
+              AppToast.show(context, 'Deleting account...', isError: true);
               final deleted = await appState.deleteAccount();
               if (!context.mounted) return;
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(SnackBar(
-                  content: Text(deleted
-                      ? 'Account deleted.'
-                      : 'Could not delete your account. Your local records are kept. Please try again.'),
-                ));
+              AppToast.show(
+                context,
+                deleted ? 'Account deleted' : 'Could not delete account',
+                isError: !deleted,
+              );
             },
             child: const Text(
               'Delete Account',
               style: TextStyle(
-                  fontWeight: FontWeight.w600, color: AppColors.crimson),
+                  fontWeight: FontWeight.w600, color: AppColor.critical),
             ),
           ),
         ],
@@ -798,12 +920,12 @@ class AccountSettingsSheet {
         title: const Text(
           'Remove from this iPhone?',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+          style: AppType.section,
         ),
-        content: const Text(
+        content: Text(
           'Any trips not backed up to the cloud will be erased from this device.',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, height: 1.35, color: AppColor.ink),
+          style: AppType.secondary.copyWith(color: AppColor.ink),
         ),
         actions: [
           TextButton(
@@ -815,12 +937,12 @@ class AccountSettingsSheet {
             ),
           ),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.crimson),
+            style: TextButton.styleFrom(foregroundColor: AppColor.critical),
             onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text(
               'Remove & Erase',
               style: TextStyle(
-                  fontWeight: FontWeight.w600, color: AppColors.crimson),
+                  fontWeight: FontWeight.w600, color: AppColor.critical),
             ),
           ),
         ],
@@ -830,10 +952,8 @@ class AccountSettingsSheet {
 
   static void _showResetLocalDataConfirmation(
       BuildContext context, AppState appState) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
+    AppBottomSheet.show(
+      context,
       builder: (dialogCtx) => Container(
         padding: EdgeInsets.fromLTRB(
           20,
@@ -856,7 +976,6 @@ class AccountSettingsSheet {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Grab Handle
             Center(
               child: Container(
                 width: 36,
@@ -869,55 +988,47 @@ class AccountSettingsSheet {
             ),
             const SizedBox(height: 20),
 
-            // Header Icon
             Center(
               child: Container(
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: AppColors.crimsonLight,
+                  color: AppColor.criticalTint,
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: const Icon(
                   LucideIcons.trash2,
-                  color: AppColors.crimson,
+                  color: AppColor.critical,
                   size: 24,
                 ),
               ),
             ),
             const SizedBox(height: 14),
 
-            // Title & Direct Explanation
-            const Text(
+            Text(
               'Reset all local data?',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.w700,
-                color: AppColor.ink,
+              style: AppType.titleSmall.copyWith(
                 letterSpacing: -0.4,
               ),
             ),
             const SizedBox(height: 6),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Text(
                 'All vehicle profiles, trip logs, and receipt photos on this phone will be permanently erased.',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.35,
+                style: AppType.secondary.copyWith(
                   color: AppColor.inkSubtle,
                 ),
               ),
             ),
             const SizedBox(height: 24),
 
-            // Priority 1 (RECOMMENDED): Solid Safe CTA with badge
             SizedBox(
               height: 52,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
+              child: FilledButton(
+                style: FilledButton.styleFrom(
                   backgroundColor: AppColor.brand,
                   foregroundColor: Colors.white,
                   elevation: 0,
@@ -929,24 +1040,23 @@ class AccountSettingsSheet {
                   Navigator.of(dialogCtx).pop();
                   TaxPackShareHelper.shareTaxPack(context, appState);
                 },
-                child: const Row(
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(LucideIcons.fileSpreadsheet, size: 18),
-                    SizedBox(width: 8),
+                    const Icon(LucideIcons.fileSpreadsheet, size: 18),
+                    const SizedBox(width: 8),
                     Text(
                       'Send to accountant',
-                      style: TextStyle(
-                        fontSize: 15,
+                      style: AppType.cardTitle.copyWith(
+                        color: Colors.white,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.2,
                       ),
                     ),
-                    SizedBox(width: 6),
+                    const SizedBox(width: 6),
                     Text(
                       '(Recommended)',
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: AppType.navLabel.copyWith(
                         fontWeight: FontWeight.w500,
                         color: Colors.white70,
                       ),
@@ -957,7 +1067,6 @@ class AccountSettingsSheet {
             ),
             const SizedBox(height: 10),
 
-            // Priority 2: Safe Dismissal (Outlined)
             SizedBox(
               height: 48,
               child: OutlinedButton(
@@ -970,11 +1079,9 @@ class AccountSettingsSheet {
                   ),
                 ),
                 onPressed: () => Navigator.of(dialogCtx).pop(),
-                child: const Text(
+                child: Text(
                   'Keep Data & Cancel',
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
+                  style: AppType.bodyStrong.copyWith(
                     letterSpacing: -0.2,
                   ),
                 ),
@@ -982,31 +1089,23 @@ class AccountSettingsSheet {
             ),
             const SizedBox(height: 14),
 
-            // Priority 3: Destructive Action (Lowest Visual Weight, Text Button)
             Center(
               child: TextButton(
                 style: TextButton.styleFrom(
-                  foregroundColor: AppColors.crimson,
+                  foregroundColor: AppColor.critical,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 ),
                 onPressed: () async {
                   Navigator.of(dialogCtx).pop();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      behavior: SnackBarBehavior.floating,
-                      backgroundColor: AppColors.crimson,
-                      content: Text('All local data cleared from this device.'),
-                    ),
-                  );
+                  AppToast.show(context, 'Local data cleared', isError: true);
                   await appState.resetLocalData();
                 },
-                child: const Text(
+                child: Text(
                   'Erase Everything Anyway',
-                  style: TextStyle(
-                    fontSize: 13,
+                  style: AppType.secondary.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: AppColors.crimson,
+                    color: AppColor.critical,
                     decoration: TextDecoration.underline,
                   ),
                 ),
@@ -1029,10 +1128,10 @@ class AccountSettingsSheet {
   ) {
     if (appState.isAuthenticated) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('Cloud sync', style: AppTextStyles.cardPrimary),
+        const Text('Cloud sync', style: AppType.cardTitle),
         const SizedBox(height: 8),
         Text(_syncSubtitle(appState, isSyncing),
-            style: const TextStyle(fontSize: 14, color: AppColor.inkMuted)),
+            style: AppType.body.copyWith(color: AppColor.inkMuted)),
         const SizedBox(height: 16),
         OutlinedButton.icon(
           style:
@@ -1046,11 +1145,13 @@ class AccountSettingsSheet {
                   final result = await appState.triggerSyncToCloud();
                   if (!context.mounted) return;
                   setSheetState(() => setSyncing(false));
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                      content: Text(result.success
-                          ? 'Records synced.'
-                          : (result.errorMessage ??
-                              'Sync failed. Please try again.'))));
+                  AppToast.show(
+                    context,
+                    result.success
+                        ? 'Records synced'
+                        : (result.errorMessage ?? 'Sync failed'),
+                    isError: !result.success,
+                  );
                 },
         ),
       ]);
@@ -1068,18 +1169,16 @@ class AccountSettingsSheet {
           error != null &&
           !RegExp('cancel|dismiss|closed|1001', caseSensitive: false)
               .hasMatch(error)) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error)));
+        AppToast.show(context, error, isError: true);
       }
     }
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Text('Back up across devices', style: AppTextStyles.cardPrimary),
+      const Text('Back up across devices', style: AppType.cardTitle),
       const SizedBox(height: 8),
-      const Text(
+      Text(
           'Your records are saved on this device. Sign in to connect cloud backup.',
-          style:
-              TextStyle(fontSize: 14, height: 1.4, color: AppColor.inkMuted)),
+          style: AppType.body.copyWith(color: AppColor.inkMuted)),
       const SizedBox(height: 20),
       FilledButton.icon(
         style: FilledButton.styleFrom(
@@ -1135,8 +1234,7 @@ class AccountSettingsSheet {
               if (!context.mounted) return;
               setSheetState(() => setExporting(false));
               if (success) {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                    content: Text('Backup file ready in share sheet.')));
+                AppToast.show(context, 'Backup file ready');
               }
             },
     );

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_color.dart';
 import '../../../../core/theme/app_motion.dart';
 import '../../../../core/theme/app_typography.dart';
@@ -138,10 +137,10 @@ class _BulkyToolsToggleChipState extends State<BulkyToolsToggleChip>
         : (suggested ? AppColor.surface : AppColor.surfaceMuted);
     final Color borderColor = active
         ? AppColor.positiveStrong
-        : (suggested ? AppColors.deepNavy : AppColor.line);
+        : (suggested ? AppColor.surfaceNavy : AppColor.line);
     final Color iconColor = active
         ? AppColor.positiveInk
-        : (suggested ? AppColors.deepNavy : AppColor.inkMuted);
+        : (suggested ? AppColor.surfaceNavy : AppColor.inkMuted);
     final Color textColor = active ? AppColor.positiveInk : AppColor.ink;
     final Color iconContainerColor = active
         ? AppColor.positiveTintStrong
@@ -221,8 +220,7 @@ class _BulkyToolsToggleChipState extends State<BulkyToolsToggleChip>
                 const SizedBox(width: 10.0),
                 Text(
                   active ? widget.activeLabel : widget.inactiveLabel,
-                  style: AppType.cardTitle.copyWith(
-                    fontSize: 14.0,
+                  style: AppType.bodyStrong.copyWith(
                     fontWeight: active ? FontWeight.w700 : FontWeight.w600,
                     color: textColor,
                   ),
@@ -247,14 +245,14 @@ class _BulkyToolsToggleChipState extends State<BulkyToolsToggleChip>
                         decoration: BoxDecoration(
                           color: active
                               ? AppColor.positiveInk
-                              : AppColors.deepNavy,
+                              : AppColor.surfaceNavy,
                           borderRadius: BorderRadius.circular(10.0),
                           boxShadow: suggested
                               ? [
                                   BoxShadow(
                                     color: (active
                                             ? AppColor.positiveStrong
-                                            : AppColors.deepNavy)
+                                            : AppColor.surfaceNavy)
                                         .withValues(alpha: 0.2),
                                     blurRadius: 4.0,
                                     offset: const Offset(0, 1),
@@ -280,7 +278,6 @@ class _BulkyToolsToggleChipState extends State<BulkyToolsToggleChip>
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: AppType.eyebrow.copyWith(
-                                  fontSize: 10.0,
                                   fontWeight: FontWeight.w700,
                                   color: AppColor.surface,
                                   letterSpacing: 0.4,
@@ -350,7 +347,6 @@ class _BulkyToolsToggleChipState extends State<BulkyToolsToggleChip>
                               child: Text(
                                 widget.estimatedDeductionDelta!,
                                 style: AppType.eyebrow.copyWith(
-                                  fontSize: 11.0,
                                   fontWeight: FontWeight.w800,
                                   color: AppColor.positiveInk,
                                   letterSpacing: 0.2,

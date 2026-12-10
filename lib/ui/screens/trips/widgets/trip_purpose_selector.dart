@@ -5,7 +5,6 @@ import '../../../../core/theme/app_space.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../core/constants/app_constants.dart';
 
 class TripPurposeSelector extends StatelessWidget {
   final String selectedPurpose;
@@ -26,7 +25,7 @@ class TripPurposeSelector extends StatelessWidget {
       children: [
         Text(
           'What was this trip for?',
-          style: isLogbook ? AppType.section : AppTextStyles.cardPrimary,
+          style: isLogbook ? AppType.section : AppType.cardTitle,
         ),
         const SizedBox(height: 12),
 
@@ -58,7 +57,6 @@ class TripPurposeSelector extends StatelessWidget {
           onTap: () => onPurposeSelected('Tool Transport'),
         ),
 
-        // Personal Journey Option (Visible strictly for Logbook Method)
         if (isLogbook) ...[
           const SizedBox(height: 10),
           _buildOption(
@@ -115,7 +113,7 @@ class TripPurposeSelector extends StatelessWidget {
             ),
           ));
     }
-    final activeColor = isPersonal ? AppColors.muted : AppColors.deepNavy;
+    final activeColor = isPersonal ? AppColor.inkMuted : AppColor.surfaceNavy;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -131,7 +129,7 @@ class TripPurposeSelector extends StatelessWidget {
                 isSelected ? activeColor.withValues(alpha: 0.08) : Colors.white,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: isSelected ? activeColor : AppColors.border,
+              color: isSelected ? activeColor : AppColor.line,
               width: isSelected ? 1.5 : 1,
             ),
           ),
@@ -139,15 +137,14 @@ class TripPurposeSelector extends StatelessWidget {
             children: [
               Icon(icon,
                   size: AppIconSize.control,
-                  color: isSelected ? activeColor : AppColors.muted),
+                  color: isSelected ? activeColor : AppColor.inkMuted),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   label,
-                  style: TextStyle(
+                  style: AppType.cardTitle.copyWith(
                     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                    fontSize: 14.5,
-                    color: isSelected ? activeColor : AppColors.ink,
+                    color: isSelected ? activeColor : AppColor.ink,
                   ),
                 ),
               ),
@@ -156,7 +153,7 @@ class TripPurposeSelector extends StatelessWidget {
                     size: AppIconSize.control, color: activeColor)
               else
                 const Icon(AppIcons.unselected,
-                    size: AppIconSize.control, color: AppColors.border),
+                    size: AppIconSize.control, color: AppColor.line),
             ],
           ),
         ),

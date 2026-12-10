@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/layout/app_text_scale.dart';
+
 /// Keeps compact rows at ordinary text sizes and lets their contents reflow
 /// at accessibility sizes. Flexible cells become full-width when reflowing.
 class AdaptiveRow extends StatelessWidget {
@@ -18,30 +20,40 @@ class AdaptiveRow extends StatelessWidget {
     this.textBaseline,
   });
 
+  Widget _buildRow() {
+    return Row(
+      mainAxisAlignment: mainAxisAlignment,
+      mainAxisSize: mainAxisSize,
+      crossAxisAlignment: crossAxisAlignment,
+      textBaseline: textBaseline,
+      children: children,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
-    if (!largeText || MediaQuery.sizeOf(context).width >= 600) {
-      return Row(
-        mainAxisAlignment: mainAxisAlignment,
-        mainAxisSize: mainAxisSize,
-        crossAxisAlignment: crossAxisAlignment,
-        textBaseline: textBaseline,
-        children: children,
-      );
+    if (!AppTextScale.isAccessibility(context)) {
+      return _buildRow();
     }
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        for (final child in children)
-          if (child is! Spacer)
-            if (child is Flexible)
-              SizedBox(width: double.infinity, child: child.child)
-            else
-              child,
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 600) {
+          return _buildRow();
+        }
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final child in children)
+              if (child is! Spacer)
+                if (child is Flexible)
+                  SizedBox(width: double.infinity, child: child.child)
+                else
+                  child,
+          ],
+        );
+      },
     );
   }
 }

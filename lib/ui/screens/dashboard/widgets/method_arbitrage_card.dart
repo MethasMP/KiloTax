@@ -93,7 +93,6 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
     final deltaDigits = _formatDigits(delta);
     final deltaText = '+\$$deltaDigits Difference';
 
-    // Estimated net cash in pocket at Australian tradie typical 32% marginal tax rate
     final estCashRefund = _formatDigits(delta * 0.32);
 
     final cpkKm = widget.businessKm > 5000.0 ? 5000.0 : widget.businessKm;
@@ -142,7 +141,6 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Header Bar
           Row(
             children: [
               Container(
@@ -171,7 +169,6 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
                       'METHOD ARBITRAGE',
                       style: AppType.eyebrow.copyWith(
                         color: microLabelColor,
-                        fontSize: 11,
                       ),
                     ),
                     const SizedBox(height: 1),
@@ -179,7 +176,6 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
                       'Claim Comparison Telemetry',
                       style: AppType.cardTitle.copyWith(
                         color: titleColor,
-                        fontSize: 15,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -215,7 +211,6 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
           ),
           const SizedBox(height: 12),
 
-          // Center Callout Badge: High-contrast delta pill + Dopamine Net Refund Callout
           Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -260,9 +255,9 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
                   const SizedBox(height: 4),
                   Text(
                     'Estimated from typical AU ute running costs. Add receipts to refine.',
-                    style: AppType.secondary.copyWith(
+                    style: AppType.navLabel.copyWith(
                       color: microLabelColor,
-                      fontSize: 11,
+                      fontWeight: FontWeight.w400,
                     ),
                     textAlign: TextAlign.center,
                   ),
@@ -272,7 +267,6 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
           ),
           const SizedBox(height: 14),
 
-          // Dual-Track Comparison Widget (Split Telemetry Gauge)
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -290,7 +284,6 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Left side: CPK (Capped @ 5,000 km)
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -299,17 +292,16 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
                             'CPK (Capped @ 5,000 km)',
                             style: AppType.eyebrow.copyWith(
                               color: microLabelColor,
-                              fontSize: 11,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             cpkDisplay,
-                            style: AppType.cardNumeric.copyWith(
+                            style: AppType.secondary.copyWith(
                               color: titleColor,
                               fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
+                              fontFeatures: AppType.tabular,
                             ),
                           ),
                         ],
@@ -321,7 +313,6 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
                       color: widget.isDark ? AppColor.navyLine : AppColor.hairline,
                       margin: const EdgeInsets.symmetric(horizontal: 8),
                     ),
-                    // Right side: Logbook (Uncapped)
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -330,17 +321,16 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
                             'Logbook (Uncapped)',
                             style: AppType.eyebrow.copyWith(
                               color: positiveHighlightColor,
-                              fontSize: 11,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             logbookDisplay,
-                            style: AppType.cardNumeric.copyWith(
+                            style: AppType.secondary.copyWith(
                               color: positiveHighlightColor,
                               fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
+                              fontFeatures: AppType.tabular,
                             ),
                           ),
                         ],
@@ -349,7 +339,6 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                // Dual Telemetry Gauge Tracks
                 Row(
                   children: [
                     SizedBox(
@@ -358,7 +347,6 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
                         'CPK',
                         style: AppType.eyebrow.copyWith(
                           color: microLabelColor,
-                          fontSize: 10,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -384,7 +372,6 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
                         'LOG',
                         style: AppType.eyebrow.copyWith(
                           color: positiveHighlightColor,
-                          fontSize: 10,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -406,7 +393,6 @@ class _MethodArbitrageCardState extends State<MethodArbitrageCard> {
           ),
           const SizedBox(height: 16),
 
-          // Actions
           Row(
             children: [
               Expanded(

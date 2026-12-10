@@ -1,7 +1,7 @@
 import 'kiloclaim_brand_lockup.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../../core/constants/app_constants.dart';
+import '../../core/theme/app_color.dart';
 
 class AnimatedBrandLogo extends StatefulWidget {
   final double size;
@@ -118,12 +118,12 @@ class _AnimatedBrandLogoState extends State<AnimatedBrandLogo>
                   borderRadius: borderRadius,
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.deepNavy.withValues(alpha: 0.22),
+                      color: AppColor.surfaceNavy.withValues(alpha: 0.22),
                       blurRadius: 18,
                       offset: const Offset(0, 8),
                     ),
                     BoxShadow(
-                      color: AppColors.brandElectric.withValues(alpha: 0.08),
+                      color: AppColor.brandBright.withValues(alpha: 0.08),
                       blurRadius: 8,
                       offset: const Offset(0, 2),
                     ),

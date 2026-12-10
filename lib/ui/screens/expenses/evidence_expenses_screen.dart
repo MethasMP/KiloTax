@@ -1,27 +1,29 @@
-import '../../widgets/adaptive_row.dart';
-import '../../../core/theme/app_icons.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
-import '../../../core/constants/app_constants.dart';
+
+import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_icons.dart';
+import '../../../core/theme/app_space.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../state/app_state.dart';
-import 'scan_receipt_screen.dart';
+import '../../widgets/adaptive_row.dart';
+import '../../widgets/app_bottom_sheet.dart';
+import '../../widgets/layout/adaptive_action_page.dart';
+import '../../widgets/tactile_primary_button.dart';
+import '../../../data/models/vehicle_expense.dart';
+import '../../../data/models/trip.dart';
+import '../../../services/engine/evidence_review_service.dart';
+import '../vehicle/vehicle_setup_flow.dart';
+import 'receipt_inbox_screen.dart';
 import 'expense_detail_screen.dart';
+import 'scan_receipt_screen.dart';
 
-/// Implements Screen 11: Expenses List from UI.png
-/// - Header: "Expenses" + Search / Filter icon
-/// - Segmented Control: [ All ] [ Vehicle ] [ Business ]
-/// - Total spent: "$1,892.45" • $26mb joo
-/// - Expense cards:
-///   - Bunnings $184.60 (Materials • 12 Sep 2026)
-///   - Caltex $96.35 (Fuel • 10 Sep 2026)
-///   - Officeworks $32.90 (Stationery • 10 Sep 2026)
-///   - Repco $248.00 (Parts • 8 Sep 2026)
-/// - Bottom bar CTA: "+ Add Expense"
 class EvidenceExpensesScreen extends StatefulWidget {
-  const EvidenceExpensesScreen({super.key});
+  const EvidenceExpensesScreen({super.key, this.onOpenPack});
+
+  final VoidCallback? onOpenPack;
 
   @override
   State<EvidenceExpensesScreen> createState() => _EvidenceExpensesScreenState();
@@ -35,92 +37,86 @@ class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
   void _showFilterSheet(BuildContext context) {
     var receiptFilter = _onlyWithReceipts;
     var amountSort = _sortByAmount;
-    showModalBottomSheet(
-      isScrollControlled: true,
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+    AppBottomSheet.show(
+      context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
-          return SafeArea(
-            child: SingleChildScrollView(
-                child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AdaptiveRow(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Filter & Sort Expenses',
-                        style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink),
-                      ),
-                      IconButton(
-                        tooltip: 'Close filters',
-                        icon: const Icon(AppIcons.close,
-                            size: AppIconSize.control, color: AppColors.muted),
-                        onPressed: () => Navigator.of(ctx).pop(),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Receipt attached only',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w600, fontSize: 14)),
-                    subtitle: const Text(
-                        'Hide manual expenses without photo evidence',
-                        style: TextStyle(fontSize: 12, color: AppColors.muted)),
-                    value: receiptFilter,
-                    activeThumbColor: AppColors.emerald,
-                    onChanged: (val) {
-                      setSheetState(() => receiptFilter = val);
-                    },
-                  ),
-                  const Divider(height: 1),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Sort by amount (Highest first)',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w600, fontSize: 14)),
-                    subtitle: const Text('Default is newest date first',
-                        style: TextStyle(fontSize: 12, color: AppColors.muted)),
-                    value: amountSort,
-                    activeThumbColor: AppColors.emerald,
-                    onChanged: (val) {
-                      setSheetState(() => amountSort = val);
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.deepNavy,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
+          return AppBottomSheet(
+            showDragHandle: false,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            child: SafeArea(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AdaptiveRow(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Filter & Sort Expenses',
+                            style: AppType.section,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Close filters',
+                          icon: const Icon(AppIcons.close,
+                              size: AppIconSize.control,
+                              color: AppColor.inkMuted),
+                          onPressed: () => Navigator.of(ctx).pop(),
+                        ),
+                      ],
                     ),
-                    onPressed: () {
-                      setState(() {
-                        _onlyWithReceipts = receiptFilter;
-                        _sortByAmount = amountSort;
-                      });
-                      Navigator.of(ctx).pop();
-                    },
-                    child: const Text('Apply',
-                        style: TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.w700)),
-                  ),
-                ],
+                    const SizedBox(height: S.md),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Receipt attached only',
+                        style: AppType.bodyStrong,
+                      ),
+                      subtitle: const Text(
+                        'Hide manual expenses without photo evidence',
+                        style: AppType.secondary,
+                      ),
+                      value: receiptFilter,
+                      activeThumbColor: AppColor.positive,
+                      onChanged: (val) {
+                        setSheetState(() => receiptFilter = val);
+                      },
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Sort by amount (Highest first)',
+                        style: AppType.bodyStrong,
+                      ),
+                      subtitle: const Text(
+                        'Default is newest date first',
+                        style: AppType.secondary,
+                      ),
+                      value: amountSort,
+                      activeThumbColor: AppColor.positive,
+                      onChanged: (val) {
+                        setSheetState(() => amountSort = val);
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    TactilePrimaryButton(
+                      label: 'Apply',
+                      onPressed: () {
+                        setState(() {
+                          _onlyWithReceipts = receiptFilter;
+                          _sortByAmount = amountSort;
+                        });
+                        Navigator.of(ctx).pop();
+                      },
+                    ),
+                  ],
+                ),
               ),
-            )),
+            ),
           );
         },
       ),
@@ -130,13 +126,30 @@ class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
-    final expenses = appState.evidenceReview.expenses;
+    final report = appState.evidenceReview;
+    final expenses = report.expenses;
+    final vehicle = report.vehicle;
+    final trips = {for (final trip in report.trips) trip.id: trip};
+    // File inspection runs in Evidence Review. An uninspected file alone
+    // does not require the user to edit a saved expense.
+    final actions = {
+      for (final item in report.items.whereType<ExpenseReviewItem>())
+        if (item.reasons.any((r) => r != ExpenseReviewReason.uncheckedPhoto))
+          item.expenseId: ExpenseReviewItem(
+                  expenseId: item.expenseId,
+                  reasons: item.reasons
+                      .where((r) => r != ExpenseReviewReason.uncheckedPhoto)
+                      .toList())
+              .description,
+    };
+    final pending = expenses.where((e) => actions.containsKey(e.id)).toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
 
     var filtered = expenses.where((e) {
       if (_selectedFilter == 1 && !e.category.isCarExpense) return false;
       if (_selectedFilter == 2 && e.category.isCarExpense) return false;
       if (_onlyWithReceipts &&
-          (e.receiptPath == null || e.receiptPath!.isEmpty)) {
+          (e.receiptPath == null || e.receiptPath!.trim().isEmpty)) {
         return false;
       }
       return true;
@@ -148,449 +161,291 @@ class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
       filtered.sort((a, b) => b.date.compareTo(a.date));
     }
 
-    final activeExpenses = filtered.where((e) => !e.isVaultOnly).toList();
-    final totalAmount =
-        activeExpenses.fold(0.0, (sum, e) => sum + e.allocatedWorkAmount);
-    final vaultOnlyCount = expenses.where((e) => e.isVaultOnly).length;
+    final totals = <String, double>{};
+    for (final expense in filtered) {
+      totals.update(expense.currency ?? 'AUD', (v) => v + expense.amount,
+          ifAbsent: () => expense.amount);
+    }
 
-    final canPop = ModalRoute.of(context)?.canPop ?? false;
-    final bottomClearance = canPop
-        ? (MediaQuery.paddingOf(context).bottom > 0
-            ? MediaQuery.paddingOf(context).bottom + 8.0
-            : 16.0)
-        : 12.0;
-
-    return Scaffold(
-      backgroundColor: AppColors.background,
+    return AdaptiveActionPage(
+      backgroundColor: AppColor.canvas,
+      centerWhenFits: false,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColor.surface,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
-        title: Text('Expenses · FY ${appState.activeTaxRule.financialYear}',
-            style: AppTextStyles.sectionTitle),
+        title: Text(
+          'Expenses · FY ${appState.activeTaxRule.financialYear}',
+          style: AppType.section,
+        ),
         actions: [
           IconButton(
-            icon: const Icon(AppIcons.camera,
-                color: AppColors.deepNavy, size: AppIconSize.control),
-            tooltip: 'Scan Receipt',
-            onPressed: () => ScanReceiptScreen.show(context, appState),
-          ),
-          IconButton(
             icon: const Icon(LucideIcons.sliders,
-                color: AppColors.ink, size: AppIconSize.control),
+                color: AppColor.ink, size: AppIconSize.control),
             tooltip: 'Filter & Sort',
             onPressed: () => _showFilterSheet(context),
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Expanded(
-              child: ListView(
-            padding: const EdgeInsets.all(16),
+      bottomAction: TactilePrimaryButton(
+        label: vehicle == null ? 'Add a vehicle' : 'Scan receipt',
+        leadingIcon: vehicle == null ? AppIcons.add : AppIcons.camera,
+        height: 48,
+        onPressed: () {
+          if (vehicle != null) {
+            ScanReceiptScreen.show(context, appState);
+          } else {
+            Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (ctx) => VehicleSetupFlow(
+                    onVehicleCreated: (v) async {
+                      await appState.addVehicle(v);
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                    },
+                    onCancel: () => Navigator.of(ctx).pop())));
+          }
+        },
+      ),
+      bodyBuilder: (context, budget) {
+        final horizontalPad = budget.isNarrow ? S.lg : S.xl;
+        final sectionGap = budget.isCompact ? S.md : S.lg;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPad,
+            S.lg,
+            horizontalPad,
+            sectionGap,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (appState.receiptStorageWarning != null)
+              if (appState.receiptStorageWarning != null) ...[
                 Card(
-                    child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(appState.receiptStorageWarning!))),
-              Text(appState.primaryVehicle?.displayName ?? 'Choose a vehicle',
-                  style: AppTextStyles.secondaryMedium),
-              const SizedBox(height: 12),
-              Row(children: [
-                _buildFilterTab(0, 'All'),
-                _buildFilterTab(1, 'Vehicle'),
-                _buildFilterTab(2, 'Business')
-              ]),
-              const SizedBox(height: 16),
-              Text(Formatters.currency(totalAmount),
-                  style: AppTextStyles.sectionTitle),
+                  child: Padding(
+                    padding: const EdgeInsets.all(S.md),
+                    child: Text(
+                      appState.receiptStorageWarning!,
+                      style: AppType.body,
+                    ),
+                  ),
+                ),
+                SizedBox(height: sectionGap),
+              ],
+              Container(
+                padding: const EdgeInsets.all(S.lg),
+                decoration: BoxDecoration(
+                    color: AppColor.surfaceNavy, borderRadius: R.controlR),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(vehicle?.displayName ?? 'Vehicle setup',
+                          style: AppType.secondary
+                              .copyWith(color: AppColor.onNavyMuted)),
+                      const SizedBox(height: S.sm),
+                      Text(
+                          vehicle == null
+                              ? 'Start with your vehicle'
+                              : pending.isEmpty
+                                  ? (expenses.isEmpty
+                                      ? 'Scan your first receipt'
+                                      : 'Your expense records')
+                                  : '${pending.length} to review',
+                          style:
+                              AppType.section.copyWith(color: AppColor.onNavy)),
+                      const SizedBox(height: S.xs),
+                      Text(
+                          vehicle == null
+                              ? 'Add a vehicle to keep its expenses together.'
+                              : pending.isEmpty
+                                  ? (expenses.isEmpty
+                                      ? 'Check the shop, date and total after scanning. Link a work trip when relevant, then save.'
+                                      : 'Open your tax pack to check the evidence before export.')
+                                  : 'Next up · ${_merchant(pending.first)}\n${actions[pending.first.id]}',
+                          style: AppType.body
+                              .copyWith(color: AppColor.onNavyMuted)),
+                      if (pending.isNotEmpty)
+                        TextButton(
+                            onPressed: () => ExpenseDetailScreen.show(context,
+                                appState: appState, expense: pending.first),
+                            style: TextButton.styleFrom(
+                                foregroundColor: AppColor.onNavy),
+                            child: const Text('Review expense')),
+                    ]),
+              ),
+              if (vehicle != null)
+                Wrap(spacing: S.sm, children: [
+                  TextButton.icon(
+                      icon: const Icon(Icons.inbox_outlined),
+                      label: const Text('Receipt drafts'),
+                      onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  ReceiptInboxScreen(appState: appState)))),
+                  TextButton.icon(
+                      icon: const Icon(AppIcons.edit),
+                      label: const Text('Manual entry'),
+                      onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                              builder: (_) => ExpenseDetailScreen(
+                                  appState: appState,
+                                  merchant: '',
+                                  amount: 0,
+                                  categoryName: 'Materials',
+                                  receiptDate: DateTime.now())))),
+                ]),
+              SizedBox(height: sectionGap),
+              const Text('Expense ledger', style: AppType.section),
+              if (budget.isAccessibilityText)
+                Wrap(
+                  spacing: S.sm,
+                  runSpacing: S.sm,
+                  children: [
+                    _buildFilterTab(0, 'All', expanded: false),
+                    _buildFilterTab(1, 'Vehicle', expanded: false),
+                    _buildFilterTab(2, 'Business', expanded: false),
+                  ],
+                )
+              else
+                Row(
+                  children: [
+                    _buildFilterTab(0, 'All'),
+                    _buildFilterTab(1, 'Vehicle'),
+                    _buildFilterTab(2, 'Business'),
+                  ],
+                ),
+              SizedBox(height: sectionGap),
+              for (final entry in totals.entries)
+                Text('Recorded spend · ${_money(entry.key, entry.value)}',
+                    style: AppType.cardTitle),
               Text(
-                  vaultOnlyCount > 0
-                      ? 'Recorded expenses • $vaultOnlyCount stored in records'
-                      : 'Recorded expenses in this filter',
-                  style: AppTextStyles.caption),
-              const SizedBox(height: 16),
+                  '${filtered.length} saved · ${filtered.where((e) => e.isVaultOnly).length} record only',
+                  style: AppType.secondary),
+              if (expenses.isNotEmpty && widget.onOpenPack != null)
+                Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                        onPressed: widget.onOpenPack,
+                        icon: const Icon(Icons.folder_outlined),
+                        label: const Text('View tax pack'))),
+              SizedBox(height: sectionGap),
               if (filtered.isEmpty)
-                _buildEmptyState(context, appState)
+                Text(
+                    expenses.isEmpty
+                        ? 'Saved expenses will appear here.'
+                        : 'No expenses match these filters.',
+                    style: AppType.body)
               else
                 for (final exp in filtered)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.only(bottom: S.sm + S.xxs),
                     child: InkWell(
                       key: ValueKey(exp.id),
-                      onTap: () => ExpenseDetailScreen.show(context,
-                          appState: appState, expense: exp),
+                      onTap: () => ExpenseDetailScreen.show(
+                        context,
+                        appState: appState,
+                        expense: exp,
+                      ),
                       borderRadius: BorderRadius.circular(14),
                       child: _buildExpenseTile(
-                        merchant: exp.notes ?? exp.category.displayName,
-                        category: exp.category.displayName,
-                        date: Formatters.date(exp.date),
-                        amount: Formatters.currency(exp.amount),
-                        icon: exp.category.isCarExpense
-                            ? LucideIcons.fuel
-                            : LucideIcons.shoppingCart,
-                        iconColor: AppColors.muted,
-                        hasReceipt: exp.receiptPath?.trim().isNotEmpty ?? false,
-                        isVaultOnly: exp.isVaultOnly,
-                      ),
+                          exp, trips[exp.linkedTripId], actions[exp.id]),
                     ),
                   ),
             ],
-          )),
-          // Premium Ergonomic Dual-Action Bar: [ Scan Receipt 📷 ] [ + Add Expense ]
-          Container(
-            padding: EdgeInsets.fromLTRB(16, 10, 16, bottomClearance),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              border: Border(top: BorderSide(color: AppColors.border)),
-            ),
-            child: AdaptiveRow(
-              children: [
-                // Primary Add Expense Button with Option Sheet (Scan or Manual)
-                Expanded(
-                  child: SizedBox(
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.deepNavy,
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(0, 48),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                      ),
-                      onPressed: () =>
-                          _showAddExpenseOptions(context, appState),
-                      icon: const Icon(AppIcons.add, size: AppIconSize.control),
-                      label: const Text('Add Expense',
-                          style: AppTextStyles.button),
-                    ),
-                  ),
-                ),
-              ],
-            ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildEmptyState(BuildContext context, AppState appState) {
-    return SingleChildScrollView(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: const BoxDecoration(
-                color: AppColors.background,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                AppIcons.expenses,
-                size: 32,
-                color: AppColors.muted,
-              ),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'No expenses recorded yet',
-              style: AppTextStyles.cardPrimary,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Add a receipt or enter an expense to start your records.',
-              style: AppTextStyles.caption,
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showAddExpenseOptions(BuildContext context, AppState appState) {
-    HapticFeedback.lightImpact();
-    showModalBottomSheet(
-      isScrollControlled: true,
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-            child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                      color: AppColors.border,
-                      borderRadius: BorderRadius.circular(2)),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Record Expense',
-                style: AppTextStyles.sectionTitle,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Choose how you want to substantiate this tax expense',
-                style: AppTextStyles.caption,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 20),
-
-              // 1. Scan Receipt
-              ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: AppColors.border)),
-                leading: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: AppColors.emeraldLight,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(AppIcons.camera,
-                      color: AppColors.emerald, size: AppIconSize.control),
-                ),
-                title: const Text('Scan Paper Receipt',
-                    style: AppTextStyles.cardPrimary),
-                subtitle: const Text(
-                    'Extract suggested details, then check them before saving',
-                    style: AppTextStyles.caption),
-                trailing: const Icon(AppIcons.next,
-                    size: AppIconSize.inline, color: AppColors.muted),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  ScanReceiptScreen.show(context, appState);
-                },
-              ),
-              const SizedBox(height: 10),
-
-              // 2. Manual Entry Fallback
-              ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: AppColors.border)),
-                leading: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: AppColors.workBlueLight,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(AppIcons.edit,
-                      color: AppColors.deepNavy, size: AppIconSize.control),
-                ),
-                title: const Text('Manual Entry',
-                    style: AppTextStyles.cardPrimary),
-                subtitle: const Text(
-                    'Enter amount, merchant & category directly',
-                    style: AppTextStyles.caption),
-                trailing: const Icon(AppIcons.next,
-                    size: AppIconSize.inline, color: AppColors.muted),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => ExpenseDetailScreen(
-                        appState: appState,
-                        merchant: '',
-                        amount: 0.0,
-                        categoryName: 'Materials',
-                        receiptDate: DateTime.now(),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 12),
-
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child:
-                    const Text('Cancel', style: AppTextStyles.secondaryMedium),
-              ),
-            ],
-          ),
-        )),
-      ),
-    );
-  }
-
-  Widget _buildFilterTab(int index, String label) {
+  Widget _buildFilterTab(int index, String label, {bool expanded = true}) {
     final isSelected = _selectedFilter == index;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => _selectedFilter = index),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 48),
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.05),
-                        blurRadius: 4,
-                        offset: const Offset(0, 1))
-                  ]
-                : null,
+    final tab = GestureDetector(
+      onTap: () => setState(() => _selectedFilter = index),
+      child: Container(
+        constraints: BoxConstraints(
+          minHeight: 48,
+          minWidth: expanded ? 0 : 88,
+        ),
+        alignment: Alignment.center,
+        padding: EdgeInsets.symmetric(
+          horizontal: expanded ? S.xs : S.md,
+          vertical: S.sm,
+        ),
+        decoration: BoxDecoration(
+          color: isSelected ? AppColor.surface : Colors.transparent,
+          borderRadius: R.controlR,
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
+                  ),
+                ]
+              : null,
+        ),
+        child: Text(
+          label,
+          style: AppType.secondary.copyWith(
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+            color: isSelected ? AppColor.surfaceNavy : AppColor.inkMuted,
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-              fontSize: 13,
-              color: isSelected ? AppColors.deepNavy : AppColors.muted,
-            ),
-            textAlign: TextAlign.center,
-          ),
+          textAlign: TextAlign.center,
         ),
       ),
     );
+    return expanded ? Expanded(child: tab) : tab;
   }
 
-  Widget _buildExpenseTile({
-    required String merchant,
-    required String category,
-    required String date,
-    required String amount,
-    required IconData icon,
-    required Color iconColor,
-    required bool hasReceipt,
-    bool isVaultOnly = false,
-  }) {
+  String _money(String currency, double amount) => currency == 'AUD'
+      ? Formatters.currency(amount)
+      : '$currency ${amount.toStringAsFixed(2)}';
+
+  String _merchant(VehicleExpense e) {
+    for (final name in [e.supplier, e.notes]) {
+      if (name != null && name.trim().isNotEmpty) return name.trim();
+    }
+    return e.category.displayName;
+  }
+
+  Widget _buildExpenseTile(VehicleExpense e, Trip? trip, String? action) {
+    final hasReceipt = e.receiptPath?.trim().isNotEmpty ?? false;
+    final route = [trip?.originAddress, trip?.destinationAddress]
+        .whereType<String>()
+        .where((s) => s.trim().isNotEmpty)
+        .join(' → ');
+    final currency = e.currency ?? 'AUD';
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(S.lg),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: AdaptiveRow(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: iconColor.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: iconColor, size: AppIconSize.control),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AdaptiveRow(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        merchant,
-                        style: AppTextStyles.cardPrimary,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(amount, style: AppTextStyles.cardPrimary),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                AdaptiveRow(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '$category • $date',
-                        style: AppTextStyles.caption,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (isVaultOnly) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppColors.background,
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: AppColors.border),
-                        ),
-                        child: const Text(
-                          'Record only',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                    ],
-                    // Evidence Status Pill
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: hasReceipt
-                            ? AppColors.emeraldLight
-                            : AppColors.amberLight,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: AdaptiveRow(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            hasReceipt ? AppIcons.confirmed : AppIcons.warning,
-                            size: 11,
-                            color: hasReceipt
-                                ? AppColors.emerald
-                                : AppColors.amberDark,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            hasReceipt ? 'Receipt' : 'No photo',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: hasReceipt
-                                  ? AppColors.emerald
-                                  : AppColors.amberDark,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          const Icon(AppIcons.next,
-              size: AppIconSize.inline, color: AppColors.muted),
-        ],
-      ),
+          color: AppColor.surface,
+          borderRadius: R.controlR,
+          border: Border.all(color: AppColor.line)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        AdaptiveRow(children: [
+          Expanded(child: Text(_merchant(e), style: AppType.cardTitle)),
+          const SizedBox(width: S.sm),
+          Text(_money(currency, e.amount), style: AppType.cardTitle),
+        ]),
+        Text('${e.category.displayName} · ${Formatters.date(e.date)}',
+            style: AppType.secondary),
+        const Divider(),
+        Text(
+            [
+              if (e.isVaultOnly) 'Record only',
+              hasReceipt ? 'Receipt attached' : 'No receipt attached'
+            ].join(' · '),
+            style: AppType.secondary),
+        if (trip != null)
+          Text(
+              !trip.shareRoute || route.isEmpty
+                  ? 'Linked trip'
+                  : 'Linked trip · $route',
+              style: AppType.secondary),
+        if (action != null)
+          Text(action,
+              style:
+                  AppType.bodyStrong.copyWith(color: AppColor.attentionStrong)),
+      ]),
     );
   }
 }

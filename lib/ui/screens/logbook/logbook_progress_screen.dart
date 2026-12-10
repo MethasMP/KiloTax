@@ -5,8 +5,8 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/app_space.dart';
 import 'widgets/logbook_design.dart';
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:provider/provider.dart';
-import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../state/app_state.dart';
 import '../trips/trip_quick_resolve_sheet.dart';
@@ -259,13 +259,13 @@ class LogbookProgressScreen extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
+        title: Row(
           children: [
-            Icon(AppIcons.odometer,
-                color: AppColors.workBlue, size: AppIconSize.control),
-            SizedBox(width: 8),
+            const Icon(AppIcons.odometer,
+                color: AppColor.surfaceNavy, size: AppIconSize.control),
+            const SizedBox(width: 8),
             Text('Edit Starting Odometer',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+                style: AppType.section.copyWith(fontWeight: FontWeight.w800)),
           ],
         ),
         content: Column(
@@ -274,30 +274,27 @@ class LogbookProgressScreen extends StatelessWidget {
           children: [
             const Text(
               'Update opening odometer for the 12-week logbook period:',
-              style: TextStyle(fontSize: 13, color: AppColors.muted),
+              style: AppType.secondary,
             ),
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.background,
+                color: AppColor.canvas,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: AppColor.line),
               ),
               child: Row(
                 children: [
                   const Icon(AppIcons.info,
-                      size: AppIconSize.inline, color: AppColors.workBlue),
+                      size: AppIconSize.inline, color: AppColor.surfaceNavy),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       maxAllowed != null
                           ? 'ATO Rule: Must not exceed first trip start (${maxAllowed.toStringAsFixed(0)} km).'
                           : 'No trips logged yet: Editable freely.',
-                      style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink),
+                      style: AppType.navLabel.copyWith(color: AppColor.ink),
                     ),
                   ),
                 ],
@@ -308,14 +305,12 @@ class LogbookProgressScreen extends StatelessWidget {
               controller: controller,
               keyboardType: TextInputType.number,
               autofocus: true,
-              style: const TextStyle(
-                  fontWeight: FontWeight.w900,
-                  fontSize: 18,
-                  color: AppColors.ink),
+              style: AppType.section
+                  .copyWith(fontWeight: FontWeight.w900, color: AppColor.ink),
               decoration: InputDecoration(
                 suffixText: 'km',
                 filled: true,
-                fillColor: AppColors.background,
+                fillColor: AppColor.canvas,
                 border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide.none),
@@ -326,12 +321,12 @@ class LogbookProgressScreen extends StatelessWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child:
-                const Text('Cancel', style: TextStyle(color: AppColors.muted)),
+            child: const Text('Cancel',
+                style: TextStyle(color: AppColor.inkMuted)),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.deepNavy,
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColor.surfaceNavy,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10)),
@@ -344,25 +339,20 @@ class LogbookProgressScreen extends StatelessWidget {
               final (isValid, errorMsg) =
                   appState.validateStartingOdometer(newOdo);
               if (!isValid) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    behavior: SnackBarBehavior.floating,
-                    backgroundColor: AppColors.crimson,
-                    content: Text(errorMsg ?? 'Invalid starting odometer.'),
-                  ),
+                AppToast.show(
+                  context,
+                  errorMsg ?? 'Invalid starting odometer',
+                  isError: true,
                 );
                 return;
               }
 
               appState.updateStartingOdometer(newOdo);
               Navigator.of(ctx).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  behavior: SnackBarBehavior.floating,
-                  backgroundColor: AppColors.emerald,
-                  content: Text(
-                      '✓ Starting odometer updated to ${newOdo.toStringAsFixed(0)} km'),
-                ),
+              AppToast.show(
+                context,
+                'Starting odometer: ${newOdo.toStringAsFixed(0)} km',
+                isError: false,
               );
             },
             child: const Text('Update'),

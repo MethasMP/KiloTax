@@ -1,3 +1,4 @@
+import '../../../services/engine/evidence_review_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -73,7 +74,7 @@ class _BackCaptureTripSheetState extends State<BackCaptureTripSheet> {
     );
     _destController = TextEditingController();
     _purposeController = TextEditingController(
-      text: widget.initialPurpose ?? 'Client Site',
+      text: widget.initialPurpose ?? '',
     );
     _startOdoController = TextEditingController(
       text: widget.initialStartOdometer != null &&
@@ -131,6 +132,11 @@ class _BackCaptureTripSheetState extends State<BackCaptureTripSheet> {
   void _saveTrip() {
     final route = _routeResult;
     if (route == null) return;
+    if (!EvidenceReviewService.hasMeaningfulBusinessPurpose(
+        _purposeController.text)) {
+      setState(() => _errorText = 'Describe the work you travelled for.');
+      return;
+    }
 
     final startOdo = double.tryParse(_startOdoController.text.trim()) ?? 0.0;
     final endOdo = startOdo > 0
@@ -142,9 +148,7 @@ class _BackCaptureTripSheetState extends State<BackCaptureTripSheet> {
       vehicleId: widget.vehicleId,
       distanceKm: route.roadDistanceKm,
       date: _departureTime,
-      purpose: _purposeController.text.trim().isEmpty
-          ? 'Reconstructed Business Drive'
-          : _purposeController.text.trim(),
+      purpose: _purposeController.text.trim(),
       startOdometer: startOdo,
       endOdometer: endOdo,
       classification: TripClassification.business,
@@ -225,8 +229,8 @@ class _BackCaptureTripSheetState extends State<BackCaptureTripSheet> {
               ),
               const SizedBox(height: S.xs),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: S.sm, vertical: S.xs),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: S.sm, vertical: S.xs),
                 decoration: BoxDecoration(
                   color: AppColor.attentionTintSoft,
                   borderRadius: R.chipR,
@@ -234,7 +238,8 @@ class _BackCaptureTripSheetState extends State<BackCaptureTripSheet> {
                 ),
                 child: Text(
                   'Stamped as Reconstructed Route (OSRM / Geodesic) — not live GPS.',
-                  style: AppType.secondary.copyWith(color: AppColor.attentionInk),
+                  style:
+                      AppType.secondary.copyWith(color: AppColor.attentionInk),
                 ),
               ),
               const SizedBox(height: S.lg),

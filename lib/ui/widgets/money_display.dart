@@ -104,7 +104,6 @@ class MoneyDisplay extends StatelessWidget {
       fontFeatures: AppType.tabular,
     );
 
-    // Format the value into whole and decimal components
     String wholePart = '0';
     String decimalPart = '';
 

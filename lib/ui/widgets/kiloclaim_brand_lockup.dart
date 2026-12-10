@@ -34,11 +34,13 @@ class KiloClaimBrandMark extends StatelessWidget {
 class KiloClaimBrandLockup extends StatelessWidget {
   final bool compact;
   final Animation<double>? markProgress;
+  final double? markSize;
 
   const KiloClaimBrandLockup({
     super.key,
     this.compact = false,
     this.markProgress,
+    this.markSize,
   });
 
   @override
@@ -52,10 +54,10 @@ class KiloClaimBrandLockup extends StatelessWidget {
               if (markProgress case final progress?)
                 FolioAssemblyMark(
                   progress: progress,
-                  size: compact ? 32 : 44,
+                  size: markSize ?? (compact ? 32 : 44),
                 )
               else
-                KiloClaimBrandMark(size: compact ? 32 : 44),
+                KiloClaimBrandMark(size: markSize ?? (compact ? 32 : 44)),
               SizedBox(width: compact ? 8 : 12),
               Flexible(
                 child: Text(

@@ -45,7 +45,6 @@ class MoneyLeftOnTableCard extends StatelessWidget {
     final missingTrips = appState.missingComplianceTrips;
     final unclassifiedExpenses = appState.unclassifiedExpenses;
 
-    // Vault running expenses safely held during CPK mode
     final vaultCount = appState.expenses
         .where((e) =>
             e.isVaultOnly && e.vaultReason == 'cents_per_km_running_cost')
@@ -58,7 +57,6 @@ class MoneyLeftOnTableCard extends StatelessWidget {
 
     double lostPurposeDollars;
     if (isLogbook) {
-      // In Logbook: impact is drop in business % multiplied by actual running expenses
       if (summary.totalRunningExpenses > 0 && summary.totalKm > 0) {
         final currentPct = summary.businessPercentage;
         final potentialBizKm = summary.businessKm + unloggedTripKm;
@@ -67,11 +65,9 @@ class MoneyLeftOnTableCard extends StatelessWidget {
         final deltaPct = (potentialPct - currentPct) / 100.0;
         lostPurposeDollars = summary.totalRunningExpenses * deltaPct;
       } else {
-        // Without expenses logged, dollar loss cannot be determined from receipts
         lostPurposeDollars = 0.0;
       }
     } else {
-      // In Cents per km: each km is worth statutory flat rate (e.g. 91c) up to statutory cap
       final cpkCap = appState.activeTaxRule.centsPerKmMaxKm;
       final remainingCap = (cpkCap - summary.businessKm).clamp(0.0, cpkCap);
       final claimableUnloggedKm = unloggedTripKm.clamp(0.0, remainingCap);
@@ -95,11 +91,6 @@ class MoneyLeftOnTableCard extends StatelessWidget {
         summary.businessKm < 4900.0 &&
         yearEndRescueDollars >= 200.0;
 
-    // Collect all active alert conditions in order of strict priority:
-    // 1. CPK cap near limit/exceeded
-    // 2. Missing purpose drives
-    // 3. Method arbitrage
-    // 4. Year end rescue
     final activeAlerts = <_AlertPriority>[];
     if (capNearLimit) {
       activeAlerts.add(_AlertPriority.cpkCap);
@@ -114,7 +105,6 @@ class MoneyLeftOnTableCard extends StatelessWidget {
       activeAlerts.add(_AlertPriority.yearEndRescue);
     }
 
-    // If there's no leak or gap detected, keep home canvas clean
     final hasLeak = activeAlerts.isNotEmpty ||
         (isLogbook && unclassifiedExpenses.isNotEmpty);
 
@@ -148,7 +138,6 @@ class MoneyLeftOnTableCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header Badge
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -206,7 +195,6 @@ class MoneyLeftOnTableCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
 
-          // Primary Alert Section (Highest Priority)
           if (primaryAlert != null)
             _buildPrimaryAlert(
               context: context,
@@ -222,7 +210,6 @@ class MoneyLeftOnTableCard extends StatelessWidget {
               remainingCapKm: remainingCapKm,
             ),
 
-          // Secondary Opportunities (Quiet, Calm Rows)
           if (secondaryAlerts.isNotEmpty) ...[
             const SizedBox(height: 12),
             Container(
@@ -239,7 +226,6 @@ class MoneyLeftOnTableCard extends StatelessWidget {
                     'ADDITIONAL OPPORTUNITIES',
                     style: AppType.eyebrow.copyWith(
                       color: AppColor.inkSubtle,
-                      fontSize: 10,
                       letterSpacing: 0.6,
                     ),
                   ),
@@ -343,8 +329,8 @@ class MoneyLeftOnTableCard extends StatelessWidget {
                     const SizedBox(height: 12),
                     SizedBox(
                       height: 36,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
                           backgroundColor: AppColor.criticalStrong,
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(
@@ -413,8 +399,8 @@ class MoneyLeftOnTableCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
                 backgroundColor: AppColor.attentionStrong,
                 foregroundColor: Colors.white,
                 visualDensity: VisualDensity.compact,

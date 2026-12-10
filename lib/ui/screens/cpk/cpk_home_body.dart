@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../state/app_state.dart';
 import '../dashboard/task_home_body.dart';
 
@@ -65,17 +66,15 @@ class CpkQuotaArcMeter extends StatelessWidget {
             children: [
               Text(
                 '${(ratio * 100).toInt()}%',
-                style: const TextStyle(
-                  fontSize: 15,
+                style: AppType.cardNumeric.copyWith(
                   fontWeight: FontWeight.w900,
                   color: Colors.white,
                   letterSpacing: -0.5,
                 ),
               ),
-              const Text(
+              Text(
                 'OF CAP',
-                style: TextStyle(
-                  fontSize: 10,
+                style: AppType.eyebrow.copyWith(
                   fontWeight: FontWeight.w800,
                   color: AppColor.onNavyMuted,
                   letterSpacing: 0.6,

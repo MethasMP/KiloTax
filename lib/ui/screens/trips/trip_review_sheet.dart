@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../core/constants/app_constants.dart';
+import '../../widgets/app_bottom_sheet.dart';
 import '../../../core/theme/app_color.dart';
 import '../../../core/theme/app_space.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../data/models/trip.dart';
 import '../../../data/models/vehicle.dart';
@@ -20,10 +21,8 @@ class TripReviewSheet extends StatelessWidget {
   const TripReviewSheet({super.key, required this.appState});
 
   static Future<void> show(BuildContext context, AppState appState) {
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+    return AppBottomSheet.show(
+      context,
       builder: (ctx) => TripReviewSheet(appState: appState),
     );
   }
@@ -36,11 +35,14 @@ class TripReviewSheet extends StatelessWidget {
         .where((t) => t.classification == TripClassification.business)
         .fold(0.0, (sum, t) => sum + t.distanceKm);
 
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.82,
+    return LayoutBuilder(
+      builder: (context, constraints) => Container(
+      height: constraints.hasBoundedHeight
+          ? constraints.maxHeight * 0.82
+          : 600.0,
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       decoration: const BoxDecoration(
-        color: AppColors.background,
+        color: AppColor.canvas,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
@@ -51,7 +53,7 @@ class TripReviewSheet extends StatelessWidget {
               width: 40,
               height: 4,
               decoration: BoxDecoration(
-                color: AppColors.border,
+                color: AppColor.line,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -62,43 +64,42 @@ class TripReviewSheet extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.workBlueLight,
+                  color: AppColor.surfaceMuted,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: const Icon(LucideIcons.car,
-                    color: AppColors.workBlue, size: 20),
+                    color: AppColor.surfaceNavy, size: 20),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Review trips',
-                        style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w900,
-                            color: AppColors.ink)),
+                    Text('Review trips',
+                        style: AppType.section.copyWith(
+                            fontWeight: FontWeight.w900)),
                     Text(
                         '${trips.length} total trips logged (${Formatters.distance(businessKm)} business)',
-                        style: const TextStyle(
-                            fontSize: 12, color: AppColors.muted)),
+                        style: AppType.navLabel.copyWith(
+                            fontWeight: FontWeight.w400)),
                   ],
                 ),
               ),
               if (!isLogbook && appState.missingComplianceTrips.isNotEmpty)
                 TextButton.icon(
                   style: TextButton.styleFrom(
-                    backgroundColor: AppColors.emeraldLight,
-                    foregroundColor: AppColors.emerald,
+                    backgroundColor: AppColor.positiveTint,
+                    foregroundColor: AppColor.positive,
                     padding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8)),
                   ),
                   icon: const Icon(LucideIcons.sparkles, size: 14),
-                  label: const Text('Batch',
-                      style:
-                          TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                  label: Text('Batch',
+                      style: AppType.navLabel.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: AppColor.positive)),
                   onPressed: () {
                     final navigator = Navigator.of(context);
                     navigator.pop();
@@ -106,7 +107,7 @@ class TripReviewSheet extends StatelessWidget {
                   },
                 ),
               IconButton(
-                icon: const Icon(Icons.close_rounded, color: AppColors.muted),
+                icon: const Icon(Icons.close_rounded, color: AppColor.inkMuted),
                 onPressed: () => Navigator.of(context).pop(),
               ),
             ],
@@ -129,10 +130,12 @@ class TripReviewSheet extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                       'Auto-GPS or manual trips appear here for ATO review.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: AppColor.inkSubtle),
+                      style: AppType.navLabel.copyWith(
+                          fontWeight: FontWeight.w400,
+                          color: AppColor.inkSubtle),
                     ),
                     const SizedBox(height: 16),
                     FilledButton.icon(
@@ -197,7 +200,7 @@ class TripReviewSheet extends StatelessWidget {
                                   padding: const EdgeInsets.all(8),
                                   decoration: BoxDecoration(
                                     color: isBusiness
-                                        ? AppColors.workBlueLight
+                                        ? AppColor.surfaceMuted
                                         : AppColor.surfaceSunken,
                                     borderRadius: BorderRadius.circular(10),
                                   ),
@@ -206,7 +209,7 @@ class TripReviewSheet extends StatelessWidget {
                                         ? LucideIcons.briefcase
                                         : LucideIcons.home,
                                     color: isBusiness
-                                        ? AppColors.workBlue
+                                        ? AppColor.surfaceNavy
                                         : AppColor.inkSubtle,
                                     size: 18,
                                   ),
@@ -222,19 +225,16 @@ class TripReviewSheet extends StatelessWidget {
                                           Expanded(
                                             child: Text(
                                               purposeLabel,
-                                              style: const TextStyle(
+                                              style: AppType.secondary.copyWith(
                                                   fontWeight: FontWeight.w800,
-                                                  fontSize: 13.5,
                                                   color: AppColor.ink),
                                             ),
                                           ),
                                           Text(
                                             Formatters.distance(
                                                 trip.distanceKm),
-                                            style: const TextStyle(
-                                                fontWeight: FontWeight.w900,
-                                                fontSize: 14,
-                                                color: AppColor.ink),
+                                            style: AppType.bodyStrong.copyWith(
+                                                fontWeight: FontWeight.w900),
                                           ),
                                         ],
                                       ),
@@ -243,8 +243,8 @@ class TripReviewSheet extends StatelessWidget {
                                         children: [
                                           Text(
                                             Formatters.dateTime(trip.date),
-                                            style: const TextStyle(
-                                                fontSize: 11,
+                                            style: AppType.navLabel.copyWith(
+                                                fontWeight: FontWeight.w400,
                                                 color: AppColor.inkSubtle),
                                           ),
                                           const SizedBox(width: 8),
@@ -264,8 +264,7 @@ class TripReviewSheet extends StatelessWidget {
                                                       ? 'Business'
                                                       : 'Business (\$${(trip.distanceKm * appState.activeTaxRule.centsPerKmRate).toStringAsFixed(2)} claim)')
                                                   : 'Personal',
-                                              style: TextStyle(
-                                                fontSize: 10,
+                                              style: AppType.navLabel.copyWith(
                                                 fontWeight: FontWeight.w800,
                                                 color: isBusiness
                                                     ? AppColor.positiveStrong
@@ -280,8 +279,8 @@ class TripReviewSheet extends StatelessWidget {
                                         const SizedBox(height: 4),
                                         Text(
                                           '${trip.originAddress} → ${trip.destinationAddress}',
-                                          style: const TextStyle(
-                                              fontSize: 11,
+                                          style: AppType.navLabel.copyWith(
+                                              fontWeight: FontWeight.w400,
                                               color: AppColor.inkSubtle),
                                           overflow: TextOverflow.ellipsis,
                                         ),
@@ -301,6 +300,7 @@ class TripReviewSheet extends StatelessWidget {
             ),
           ],
         ],
+      ),
       ),
     );
   }

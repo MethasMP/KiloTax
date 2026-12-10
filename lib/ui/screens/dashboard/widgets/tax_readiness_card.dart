@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_typography.dart';
 import '../../../../state/app_state.dart';
 import '../../../../services/engine/tax_pack_share_helper.dart';
 import '../../evidence/evidence_review_screen.dart';
@@ -73,18 +74,13 @@ class TaxReadinessCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Evidence check',
-                        style: TextStyle(
-                            fontSize: 14,
+                    Text('Evidence check',
+                        style: AppType.body.copyWith(
                             fontWeight: FontWeight.w500,
-                            height: 1.4,
                             color: AppColor.inkMuted)),
                     const SizedBox(height: 6),
                     Text(headline,
-                        style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                            color: AppColor.ink)),
+                        style: AppType.section.copyWith(color: AppColor.ink)),
                   ],
                 ),
               ),
@@ -92,8 +88,8 @@ class TaxReadinessCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(detail,
-              style: const TextStyle(
-                  fontSize: 14, height: 1.45, color: AppColor.inkMuted)),
+              style: AppType.body
+                  .copyWith(height: 1.45, color: AppColor.inkMuted)),
           if (showAction) ...[
             const SizedBox(height: 12),
             Align(
@@ -104,10 +100,7 @@ class TaxReadinessCard extends StatelessWidget {
                   minimumSize: const Size(48, 48),
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  textStyle: Theme.of(context)
-                      .textTheme
-                      .labelLarge
-                      ?.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
+                  textStyle: AppType.cardTitle,
                 ),
                 onPressed: () => needsReview || !report.hasRecords
                     ? EvidenceReviewScreen.show(context, appState: appState)

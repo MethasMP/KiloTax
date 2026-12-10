@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter_email_sender/flutter_email_sender.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../../core/constants/app_constants.dart';
+import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../services/feedback/feedback_draft.dart';
 
 class FeedbackScreen extends StatefulWidget {
@@ -57,16 +59,16 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         note: _note.text,
       );
 
-  void _notify(String message) => ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(message)));
+  void _notify(String message, {bool isError = false}) =>
+      AppToast.show(context, message, isError: isError);
 
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
       await FeedbackDraftStore.save(_draft);
-      if (mounted) _notify('Feedback saved on this phone.');
+      if (mounted) _notify('Feedback saved');
     } catch (_) {
-      if (mounted) _notify('Could not save feedback. Your text is still here.');
+      if (mounted) _notify('Could not save feedback', isError: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -86,9 +88,9 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             children: [
               SelectableText(draft.message),
               const SizedBox(height: 16),
-              const Text(
+              Text(
                 'Recipient: methaspak@gmail.com. Your email account may identify you. Remove personal details from your note before sharing.',
-                style: TextStyle(fontSize: 12),
+                style: AppType.navLabel.copyWith(fontWeight: FontWeight.w400),
               ),
             ],
           ),
@@ -141,7 +143,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Product feedback')),
-        backgroundColor: AppColors.background,
+        backgroundColor: AppColor.canvas,
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : SafeArea(
@@ -152,8 +154,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                     children: [
                       const Text(
                         'Tell us what got in the way',
-                        style: TextStyle(
-                            fontSize: 22, fontWeight: FontWeight.w700),
+                        style: AppType.metricSmall,
                       ),
                       const SizedBox(height: 8),
                       const Text(

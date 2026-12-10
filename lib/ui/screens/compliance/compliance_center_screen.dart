@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import '../../../core/constants/app_constants.dart';
+import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../state/app_state.dart';
 import '../dashboard/widgets/tax_readiness_card.dart';
 import '../evidence/evidence_review_screen.dart';
@@ -19,18 +20,18 @@ class ComplianceCenterScreen extends StatelessWidget {
     final report = appState.evidenceReview;
     final vehicle = report.vehicle;
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColor.canvas,
       appBar: AppBar(title: const Text('Record checks')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('FY ${report.financialYear}',
-              style: AppTextStyles.secondaryMedium),
+              style: AppType.secondary.copyWith(fontWeight: FontWeight.w500)),
           const SizedBox(height: 12),
           TaxReadinessCard(appState: appState),
           const SizedBox(height: 24),
-          const Text('Recorded details', style: AppTextStyles.sectionTitle),
+          const Text('Recorded details', style: AppType.section),
           const SizedBox(height: 12),
           _detail('Vehicle', vehicle?.displayName ?? 'Not configured'),
           _detail('Tax method', vehicle?.taxMethod.title ?? 'Not configured'),
@@ -38,9 +39,9 @@ class ComplianceCenterScreen extends StatelessWidget {
           _detail('Expenses recorded', '${report.expenses.length}'),
           _detail('Items to review', '${report.items.length}'),
           const SizedBox(height: 20),
-          const Text(
+          Text(
               'These checks help organise your records. Your accountant can review eligibility and any missing evidence.',
-              style: AppTextStyles.secondaryMedium),
+              style: AppType.secondary.copyWith(fontWeight: FontWeight.w500)),
           const SizedBox(height: 16),
           FilledButton.icon(
               onPressed: () =>
@@ -57,8 +58,8 @@ class ComplianceCenterScreen extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: AppTextStyles.caption),
+            Text(title, style: AppType.secondary),
             const SizedBox(height: 4),
-            Text(value, style: AppTextStyles.cardPrimary)
+            Text(value, style: AppType.cardTitle)
           ])));
 }

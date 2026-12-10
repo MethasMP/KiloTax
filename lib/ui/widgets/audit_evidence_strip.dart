@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme/app_color.dart';
@@ -146,19 +147,7 @@ class AuditEvidenceStrip extends StatelessWidget {
     final payload = copyPayload ?? value;
     Clipboard.setData(ClipboardData(text: payload));
 
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Copied to clipboard: $payload',
-          style: AppType.secondary.copyWith(color: AppColor.onNavy),
-        ),
-        backgroundColor: AppColor.surfaceNavy,
-        duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-    );
+    AppToast.show(context, 'Copied to clipboard', isError: false);
   }
 
   @override
@@ -189,7 +178,6 @@ class AuditEvidenceStrip extends StatelessWidget {
               leading!,
               const SizedBox(width: S.md),
             ],
-            // Text Details Column
             Expanded(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -228,7 +216,6 @@ class AuditEvidenceStrip extends StatelessWidget {
                 ],
               ),
             ),
-            // 48x48dp Touch Target Floor Action Button
             Semantics(
               button: true,
               label: actionTooltip,

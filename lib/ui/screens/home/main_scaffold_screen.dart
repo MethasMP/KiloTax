@@ -1,12 +1,18 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../../../core/layout/viewport_budget.dart';
+import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_icons.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../state/app_state.dart';
 import '../dashboard/evidence_home_screen.dart';
 import '../expenses/evidence_expenses_screen.dart';
 import '../tax/tax_summary_screen.dart';
 import '../evidence/evidence_review_screen.dart';
-import 'widgets/quick_capture_bottom_sheet.dart';
+import '../expenses/scan_receipt_screen.dart';
 import 'widgets/scaffold_bottom_nav_bar.dart';
 import 'widgets/trips_ledger_tab.dart';
 
@@ -18,7 +24,7 @@ class MainScaffoldScreen extends StatefulWidget {
 }
 
 class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
-  String _destination = 'home';
+  MainDestination _destination = MainDestination.home;
   String? _packVehicleId;
   String? _packYear;
   int _packRequest = 0;
@@ -30,6 +36,7 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
   String? _lastFinancialYear;
   late final AppLifecycleListener _lifecycle;
   bool _checkingReview = false;
+  final GlobalKey _indexedStackKey = GlobalKey();
 
   @override
   void initState() {
@@ -42,13 +49,21 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
     if (!mounted || _checkingReview) return;
     _checkingReview = true;
     try {
+      final appState = context.read<AppState>();
       try {
-        await context.read<AppState>().refreshLocationPermission();
+        await appState.refreshLocationPermission();
       } catch (error) {
         debugPrint('Could not refresh location status: $error');
       }
       if (!mounted) return;
-      await context.read<AppState>().evaluateWeeklyEvidenceReview();
+      try {
+        await appState.ingestCompletedNativeTrips();
+        unawaited(appState.checkRealBluetoothConnection());
+      } catch (error) {
+        debugPrint('Could not ingest native background trips: $error');
+      }
+      if (!mounted) return;
+      await appState.evaluateWeeklyEvidenceReview();
       if (mounted) setState(() {});
     } catch (error) {
       debugPrint('Could not prepare weekly review: $error');
@@ -84,7 +99,7 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
         _tripsVehicleId = appState.primaryVehicle?.id;
         _tripsFinancialYear = appState.activeTaxRule.financialYear;
         _tripsRequest++;
-        _destination = 'trips';
+        _destination = MainDestination.trips;
       });
     }
 
@@ -92,7 +107,7 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
           _packVehicleId = appState.primaryVehicle?.id;
           _packYear = appState.activeTaxRule.financialYear;
           _packRequest++;
-          _destination = 'tax';
+          _destination = MainDestination.tax;
         });
 
     void openReview() {
@@ -122,30 +137,147 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
         initialVehicleId: _tripsVehicleId,
         financialYear: _tripsFinancialYear,
       ),
-      const EvidenceExpensesScreen(),
+      EvidenceExpensesScreen(onOpenPack: openPack),
       TaxSummaryScreen(
           onViewTrips: () => switchToTripsTab(),
           initialVehicleId: _packVehicleId,
           initialFinancialYear: _packYear,
           scopeRequest: _packRequest),
     ];
-    const destinations = ['home', 'trips', 'expenses', 'tax'];
-    final safeIndex = destinations.indexOf(_destination);
+    final safeIndex = _destination.index;
 
-    return Scaffold(
-      extendBody: false,
-      body: IndexedStack(
-        index: safeIndex,
-        children: screens,
-      ),
-      bottomNavigationBar: ScaffoldBottomNavBar(
-        currentIndex: safeIndex,
-        taxMethod: taxMethod,
-        onTabSelected: (index) =>
-            setState(() => _destination = destinations[index]),
-        onCenterActionTap: () =>
-            QuickCaptureBottomSheet.show(context, appState),
-      ),
+    void selectDestination(int index) {
+      setState(() => _destination = MainDestination.values[index]);
+    }
+
+    void openScanReceipt() {
+      ScanReceiptScreen.show(context, appState, stayOnCancel: true);
+    }
+
+    final indexedBody = IndexedStack(
+      key: _indexedStackKey,
+      index: safeIndex,
+      children: screens,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final budget = ViewportBudget.fromConstraints(context, constraints);
+        final useNavigationRail = budget.widthClass == WidthClass.expanded;
+
+        if (!useNavigationRail) {
+          return Scaffold(
+            extendBody: false,
+            body: indexedBody,
+            bottomNavigationBar: ScaffoldBottomNavBar(
+              currentIndex: safeIndex,
+              taxMethod: taxMethod,
+              onTabSelected: selectDestination,
+              onCenterActionTap: openScanReceipt,
+            ),
+          );
+        }
+
+        return Scaffold(
+          backgroundColor: AppColor.canvas,
+          extendBody: false,
+          body: Row(
+            children: [
+              ColoredBox(
+                color: AppColor.surface,
+                child: SafeArea(
+                  right: false,
+                  child: _buildNavigationRail(
+                    selectedIndex: safeIndex,
+                    taxMethod: taxMethod,
+                    onDestinationSelected: (index) {
+                      HapticFeedback.selectionClick();
+                      selectDestination(index);
+                    },
+                    onCaptureTap: openScanReceipt,
+                  ),
+                ),
+              ),
+              const VerticalDivider(
+                width: 1,
+                thickness: 1,
+                color: AppColor.hairline,
+              ),
+              Expanded(
+                child: ColoredBox(
+                  color: AppColor.canvas,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: indexedBody,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildNavigationRail({
+    required int selectedIndex,
+    required TaxMethod taxMethod,
+    required ValueChanged<int> onDestinationSelected,
+    required VoidCallback onCaptureTap,
+  }) {
+    return LayoutBuilder(
+      builder: (context, railConstraints) {
+        return SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: railConstraints.maxHeight),
+            child: IntrinsicHeight(
+              child: NavigationRail(
+                backgroundColor: AppColor.surface,
+                selectedIndex: selectedIndex,
+                onDestinationSelected: onDestinationSelected,
+                labelType: NavigationRailLabelType.all,
+                indicatorColor: AppColor.brandTint,
+                selectedIconTheme: const IconThemeData(
+                  color: AppColor.brand,
+                  size: 22,
+                ),
+                unselectedIconTheme: const IconThemeData(
+                  color: AppColor.inkMuted,
+                  size: 22,
+                ),
+                selectedLabelTextStyle:
+                    AppType.navLabel.copyWith(color: AppColor.brand),
+                unselectedLabelTextStyle:
+                    AppType.navLabel.copyWith(color: AppColor.inkMuted),
+                leading: taxMethod == TaxMethod.logbook
+                    ? null
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 8, bottom: 12),
+                        child: ScanReceiptNavButton(
+                          onTap: onCaptureTap,
+                          dimension: 52,
+                          radius: 18,
+                          iconSize: AppIconSize.navigation,
+                        ),
+                      ),
+                destinations: [
+                  for (final destination in MainDestination.values)
+                    NavigationRailDestination(
+                      icon: Icon(destination.icon),
+                      label: Text(
+                        destination.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

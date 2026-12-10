@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../core/constants/app_constants.dart';
+import '../../core/theme/app_color.dart';
+import '../../core/theme/app_typography.dart';
 import '../../services/tracking/location_permission_service.dart';
+import 'app_bottom_sheet.dart';
+import 'tactile_primary_button.dart';
 
 /// Modal dialog educating the user on the benefits of "Always Allow" (Background Tracking)
 /// Compliant with Apple App Store Guideline 5.1.1 and Google Play Location Policy
@@ -21,10 +24,8 @@ class LocationEscalationDialog extends StatelessWidget {
     required VoidCallback onDismissManualMode,
     required VoidCallback onGranted,
   }) async {
-    final result = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+    final result = await AppBottomSheet.show<bool>(
+      context,
       builder: (ctx) => LocationEscalationDialog(
         onDismissManualMode: onDismissManualMode,
         onGranted: onGranted,
@@ -38,15 +39,14 @@ class LocationEscalationDialog extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
       decoration: const BoxDecoration(
-        color: AppColors.deepNavy,
+        color: AppColor.surfaceNavy,
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        border: Border(top: BorderSide(color: AppColors.darkBorder)),
+        border: Border(top: BorderSide(color: AppColor.navyLine)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Drag handle
           Center(
             child: Container(
               width: 40,
@@ -59,55 +59,49 @@ class LocationEscalationDialog extends StatelessWidget {
           ),
           const SizedBox(height: 24),
 
-          // Icon & Badge
           Center(
             child: Container(
               width: 64,
               height: 64,
               decoration: BoxDecoration(
-                color: AppColors.emerald.withValues(alpha: 0.12),
+                color: AppColor.positive.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
                 border:
-                    Border.all(color: AppColors.emerald.withValues(alpha: 0.3)),
+                    Border.all(color: AppColor.positive.withValues(alpha: 0.3)),
               ),
               child: const Icon(LucideIcons.radio,
-                  color: AppColors.emerald, size: 30),
+                  color: AppColor.positive, size: 30),
             ),
           ),
           const SizedBox(height: 18),
 
-          // Title
-          const Text(
+          Text(
             'Enable Background Auto-Tracking',
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: AppType.titleSmall.copyWith(
               color: Colors.white,
-              fontSize: 20,
               fontWeight: FontWeight.w900,
               letterSpacing: -0.3,
             ),
           ),
           const SizedBox(height: 10),
 
-          // Description
-          const Text(
+          Text(
             'To automatically record your 12-week ATO logbook whenever you connect to your vehicle—even if your phone stays in your pocket—select "Always Allow" in the next prompt.',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              color: AppColors.textSecondaryDark,
-              fontSize: 14,
+            style: AppType.body.copyWith(
+              color: AppColor.navy300,
               height: 1.45,
             ),
           ),
           const SizedBox(height: 22),
 
-          // Key Value Pillars
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: AppColors.darkSurface,
+              color: AppColor.navyRaised,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.darkBorder),
+              border: Border.all(color: AppColor.navyLine),
             ),
             child: Column(
               children: [
@@ -119,7 +113,7 @@ class LocationEscalationDialog extends StatelessWidget {
                 ),
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Divider(color: AppColors.darkBorder, height: 1),
+                  child: Divider(color: AppColor.navyLine, height: 1),
                 ),
                 _buildPillarRow(
                   icon: LucideIcons.batteryCharging,
@@ -132,16 +126,9 @@ class LocationEscalationDialog extends StatelessWidget {
           ),
           const SizedBox(height: 24),
 
-          // Primary CTA: Request Background Escalation
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.emerald,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
-              elevation: 2,
-            ),
+          TactilePrimaryButton(
+            label: 'Set Location to "Always Allow"',
+            baseColor: AppColor.positive,
             onPressed: () async {
               HapticFeedback.mediumImpact();
               final status = await LocationPermissionService()
@@ -156,26 +143,21 @@ class LocationEscalationDialog extends StatelessWidget {
                 }
               }
             },
-            child: const Text(
-              'Set Location to "Always Allow"',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
-            ),
           ),
           const SizedBox(height: 12),
 
-          // Secondary CTA: Keep Manual
           TextButton(
             style: TextButton.styleFrom(
-              foregroundColor: AppColors.textSecondaryDark,
+              foregroundColor: AppColor.navy300,
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),
             onPressed: () {
               Navigator.of(context).pop(false);
               onDismissManualMode();
             },
-            child: const Text(
+            child: Text(
               'Keep Manual 1-Tap Tracking',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              style: AppType.bodyStrong.copyWith(color: AppColor.navy300),
             ),
           ),
         ],
@@ -191,7 +173,7 @@ class LocationEscalationDialog extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 18, color: AppColors.emerald),
+        Icon(icon, size: 18, color: AppColor.positive),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -199,18 +181,17 @@ class LocationEscalationDialog extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: const TextStyle(
+                style: AppType.secondary.copyWith(
                   color: Colors.white,
-                  fontSize: 13,
                   fontWeight: FontWeight.w800,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
                 subtitle,
-                style: const TextStyle(
-                  color: AppColors.textSecondaryDark,
-                  fontSize: 12,
+                style: AppType.navLabel.copyWith(
+                  color: AppColor.navy300,
+                  fontWeight: FontWeight.w400,
                   height: 1.3,
                 ),
               ),

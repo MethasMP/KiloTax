@@ -1,10 +1,13 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../core/constants/app_constants.dart';
+import '../../../widgets/app_bottom_sheet.dart';
+import '../../../widgets/tactile_primary_button.dart';
 import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_typography.dart';
 import '../../../../data/models/audit_evidence.dart';
 import '../../../../state/app_state.dart';
 
@@ -25,10 +28,8 @@ class TradeGearRegistrationSheet extends StatefulWidget {
     required AppState appState,
     ImagePicker? imagePicker,
   }) {
-    return showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+    return AppBottomSheet.show<bool>(
+      context,
       builder: (_) => TradeGearRegistrationSheet(
         appState: appState,
         imagePicker: imagePicker,
@@ -101,13 +102,7 @@ class _TradeGearRegistrationSheetState
 
         if (error != null) {
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                behavior: SnackBarBehavior.floating,
-                backgroundColor: AppColors.crimson,
-                content: Text(error),
-              ),
-            );
+            AppToast.show(context, error, isError: true);
           }
           return;
         }
@@ -121,13 +116,7 @@ class _TradeGearRegistrationSheetState
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: AppColors.crimson,
-            content: Text('Camera unavailable: $e'),
-          ),
-        );
+        AppToast.show(context, 'Camera unavailable', isError: true);
       }
     } finally {
       _isCameraLaunching = false;
@@ -137,24 +126,12 @@ class _TradeGearRegistrationSheetState
   Future<void> _saveGearProfile() async {
     final text = _toolsController.text.trim();
     if (text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: AppColors.amberDark,
-          content: Text('Please describe your work tools.'),
-        ),
-      );
+      AppToast.show(context, 'Describe your work tools', isError: true);
       return;
     }
 
     if (_capturedFile == null || _imageHash == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: AppColors.amberDark,
-          content: Text('Please take a photo of your work tools in your vehicle.'),
-        ),
-      );
+      AppToast.show(context, 'Take a photo of tools', isError: true);
       return;
     }
 
@@ -186,20 +163,18 @@ class _TradeGearRegistrationSheetState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Drag handle
             Center(
               child: Container(
                 width: 36,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: AppColors.border,
+                  color: AppColor.line,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
             ),
             const SizedBox(height: 16),
 
-            // Header
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -207,35 +182,28 @@ class _TradeGearRegistrationSheetState
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Your Work Tools',
-                        style: TextStyle(
-                          fontSize: 18,
+                        style: AppType.section.copyWith(
                           fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
                         ),
                       ),
                       const SizedBox(height: 4),
                       const Text(
                         'Take one photo of your work gear in your vehicle. Your accountant uses this to prove why you need your vehicle for work travel.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.muted,
-                          height: 1.35,
-                        ),
+                        style: AppType.secondary,
                       ),
                     ],
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(LucideIcons.x, color: AppColors.muted, size: 20),
+                  icon: const Icon(LucideIcons.x, color: AppColor.inkMuted, size: 20),
                   onPressed: () => Navigator.of(context).pop(false),
                 ),
               ],
             ),
             const SizedBox(height: 18),
 
-            // Photo Capture Area
             GestureDetector(
               onTap: _capturePhoto,
               child: Container(
@@ -245,8 +213,8 @@ class _TradeGearRegistrationSheetState
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                     color: _capturedFile != null
-                        ? AppColors.emerald
-                        : AppColors.border,
+                        ? AppColor.positive
+                        : AppColor.line,
                     width: _capturedFile != null ? 1.5 : 1,
                   ),
                 ),
@@ -269,18 +237,16 @@ class _TradeGearRegistrationSheetState
                                 color: Colors.black.withValues(alpha: 0.7),
                                 borderRadius: BorderRadius.circular(20),
                               ),
-                              child: const Row(
+                              child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(LucideIcons.camera,
+                                  const Icon(LucideIcons.camera,
                                       color: Colors.white, size: 14),
-                                  SizedBox(width: 6),
+                                  const SizedBox(width: 6),
                                   Text(
                                     'Retake Photo',
-                                    style: TextStyle(
+                                    style: AppType.navLabel.copyWith(
                                       color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ],
@@ -294,20 +260,19 @@ class _TradeGearRegistrationSheetState
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 8, vertical: 4),
                               decoration: BoxDecoration(
-                                color: AppColors.emerald,
+                                color: AppColor.positive,
                                 borderRadius: BorderRadius.circular(6),
                               ),
-                              child: const Row(
+                              child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(LucideIcons.shieldCheck,
+                                  const Icon(LucideIcons.shieldCheck,
                                       color: Colors.white, size: 12),
-                                  SizedBox(width: 4),
+                                  const SizedBox(width: 4),
                                   Text(
                                     'Gear Photo Registered',
-                                    style: TextStyle(
+                                    style: AppType.navLabel.copyWith(
                                       color: Colors.white,
-                                      fontSize: 11,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -323,30 +288,27 @@ class _TradeGearRegistrationSheetState
                           Container(
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: AppColors.workBlue.withValues(alpha: 0.1),
+                              color: AppColor.surfaceNavy.withValues(alpha: 0.1),
                               shape: BoxShape.circle,
                             ),
                             child: const Icon(
                               LucideIcons.camera,
-                              color: AppColors.workBlue,
+                              color: AppColor.surfaceNavy,
                               size: 26,
                             ),
                           ),
                           const SizedBox(height: 10),
-                          const Text(
+                          Text(
                             'Take Photo of Work Tools',
-                            style: TextStyle(
-                              fontSize: 14,
+                            style: AppType.bodyStrong.copyWith(
                               fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
                             ),
                           ),
                           const SizedBox(height: 4),
-                          const Text(
+                          Text(
                             'Show tools loaded in ute tub, boot, or van',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.muted,
+                            style: AppType.navLabel.copyWith(
+                              fontWeight: FontWeight.w400,
                             ),
                           ),
                         ],
@@ -355,13 +317,11 @@ class _TradeGearRegistrationSheetState
             ),
             const SizedBox(height: 16),
 
-            // Text input for tool description
-            const Text(
+            Text(
               'Tool description',
-              style: TextStyle(
-                fontSize: 13,
+              style: AppType.secondary.copyWith(
                 fontWeight: FontWeight.w700,
-                color: AppColors.ink,
+                color: AppColor.ink,
               ),
             ),
             const SizedBox(height: 8),
@@ -371,56 +331,32 @@ class _TradeGearRegistrationSheetState
               textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(
                 hintText: 'e.g. Toolboxes, drop saw, ladder, nail guns',
-                hintStyle: const TextStyle(color: AppColors.muted, fontSize: 14),
+                hintStyle: AppType.body.copyWith(color: AppColor.inkMuted),
                 filled: true,
                 fillColor: AppColor.surfaceSunken,
                 contentPadding: const EdgeInsets.all(12),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.border),
+                  borderSide: const BorderSide(color: AppColor.line),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.border),
+                  borderSide: const BorderSide(color: AppColor.line),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.workBlue, width: 1.5),
+                  borderSide: const BorderSide(color: AppColor.surfaceNavy, width: 1.5),
                 ),
               ),
             ),
             const SizedBox(height: 20),
 
-            // Save button
-            SizedBox(
+            TactilePrimaryButton(
+              label: 'Save Tools & Evidence',
+              isLoading: _isSaving,
               height: 48,
-              child: ElevatedButton(
-                onPressed: _isSaving ? null : _saveGearProfile,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.emerald,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: _isSaving
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text(
-                        'Save Tools & Evidence',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-              ),
+              baseColor: AppColor.positive,
+              onPressed: _saveGearProfile,
             ),
           ],
         ),

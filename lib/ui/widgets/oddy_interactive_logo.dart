@@ -2,7 +2,6 @@ import 'kiloclaim_brand_lockup.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../../core/constants/app_constants.dart';
 import '../../core/theme/app_color.dart';
 
 class OddyInteractiveLogo extends StatefulWidget {
@@ -21,11 +20,9 @@ class OddyInteractiveLogo extends StatefulWidget {
 
 class _OddyInteractiveLogoState extends State<OddyInteractiveLogo>
     with TickerProviderStateMixin {
-  // 3D Tilt Coordinates
   double _tiltX = 0.0;
   double _tiltY = 0.0;
 
-  // Animation Controllers
   late final AnimationController _sheenController;
   late final AnimationController _resetController;
   late final AnimationController _scaleController;
@@ -118,7 +115,6 @@ class _OddyInteractiveLogoState extends State<OddyInteractiveLogo>
     _scaleController.reverse();
     _animateBackToCenter();
 
-    // Trigger specular flash on tap
     _sheenController.forward(from: -1.2);
     widget.onTap?.call();
   }
@@ -149,7 +145,6 @@ class _OddyInteractiveLogoState extends State<OddyInteractiveLogo>
     return AnimatedBuilder(
       animation: Listenable.merge([_scaleAnimation, _sheenProgress]),
       builder: (context, child) {
-        // Perspective 3D Matrix Transform (Viktor Oddy standard)
         final scale = _scaleAnimation.value;
         final transform = Matrix4.identity()
           ..setEntry(3, 2, 0.0018) // Depth perspective
@@ -173,14 +168,12 @@ class _OddyInteractiveLogoState extends State<OddyInteractiveLogo>
               decoration: BoxDecoration(
                 borderRadius: radius,
                 boxShadow: [
-                  // Dynamic cast shadow shifted by tilt
                   BoxShadow(
-                    color: AppColors.deepNavy.withValues(alpha: 0.35),
+                    color: AppColor.surfaceNavy.withValues(alpha: 0.35),
                     blurRadius: 26,
                     spreadRadius: -2,
                     offset: Offset(_tiltY * 30, 10 + (-_tiltX * 25)),
                   ),
-                  // Ambient chromatic glow
                   BoxShadow(
                     color: AppColor.attentionStrong.withValues(alpha: 0.12),
                     blurRadius: 16,

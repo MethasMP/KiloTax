@@ -1,11 +1,17 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../core/constants/app_constants.dart';
+import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../data/models/vehicle_expense.dart';
 import '../../../state/app_state.dart';
+import '../../widgets/app_bottom_sheet.dart';
+import '../../widgets/tactile_primary_button.dart';
 
 /// EXPENSES UI (Layer 2):
 /// 5-second quick capture sheet for vehicle receipts and expenses
@@ -15,10 +21,8 @@ class ExpenseCaptureSheet extends StatefulWidget {
   const ExpenseCaptureSheet({super.key, required this.appState});
 
   static Future<void> show(BuildContext context, AppState appState) {
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+    return AppBottomSheet.show(
+      context,
       builder: (ctx) => ExpenseCaptureSheet(appState: appState),
     );
   }
@@ -33,6 +37,36 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
   ExpenseCategory _selectedCategory = ExpenseCategory.fuel;
   String? _receiptPhotoPath;
   String? _selectedTripId;
+  double? _capturedLatitude;
+  double? _capturedLongitude;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_captureCurrentLocation());
+  }
+
+  Future<void> _captureCurrentLocation() async {
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always) {
+        return;
+      }
+      final position = await Geolocator.getLastKnownPosition() ??
+          await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.medium,
+              timeLimit: Duration(seconds: 4),
+            ),
+          );
+      if (!mounted) return;
+      setState(() {
+        _capturedLatitude = position.latitude;
+        _capturedLongitude = position.longitude;
+      });
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -54,13 +88,7 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
         setState(() {
           _receiptPhotoPath = photo.path;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text('✓ Receipt photo attached to expense.'),
-            backgroundColor: AppColors.emerald,
-          ),
-        );
+        AppToast.show(context, 'Receipt photo attached', isError: false);
       }
     } catch (e, stack) {
       debugPrint(
@@ -73,13 +101,7 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
         double.tryParse(_amountController.text.replaceAll(',', '').trim());
     if (amount == null || amount <= 0) {
       HapticFeedback.heavyImpact();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('Please enter a valid expense amount.'),
-          backgroundColor: AppColors.crimson,
-        ),
-      );
+      AppToast.show(context, 'Enter a valid amount', isError: true);
       return;
     }
 
@@ -101,12 +123,11 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
         builder: (ctx) => AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Text('Fuel already covered',
-              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+          title: Text('Fuel already covered',
+              style: AppType.section.copyWith(fontWeight: FontWeight.w900)),
           content: Text(
             'Your $vehicleName is claiming ${rateCents}c/km, which already includes fuel and servicing.\n\nWe\'ll save the receipt for your records without claiming it twice.',
-            style: const TextStyle(
-                fontSize: 13.5, height: 1.45, color: AppColors.ink),
+            style: AppType.body.copyWith(height: 1.45, color: AppColor.ink),
           ),
           actions: [
             TextButton(
@@ -116,12 +137,12 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
               },
               child: const Text('Cancel',
                   style: TextStyle(
-                      color: AppColors.muted, fontWeight: FontWeight.w700)),
+                      color: AppColor.inkMuted, fontWeight: FontWeight.w700)),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.deepNavy,
-                foregroundColor: Colors.white,
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColor.surfaceNavy,
+                foregroundColor: AppColor.onNavy,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10)),
               ),
@@ -167,17 +188,13 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
       linkedTripId: _selectedTripId,
       isVaultOnly: isVaultOnly,
       vaultReason: vaultReason,
+      captureLatitude: _capturedLatitude,
+      captureLongitude: _capturedLongitude,
     );
 
     widget.appState.recordExpense(expense);
     Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        behavior: SnackBarBehavior.floating,
-        content: Text('✓ Receipt backed up securely in your Evidence Vault.'),
-        backgroundColor: AppColors.ink,
-      ),
-    );
+    AppToast.show(context, 'Receipt saved to Vault', isError: false);
   }
 
   @override
@@ -190,7 +207,7 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
         bottom: MediaQuery.of(context).viewInsets.bottom + 24,
       ),
       decoration: const BoxDecoration(
-        color: AppColors.background,
+        color: AppColor.canvas,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
@@ -202,69 +219,66 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.workBlueLight,
+                  color: AppColor.surfaceMuted,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: const Icon(LucideIcons.receipt,
-                    color: AppColors.workBlue, size: 20),
+                    color: AppColor.surfaceNavy, size: 20),
               ),
               const SizedBox(width: 10),
               const Text(
                 'Record Vehicle Expense',
-                style: AppTextStyles.sectionTitle,
+                style: AppType.section,
               ),
               const Spacer(),
               IconButton(
-                icon: const Icon(Icons.close_rounded, color: AppColors.muted),
+                icon:
+                    const Icon(Icons.close_rounded, color: AppColor.inkMuted),
                 onPressed: () => Navigator.of(context).pop(),
               ),
             ],
           ),
           const SizedBox(height: 16),
 
-          // Amount Input
           TextField(
             controller: _amountController,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            style: AppTextStyles.pageTitle,
+            style: AppType.title,
             decoration: InputDecoration(
               prefixText: '\$AUD ',
-              prefixStyle: AppTextStyles.cardPrimarySubtle
-                  .copyWith(color: AppColors.muted),
+              prefixStyle: AppType.cardTitle
+                  .copyWith(color: AppColor.inkMuted, fontWeight: FontWeight.w500),
               labelText: 'Expense Total',
               filled: true,
               fillColor: Colors.white,
               border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.border)),
+                  borderSide: const BorderSide(color: AppColor.line)),
             ),
           ),
           const SizedBox(height: 12),
 
-          // Category Dropdown - Grouped by 3 Core Pillars (Fuel, Fixed/Repairs, Tolls) + Other
           DropdownButtonFormField<ExpenseCategory>(
             initialValue: _selectedCategory,
             items: [
-              // Pillar 1: Fuel
               DropdownMenuItem(
                 value: ExpenseCategory.fuel,
                 child: Row(
                   children: [
                     const Icon(LucideIcons.fuel,
-                        size: 16, color: AppColors.emerald),
+                        size: 16, color: AppColor.positive),
                     const SizedBox(width: 8),
                     Text(ExpenseCategory.fuel.displayName,
                         style: const TextStyle(fontWeight: FontWeight.w700)),
                   ],
                 ),
               ),
-              // Pillar 2: Service, Tyres & Fixed Costs
               DropdownMenuItem(
                 value: ExpenseCategory.maintenanceTyres,
                 child: Row(
                   children: [
                     const Icon(LucideIcons.wrench,
-                        size: 16, color: AppColors.workBlue),
+                        size: 16, color: AppColor.surfaceNavy),
                     const SizedBox(width: 8),
                     Text(ExpenseCategory.maintenanceTyres.displayName,
                         style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -276,7 +290,7 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
                 child: Row(
                   children: [
                     const Icon(LucideIcons.fileText,
-                        size: 16, color: AppColors.workBlue),
+                        size: 16, color: AppColor.surfaceNavy),
                     const SizedBox(width: 8),
                     Text(ExpenseCategory.rego.displayName,
                         style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -288,36 +302,34 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
                 child: Row(
                   children: [
                     const Icon(LucideIcons.shieldCheck,
-                        size: 16, color: AppColors.workBlue),
+                        size: 16, color: AppColor.surfaceNavy),
                     const SizedBox(width: 8),
                     Text(ExpenseCategory.insurance.displayName,
                         style: const TextStyle(fontWeight: FontWeight.w600)),
                   ],
                 ),
               ),
-              // Pillar 3: Work Tolls & Parking (100% Direct Claim)
               DropdownMenuItem(
                 value: ExpenseCategory.tollsParking,
                 child: Row(
                   children: [
                     const Icon(LucideIcons.parkingSquare,
-                        size: 16, color: AppColors.amberDark),
+                        size: 16, color: AppColor.attentionStrong),
                     const SizedBox(width: 8),
                     Text(ExpenseCategory.tollsParking.displayName,
                         style: const TextStyle(fontWeight: FontWeight.w700)),
                   ],
                 ),
               ),
-              // Other Secondary Costs
               DropdownMenuItem(
                 value: ExpenseCategory.toolsMaterials,
                 child: Row(
                   children: [
                     const Icon(LucideIcons.hammer,
-                        size: 16, color: AppColors.muted),
+                        size: 16, color: AppColor.inkMuted),
                     const SizedBox(width: 8),
                     Text(ExpenseCategory.toolsMaterials.displayName,
-                        style: const TextStyle(color: AppColors.muted)),
+                        style: const TextStyle(color: AppColor.inkMuted)),
                   ],
                 ),
               ),
@@ -326,10 +338,10 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
                 child: Row(
                   children: [
                     const Icon(LucideIcons.percent,
-                        size: 16, color: AppColors.muted),
+                        size: 16, color: AppColor.inkMuted),
                     const SizedBox(width: 8),
                     Text(ExpenseCategory.interest.displayName,
-                        style: const TextStyle(color: AppColors.muted)),
+                        style: const TextStyle(color: AppColor.inkMuted)),
                   ],
                 ),
               ),
@@ -338,10 +350,10 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
                 child: Row(
                   children: [
                     const Icon(LucideIcons.moreHorizontal,
-                        size: 16, color: AppColors.muted),
+                        size: 16, color: AppColor.inkMuted),
                     const SizedBox(width: 8),
                     Text(ExpenseCategory.otherBusiness.displayName,
-                        style: const TextStyle(color: AppColors.muted)),
+                        style: const TextStyle(color: AppColor.inkMuted)),
                   ],
                 ),
               ),
@@ -355,25 +367,24 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
               fillColor: Colors.white,
               border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.border)),
+                  borderSide: const BorderSide(color: AppColor.line)),
             ),
           ),
           const SizedBox(height: 12),
 
-          // Receipt Camera Snap Button
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14),
               side: BorderSide(
                 color: _receiptPhotoPath != null
-                    ? AppColors.emerald
-                    : AppColors.border,
+                    ? AppColor.positive
+                    : AppColor.line,
                 width: 1.5,
               ),
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12)),
               backgroundColor: _receiptPhotoPath != null
-                  ? AppColors.emeraldLight
+                  ? AppColor.positiveTint
                   : Colors.white,
             ),
             onPressed: _captureReceipt,
@@ -382,36 +393,25 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
                   ? LucideIcons.checkCircle2
                   : LucideIcons.camera,
               color:
-                  _receiptPhotoPath != null ? AppColors.emerald : AppColors.ink,
+                  _receiptPhotoPath != null ? AppColor.positive : AppColor.ink,
               size: 20,
             ),
             label: Text(
               _receiptPhotoPath != null
                   ? 'Receipt Attached (Audit Proof)'
                   : 'Snap Receipt Photo (Optional)',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 14,
+              style: AppType.bodyStrong.copyWith(
                 color: _receiptPhotoPath != null
-                    ? AppColors.emerald
-                    : AppColors.ink,
+                    ? AppColor.positive
+                    : AppColor.ink,
               ),
             ),
           ),
           const SizedBox(height: 20),
 
-          // Save CTA
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.deepNavy,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
-            ),
+          TactilePrimaryButton(
+            label: 'Save Expense to Evidence Vault',
             onPressed: _saveExpense,
-            child: const Text('Save Expense to Evidence Vault',
-                style: AppTextStyles.button),
           ),
         ],
       ),

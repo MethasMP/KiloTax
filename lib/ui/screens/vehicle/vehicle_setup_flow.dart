@@ -6,13 +6,21 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:provider/provider.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../services/tracking/geocoding_service.dart';
 import '../../../services/tracking/hardware_bluetooth_service.dart';
 import '../../../services/vehicle/australian_vehicle_catalog.dart';
+import '../../../state/app_state.dart';
+import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/tactile_primary_button.dart';
+import '../../../core/layout/app_text_scale.dart';
 import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_space.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../services/vehicle/vehicle_classification_engine.dart';
+import '../../widgets/layout/adaptive_action_page.dart';
 import 'widgets/manual_vehicle_entry_sheet.dart';
 import 'widgets/tax_option_card.dart';
 
@@ -33,6 +41,7 @@ class VehicleSetupFlow extends StatefulWidget {
   final bool includeBluetoothSetup;
   final AustralianVehicleCatalogEntry? initialVehicle;
   final ImagePicker? imagePicker;
+  final AtoTaxRule? taxRule;
 
   const VehicleSetupFlow({
     super.key,
@@ -42,6 +51,7 @@ class VehicleSetupFlow extends StatefulWidget {
     this.initialStage = VehicleSetupStage.searchAndSelect,
     this.initialVehicle,
     this.imagePicker,
+    this.taxRule,
   });
 
   @override
@@ -51,7 +61,6 @@ class VehicleSetupFlow extends StatefulWidget {
 class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
   late VehicleSetupStage _stage = widget.initialStage;
 
-  // Search & Catalog
   final _searchController = TextEditingController();
   final _regoController = TextEditingController();
   final _odometerController = TextEditingController();
@@ -64,7 +73,6 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
   bool _searchPending = false;
   List<AustralianVehicleCatalogEntry> _searchResults = [];
 
-  // Opening Odometer Evidence
   late final ImagePicker _imagePicker = widget.imagePicker ?? ImagePicker();
   String? _startOdometerPhotoPath;
   String? _startOdometerImageHash;
@@ -93,7 +101,6 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
         });
       }
     } catch (_) {
-      // Photo capture cancelled or failed
     }
   }
 
@@ -106,19 +113,46 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
     });
   }
 
-  // No UI recommendation: a method must be explicitly confirmed.
   TaxMethod _selectedTaxMethod = TaxMethod.logbook;
-  bool _hasChosenTaxMethod = false;
+  bool _autoCompareBoth = true;
+  bool _hasChosenTaxMethod = true;
+  bool _isOverOneTonnePayload = false;
 
-  // Bluetooth link
   String? _selectedBluetoothDevice;
   StreamSubscription<List<HardwareBluetoothDevice>>? _btScanSub;
   List<HardwareBluetoothDevice> _discoveredDevices = [];
   bool _isBtScanning = false;
 
+  Vehicle _buildPreviewVehicle() => Vehicle(
+        id: 'preview',
+        make: _selectedVehicle.make,
+        model: _selectedVehicle.model,
+        vehicleType: _selectedVehicle.vehicleType,
+        payloadKg: _selectedVehicle.vehicleType == VehicleType.ute &&
+                _isOverOneTonnePayload
+            ? VehicleClassificationEngine.maxCarPayloadKg
+            : null,
+      );
+
+  void _syncTaxMethodDefaultsForVehicle() {
+    final previewVehicle = _buildPreviewVehicle();
+    final isCar =
+        VehicleClassificationEngine.isCarForTaxPurposes(previewVehicle);
+    if (isCar) {
+      _selectedTaxMethod = TaxMethod.logbook;
+      _autoCompareBoth = true;
+      _hasChosenTaxMethod = true;
+    } else {
+      _selectedTaxMethod = TaxMethod.actualExpenses;
+      _autoCompareBoth = false;
+      _hasChosenTaxMethod = true;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _syncTaxMethodDefaultsForVehicle();
     _searchResults = AustralianVehicleCatalog.popularTradieVehicles;
     _searchController.addListener(_onSearchChanged);
     _autoDetectState();
@@ -140,7 +174,6 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
         if (mounted) {
           setState(() {
             _discoveredDevices = devices;
-            // Smart auto-select first recommended device if user hasn't selected one
             if (_selectedBluetoothDevice == null && devices.isNotEmpty) {
               final first = devices.first;
               if (HardwareBluetoothService()
@@ -226,7 +259,8 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
     _odometerController.clear();
     setState(() {
       _selectedVehicle = vehicle;
-      _hasChosenTaxMethod = false;
+      _isOverOneTonnePayload = false;
+      _syncTaxMethodDefaultsForVehicle();
       _selectedState = 'NSW';
       _regoError = null;
       _odometerError = null;
@@ -268,8 +302,14 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
       model: modelName,
       regoPlate: rego,
       initialOdometer: odo,
+      payloadKg: _selectedVehicle.vehicleType == VehicleType.ute &&
+              _isOverOneTonnePayload
+          ? VehicleClassificationEngine.maxCarPayloadKg
+          : null,
       vehicleType: _selectedVehicle.vehicleType,
       taxMethod: _selectedTaxMethod,
+      autoCompareBoth:
+          _selectedTaxMethod == TaxMethod.logbook && _autoCompareBoth,
       logbookStartDate: null,
       bluetoothDeviceName: _selectedBluetoothDevice,
       startOdometerPhotoPath: _startOdometerPhotoPath,
@@ -281,20 +321,15 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
   }
 
   void _showManualVehicleEntryDialog() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+    AppBottomSheet.show(
+      context,
+      backgroundColor: AppColor.surface,
       builder: (ctx) => ManualVehicleEntrySheet(
         onSubmitted: (make, model, type) {
           Navigator.of(context).pop();
           _regoController.clear();
           _odometerController.clear();
           setState(() {
-            _hasChosenTaxMethod = false;
             _selectedVehicle = AustralianVehicleCatalogEntry(
               make: make,
               model: model,
@@ -302,6 +337,8 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
               vehicleType: type,
               fuelType: 'Diesel',
             );
+            _isOverOneTonnePayload = false;
+            _syncTaxMethodDefaultsForVehicle();
             _selectedState = 'NSW';
             _regoError = null;
             _odometerError = null;
@@ -326,12 +363,10 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
     }
   }
 
-  // -------------------------------------------------------------
-  // STAGE 1: SEARCH & SELECT VEHICLE
-  // -------------------------------------------------------------
   Widget _buildSearchAndSelectView() {
-    return Scaffold(
+    return AdaptiveActionPage(
       backgroundColor: AppColor.canvas,
+      centerWhenFits: false,
       appBar: AppBar(
         systemOverlayStyle: SystemUiOverlayStyle.dark,
         backgroundColor: Colors.transparent,
@@ -345,218 +380,201 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
               )
             : null,
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
+      bodyBuilder: (context, budget) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          S.xl,
+          budget.isCompact ? S.xs : S.sm,
+          S.xl,
+          S.xxl,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DisplayTextClamp(
+              child: Text(
                 'Choose your vehicle',
-                style: TextStyle(
-                  fontSize: 24,
+                style: AppType.title.copyWith(
                   fontWeight: FontWeight.w600,
                   letterSpacing: -0.5,
+                ),
+              ),
+            ),
+            SizedBox(height: budget.isCompact ? S.lg : S.xl),
+            TextField(
+              controller: _searchController,
+              cursorColor: AppColor.ink,
+              decoration: InputDecoration(
+                hintText: 'Search make or model',
+                hintStyle: AppType.body.copyWith(color: AppColor.inkSubtle),
+                prefixIcon: const Icon(LucideIcons.search,
+                    size: 18, color: AppColor.inkSubtle),
+                suffixIcon: _searchController.text.isNotEmpty
+                    ? IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.clear,
+                            size: 16, color: AppColor.inkSubtle),
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _isSearching = false);
+                        },
+                      )
+                    : null,
+                filled: true,
+                fillColor: AppColor.surface,
+                contentPadding: const EdgeInsets.symmetric(
+                    horizontal: S.lg, vertical: 14),
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: AppColor.line)),
+                enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: AppColor.line)),
+                focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide:
+                        const BorderSide(color: AppColor.ink, width: 1.2)),
+              ),
+            ),
+            SizedBox(height: budget.isCompact ? S.lg : S.xl),
+            if (_isSearching) ...[
+              Text(
+                'Search results',
+                style: AppType.secondary.copyWith(
+                  fontWeight: FontWeight.w700,
                   color: AppColor.ink,
                 ),
               ),
-              const SizedBox(height: 20),
-
-              // Search Box
-              TextField(
-                controller: _searchController,
-                cursorColor: AppColor.ink,
-                decoration: InputDecoration(
-                  hintText: 'Search make or model',
-                  hintStyle: const TextStyle(
-                      color: AppColor.inkSubtle,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w400),
-                  prefixIcon: const Icon(LucideIcons.search,
-                      size: 18, color: AppColor.inkSubtle),
-                  suffixIcon: _searchController.text.isNotEmpty
-                      ? IconButton(
-                          tooltip: 'Clear search',
-                          icon: const Icon(Icons.clear,
-                              size: 16, color: AppColor.inkSubtle),
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _isSearching = false);
-                          },
-                        )
-                      : null,
-                  filled: true,
-                  fillColor: AppColor.surface,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColor.line)),
-                  enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColor.line)),
-                  focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide:
-                          const BorderSide(color: AppColor.ink, width: 1.2)),
-                ),
-              ),
-              const SizedBox(height: 22),
-
-              if (_isSearching) ...[
-                const Text(
-                  'Search results',
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColor.ink),
-                ),
-                const SizedBox(height: 8),
-                if (_searchPending)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: const Text('Finding matching vehicles…'),
-                    ),
-                  )
-                else if (_searchResults.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: const Text(
-                        'No matching vehicles. Try another make or model, or enter yours manually below.',
-                        style: TextStyle(
-                            fontSize: 14,
-                            height: 1.5,
-                            color: AppColor.inkSubtle),
-                      ),
-                    ),
-                  )
-                else
-                  Material(
-                    color: AppColor.surface,
-                    clipBehavior: Clip.antiAlias,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      side: const BorderSide(color: AppColor.line),
-                    ),
-                    child: ListView.separated(
-                      padding: EdgeInsets.zero,
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: _searchResults.length,
-                      separatorBuilder: (_, __) =>
-                          const Divider(height: 1, color: AppColor.hairline),
-                      itemBuilder: (ctx, idx) {
-                        final item = _searchResults[idx];
-                        return ListTile(
-                          title: Text(
-                            '${item.make} ${item.model}',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14.5,
-                                color: AppColor.ink),
-                          ),
-                          subtitle: Text(
-                            item.vehicleType.displayName,
-                            style: const TextStyle(
-                                fontSize: 12, color: AppColor.inkSubtle),
-                          ),
-                          trailing: const Icon(LucideIcons.chevronRight,
-                              size: 16, color: AppColor.inkSubtle),
-                          onTap: () => _selectVehicle(item),
-                        );
-                      },
+              const SizedBox(height: S.sm),
+              if (_searchPending)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: S.lg),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: const Text('Finding matching vehicles…'),
+                  ),
+                )
+              else if (_searchResults.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: S.lg),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      'No matching vehicles. Try another make or model, or enter yours manually below.',
+                      style: AppType.body.copyWith(color: AppColor.inkSubtle),
                     ),
                   ),
-              ] else ...[
-                const Text(
-                  'Common work vehicles',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.1,
-                    color: AppColor.ink,
-                  ),
-                ),
-                const SizedBox(height: 10),
+                )
+              else
                 Material(
                   color: AppColor.surface,
                   clipBehavior: Clip.antiAlias,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(14),
                     side: const BorderSide(color: AppColor.line),
                   ),
                   child: ListView.separated(
                     padding: EdgeInsets.zero,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    itemCount:
-                        AustralianVehicleCatalog.popularTradieVehicles.length,
+                    itemCount: _searchResults.length,
                     separatorBuilder: (_, __) =>
                         const Divider(height: 1, color: AppColor.hairline),
                     itemBuilder: (ctx, idx) {
-                      final item =
-                          AustralianVehicleCatalog.popularTradieVehicles[idx];
+                      final item = _searchResults[idx];
                       return ListTile(
-                        contentPadding:
-                            const EdgeInsets.symmetric(horizontal: 16),
                         title: Text(
                           '${item.make} ${item.model}',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                              letterSpacing: -0.2,
-                              color: AppColor.ink),
+                          style: AppType.cardTitle
+                              .copyWith(fontWeight: FontWeight.w700),
                         ),
-                        subtitle: Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            item.vehicleType.displayName,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: AppColor.inkSubtle,
-                              fontWeight: FontWeight.w400,
-                            ),
-                          ),
+                        subtitle: Text(
+                          item.vehicleType.displayName,
+                          style: AppType.secondary
+                              .copyWith(color: AppColor.inkSubtle),
                         ),
                         trailing: const Icon(LucideIcons.chevronRight,
-                            size: 18, color: AppColor.inkSubtle),
+                            size: 16, color: AppColor.inkSubtle),
                         onTap: () => _selectVehicle(item),
                       );
                     },
                   ),
                 ),
-              ],
-
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _showManualVehicleEntryDialog,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                  foregroundColor: AppColor.ink,
-                  side: const BorderSide(color: AppColor.line),
-                  alignment: Alignment.centerLeft,
+            ] else ...[
+              Text(
+                'Common work vehicles',
+                style: AppType.secondary.copyWith(
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.1,
+                  color: AppColor.ink,
                 ),
-                icon: const Icon(LucideIcons.plus, size: 20),
-                label: const Text('Enter vehicle manually'),
+              ),
+              const SizedBox(height: S.sm),
+              Material(
+                color: AppColor.surface,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: R.cardR,
+                  side: const BorderSide(color: AppColor.line),
+                ),
+                child: ListView.separated(
+                  padding: EdgeInsets.zero,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount:
+                      AustralianVehicleCatalog.popularTradieVehicles.length,
+                  separatorBuilder: (_, __) =>
+                      const Divider(height: 1, color: AppColor.hairline),
+                  itemBuilder: (ctx, idx) {
+                    final item =
+                        AustralianVehicleCatalog.popularTradieVehicles[idx];
+                    return ListTile(
+                      contentPadding:
+                          const EdgeInsets.symmetric(horizontal: S.lg),
+                      title: Text(
+                        '${item.make} ${item.model}',
+                        style: AppType.cardTitle.copyWith(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: S.xxs),
+                        child: Text(
+                          item.vehicleType.displayName,
+                          style: AppType.secondary
+                              .copyWith(color: AppColor.inkSubtle),
+                        ),
+                      ),
+                      trailing: const Icon(LucideIcons.chevronRight,
+                          size: 18, color: AppColor.inkSubtle),
+                      onTap: () => _selectVehicle(item),
+                    );
+                  },
+                ),
               ),
             ],
-          ),
+            const SizedBox(height: S.md),
+            OutlinedButton.icon(
+              onPressed: _showManualVehicleEntryDialog,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+                foregroundColor: AppColor.ink,
+                side: const BorderSide(color: AppColor.line),
+                alignment: Alignment.centerLeft,
+              ),
+              icon: const Icon(LucideIcons.plus, size: 20),
+              label: const Text('Enter vehicle manually'),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  // -------------------------------------------------------------
-  // STAGE 2: CONFIRM VEHICLE & OPTIONAL REGO
-  // -------------------------------------------------------------
   Widget _buildConfirmVehicleView() {
-    return Scaffold(
+    return AdaptiveActionPage(
       backgroundColor: AppColor.canvas,
+      centerWhenFits: false,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         systemOverlayStyle: SystemUiOverlayStyle.dark,
@@ -571,602 +589,622 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
             _stage = VehicleSetupStage.searchAndSelect;
           }),
         ),
-        title: const Text('Confirm Details',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 16,
-              color: AppColor.ink,
-            )),
+        title: Text(
+          'Confirm Details',
+          style: AppType.cardTitle.copyWith(fontWeight: FontWeight.w700),
+        ),
         centerTitle: true,
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Hero Vehicle Card with Integrated Tax Classification
-              Container(
-                decoration: BoxDecoration(
-                  color: AppColor.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColor.line, width: 1.2),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: AppColor.scrimSoft,
-                      blurRadius: 14,
-                      offset: Offset(0, 4),
-                    ),
-                  ],
-                ),
-                padding:
-                    const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
-                child: Column(
-                  children: [
-                    // Clean Vehicle Type Icon Circle
-                    Container(
-                      width: 50,
-                      height: 50,
-                      decoration: BoxDecoration(
-                        color: AppColor.surfaceSunken,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColor.line),
-                      ),
-                      child: Icon(
-                        _selectedVehicle.vehicleType.iconData,
-                        size: 25,
-                        color: AppColor.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      '${_selectedVehicle.make} ${_selectedVehicle.model}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 20,
-                        color: AppColor.ink,
-                        letterSpacing: -0.4,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    // Single Clean Body Type Pill (Minimalist & Focused)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColor.surfaceSunken,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColor.line),
-                      ),
-                      child: Text(
-                        _selectedVehicle.vehicleType.displayName,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColor.inkMuted,
-                          letterSpacing: -0.1,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 22),
+      bottomAction: TactilePrimaryButton(
+        label: 'Save & Continue',
+        trailingIcon: LucideIcons.arrowRight,
+        onPressed: () {
+          final cleanPlate = _regoController.text
+              .replaceAll(RegExp(r'\s+'), '')
+              .toUpperCase();
 
-              // Registration & Odometer Section (Directly Visible for ATO Compliance)
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AdaptiveRow(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Vehicle details',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColor.ink,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: AppColor.surfaceMuted,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AppColor.hairline),
-                        ),
-                        child: const Text(
-                          'ATO LOGBOOK',
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            letterSpacing: 0.5,
-                            color: AppColor.brand,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
+          if (cleanPlate.isNotEmpty &&
+              !RegExp(r'^[A-Z0-9]+$').hasMatch(cleanPlate)) {
+            HapticFeedback.heavyImpact();
+            setState(() => _regoError = 'Use only letters and numbers.');
+            return;
+          }
+          if (cleanPlate.isNotEmpty &&
+              (cleanPlate.length < 2 || cleanPlate.length > 7)) {
+            HapticFeedback.heavyImpact();
+            setState(() => _regoError =
+                'Australian plates must be 2 to 7 characters.');
+            return;
+          }
 
-                  // Rego Plate Section
-                  const Text(
-                    'Number plate',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppColor.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-                  // Plate Input Box with Integrated State Dropdown Button
-                  ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: _regoController,
-                    builder: (context, regoVal, _) {
-                      final hasPlate = regoVal.text.isNotEmpty;
-                      return Container(
-                        decoration: BoxDecoration(
-                          color: AppColor.surface,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: _regoError != null
-                                ? AppColor.critical
-                                : (hasPlate ? AppColor.ink : AppColor.line),
-                            width: _regoError != null || hasPlate ? 1.4 : 1.0,
-                          ),
-                        ),
-                        child: AdaptiveRow(
-                          children: [
-                            // State Selector inside plate box (Mini Menu with Optical Comfort)
-                            PopupMenuButton<String>(
-                              initialValue: _selectedState,
-                              tooltip: 'Select state',
-                              onSelected: (state) {
-                                HapticFeedback.selectionClick();
-                                setState(() => _selectedState = state);
-                              },
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                side: const BorderSide(color: AppColor.line),
-                              ),
-                              color: AppColor.surface,
-                              elevation: 4,
-                              itemBuilder: (context) {
-                                return AustralianVehicleCatalog.states
-                                    .map((st) {
-                                  return PopupMenuItem<String>(
-                                    value: st,
-                                    height: 38,
-                                    child: AdaptiveRow(
-                                      children: [
-                                        Text(
-                                          st,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: _selectedState == st
-                                                ? FontWeight.w800
-                                                : FontWeight.w500,
-                                            color: AppColor.ink,
-                                          ),
-                                        ),
-                                        if (_selectedState == st) ...[
-                                          const Spacer(),
-                                          const Icon(LucideIcons.check,
-                                              size: 14, color: AppColor.brand),
-                                        ],
-                                      ],
-                                    ),
-                                  );
-                                }).toList();
-                              },
-                              child: Container(
-                                constraints: const BoxConstraints(minWidth: 54),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 14),
-                                decoration: const BoxDecoration(
-                                  color: AppColor.surfaceSunken,
-                                  borderRadius: BorderRadius.horizontal(
-                                      left: Radius.circular(11)),
-                                ),
-                                child: AdaptiveRow(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      _selectedState ?? 'NSW',
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColor.ink,
-                                        letterSpacing: 0.5,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 5),
-                                    const Icon(
-                                      LucideIcons.chevronDown,
-                                      size: 13,
-                                      color: AppColor.inkMuted,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            // Inset Optical Seam Divider
-                            Container(
-                              width: 1,
-                              height: 24,
-                              color: AppColor.line,
-                            ),
-                            // Plate Text Input
-                            Expanded(
-                              child: TextField(
-                                controller: _regoController,
-                                textCapitalization:
-                                    TextCapitalization.characters,
-                                cursorColor: AppColor.ink,
-                                onChanged: (_) {
-                                  if (_regoError != null) {
-                                    setState(() => _regoError = null);
-                                  }
-                                },
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 15.5,
-                                    color: AppColor.ink,
-                                    letterSpacing: 1.0),
-                                decoration: const InputDecoration(
-                                  hintText: 'CQ84YK',
-                                  hintStyle: TextStyle(
-                                      color: AppColor.inkSubtle,
-                                      fontWeight: FontWeight.w400,
-                                      fontSize: 14.5,
-                                      letterSpacing: 0.5),
-                                  filled: false,
-                                  contentPadding: EdgeInsets.symmetric(
-                                      horizontal: 14, vertical: 14),
-                                  border: InputBorder.none,
-                                ),
-                              ),
-                            ),
-                            if (hasPlate)
-                              IconButton(
-                                icon: const Icon(Icons.clear,
-                                    size: 16, color: AppColor.inkSubtle),
-                                onPressed: () => _regoController.clear(),
-                              ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                  if (_regoError != null) ...[
-                    const SizedBox(height: 6),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: AdaptiveRow(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Icon(LucideIcons.circleAlert,
-                              size: 14, color: AppColor.critical),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              _regoError!,
-                              style: const TextStyle(
-                                  fontSize: 12,
-                                  height: 1.35,
-                                  color: AppColor.critical,
-                                  fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 18),
+          final rawOdo = _odometerController.text.replaceAll(',', '').trim();
+          if (rawOdo.isNotEmpty) {
+            final parsed = double.tryParse(rawOdo);
+            if (parsed == null || parsed <= 0) {
+              HapticFeedback.heavyImpact();
+              setState(
+                  () => _odometerError = 'Enter a valid odometer reading.');
+              return;
+            }
+            if (parsed > 1500000) {
+              HapticFeedback.heavyImpact();
+              setState(() => _odometerError =
+                  'Odometer reading cannot exceed 1,500,000 km.');
+              return;
+            }
+          }
 
-                  // Starting Odometer (Fintech Tax-Baseline Pattern)
-                  const Text('Opening odometer',
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColor.ink)),
-                  const SizedBox(height: 7),
-                  ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: _odometerController,
-                    builder: (context, odoVal, _) {
-                      final hasOdo = odoVal.text.isNotEmpty;
-                      return Container(
-                        decoration: BoxDecoration(
-                          color: AppColor.surface,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: _odometerError != null
-                                ? AppColor.critical
-                                : (hasOdo ? AppColor.ink : AppColor.line),
-                            width: _odometerError != null || hasOdo ? 1.4 : 1.0,
-                          ),
-                        ),
-                        child: TextField(
-                          controller: _odometerController,
-                          cursorColor: AppColor.ink,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                            _ThousandsSeparatorInputFormatter(),
-                          ],
-                          onChanged: (_) {
-                            if (_odometerError != null) {
-                              setState(() => _odometerError = null);
-                            }
-                          },
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15.5,
-                              color: AppColor.ink,
-                              fontFeatures: [FontFeature.tabularFigures()]),
-                          decoration: const InputDecoration(
-                            hintText: 'Enter start km',
-                            hintStyle: TextStyle(
-                                color: AppColor.inkSubtle,
-                                fontWeight: FontWeight.w400,
-                                fontSize: 14.5),
-                            prefixIcon: Icon(LucideIcons.gauge,
-                                size: 17, color: AppColor.inkSubtle),
-                            suffixText: 'km',
-                            suffixStyle: TextStyle(
-                                color: AppColor.inkSubtle,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13),
-                            filled: false,
-                            contentPadding: EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 14),
-                            border: InputBorder.none,
-                          ),
-                        ),
-                      );
-                    },
+          HapticFeedback.mediumImpact();
+          setState(() {
+            _regoError = null;
+            _odometerError = null;
+            _stage = VehicleSetupStage.taxMethod;
+          });
+        },
+      ),
+      bodyBuilder: (context, budget) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          S.xl,
+          budget.isCompact ? S.xs : S.sm,
+          S.xl,
+          S.xxl,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                color: AppColor.surface,
+                borderRadius: R.cardR,
+                border: Border.all(color: AppColor.line, width: 1.2),
+                boxShadow: const [
+                  BoxShadow(
+                    color: AppColor.scrimSoft,
+                    blurRadius: 12,
+                    offset: Offset(0, 3),
                   ),
-                  const SizedBox(height: 5),
-                  const Text(
-                    'Required for an ATO-compliant logbook. Can be updated before export.',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.35,
-                      color: AppColor.inkSubtle,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (_startOdometerPhotoPath == null)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        key: const Key('add_odometer_photo_button'),
-                        onPressed: _pickOdometerPhoto,
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColor.brand,
-                          minimumSize: const Size(48, 48),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 8),
-                        ),
-                        icon: const Icon(LucideIcons.camera, size: 17),
-                        label: const Text(
-                          'Add odometer photo proof (Optional)',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    Container(
-                      key: const Key('odometer_photo_attached_card'),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: AppColor.positiveTint,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColor.positive),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(LucideIcons.circleCheck,
-                              size: 18, color: AppColor.positiveStrong),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Photo Proof Attached',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColor.positiveStrong,
-                                  ),
-                                ),
-                                if (_startOdometerImageHash != null)
-                                  Text(
-                                    'SHA-256: ${_startOdometerImageHash!.substring(0, 16)}...',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontFamily: 'monospace',
-                                      color: AppColor.inkMuted,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            key: const Key('remove_odometer_photo_button'),
-                            icon: const Icon(LucideIcons.x,
-                                size: 16, color: AppColor.inkSubtle),
-                            onPressed: _removeOdometerPhoto,
-                            tooltip: 'Remove photo',
-                            constraints: const BoxConstraints(
-                                minWidth: 48, minHeight: 48),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (_odometerError != null) ...[
-                    const SizedBox(height: 6),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: AdaptiveRow(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Icon(LucideIcons.circleAlert,
-                              size: 14, color: AppColor.critical),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              _odometerError!,
-                              style: const TextStyle(
-                                  fontSize: 12,
-                                  height: 1.35,
-                                  color: AppColor.critical,
-                                  fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
                 ],
               ),
-              const SizedBox(height: 28),
-
-              // Tactile Primary Button
-              TactilePrimaryButton(
-                label: 'Save & Continue',
-                trailingIcon: LucideIcons.arrowRight,
+              padding: const EdgeInsets.symmetric(
+                  vertical: 14, horizontal: S.lg),
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: AppColor.ink,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      _selectedVehicle.vehicleType.iconData,
+                      size: 22,
+                      color: AppColor.surface,
+                    ),
+                  ),
+                  const SizedBox(width: S.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        DisplayTextClamp(
+                          child: Text(
+                            '${_selectedVehicle.make} ${_selectedVehicle.model}',
+                            style: AppType.bodyStrong.copyWith(
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _selectedVehicle.vehicleType.displayName,
+                          style: AppType.secondary.copyWith(
+                            color: AppColor.inkMuted,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: S.sm, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColor.brandTint,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: AppColor.brand.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Text(
+                      'ATO LOGBOOK',
+                      style: AppType.eyebrow.copyWith(
+                        letterSpacing: 0.5,
+                        color: AppColor.brand,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(height: budget.isCompact ? S.md : S.lg),
+            Container(
+              decoration: BoxDecoration(
+                color: AppColor.surface,
+                borderRadius: R.cardR,
+                border: Border.all(color: AppColor.line, width: 1.2),
+                boxShadow: const [
+                  BoxShadow(
+                    color: AppColor.scrimSoft,
+                    blurRadius: 12,
+                    offset: Offset(0, 3),
+                  ),
+                ],
+              ),
+              padding: const EdgeInsets.all(S.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Vehicle details',
+                    style: AppType.bodyStrong.copyWith(
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Number plate',
+                  style: AppType.secondary.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: AppColor.ink,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _regoController,
+                  builder: (context, regoVal, _) {
+                    final hasPlate = regoVal.text.isNotEmpty;
+                    return IntrinsicHeight(
+                      child: AdaptiveRow(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          PopupMenuButton<String>(
+                            initialValue: _selectedState,
+                            tooltip: 'Select state',
+                            onSelected: (state) {
+                              HapticFeedback.selectionClick();
+                              setState(() => _selectedState = state);
+                            },
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: const BorderSide(color: AppColor.line),
+                            ),
+                            color: AppColor.surface,
+                            elevation: 4,
+                            itemBuilder: (context) {
+                              return AustralianVehicleCatalog.states.map((st) {
+                                return PopupMenuItem<String>(
+                                  value: st,
+                                  height: 38,
+                                  child: AdaptiveRow(
+                                    children: [
+                                      Text(
+                                        st,
+                                        style: AppType.secondary.copyWith(
+                                          fontWeight: _selectedState == st
+                                              ? FontWeight.w800
+                                              : FontWeight.w500,
+                                          color: AppColor.ink,
+                                        ),
+                                      ),
+                                      if (_selectedState == st) ...[
+                                        const Spacer(),
+                                        const Icon(LucideIcons.check,
+                                            size: 14, color: AppColor.brand),
+                                      ],
+                                    ],
+                                  ),
+                                );
+                              }).toList();
+                            },
+                            child: Container(
+                              constraints: const BoxConstraints(minWidth: 74),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: S.md, vertical: 14),
+                              decoration: BoxDecoration(
+                                color: AppColor.surfaceSunken,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: AppColor.line,
+                                  width: 1.0,
+                                ),
+                              ),
+                              child: AdaptiveRow(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    _selectedState ?? 'NSW',
+                                    style: AppType.secondary.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColor.ink,
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  const Icon(
+                                    LucideIcons.chevronDown,
+                                    size: 13,
+                                    color: AppColor.inkMuted,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: AppColor.surface,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: _regoError != null
+                                      ? AppColor.critical
+                                      : (hasPlate
+                                          ? AppColor.ink
+                                          : AppColor.line),
+                                  width: _regoError != null || hasPlate
+                                      ? 1.4
+                                      : 1.0,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _regoController,
+                                      textCapitalization:
+                                          TextCapitalization.characters,
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.allow(
+                                            RegExp('[A-Za-z0-9]')),
+                                        LengthLimitingTextInputFormatter(7),
+                                        TextInputFormatter.withFunction(
+                                          (oldValue, newValue) =>
+                                              newValue.copyWith(
+                                            text: newValue.text.toUpperCase(),
+                                          ),
+                                        ),
+                                      ],
+                                      cursorColor: AppColor.ink,
+                                      onChanged: (_) {
+                                        if (_regoError != null) {
+                                          setState(() => _regoError = null);
+                                        }
+                                      },
+                                      style: AppType.cardTitle.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 1.0,
+                                      ),
+                                      decoration: InputDecoration(
+                                        hintText: 'e.g. CQ84YK',
+                                        hintStyle: AppType.body.copyWith(
+                                          color: AppColor.inkSubtle,
+                                          letterSpacing: 0.5,
+                                        ),
+                                        filled: false,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                                horizontal: 14, vertical: 14),
+                                        border: InputBorder.none,
+                                      ),
+                                    ),
+                                  ),
+                                  if (hasPlate)
+                                    IconButton(
+                                      icon: const Icon(Icons.clear,
+                                          size: 16, color: AppColor.inkSubtle),
+                                      onPressed: () => _regoController.clear(),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+                if (_regoError != null) ...[
+                  const SizedBox(height: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: AdaptiveRow(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(LucideIcons.circleAlert,
+                            size: 14, color: AppColor.critical),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _regoError!,
+                            style: AppType.secondary.copyWith(
+                              color: AppColor.critical,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 18),
+                Text(
+                  'Opening odometer',
+                  style: AppType.secondary.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: AppColor.ink,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _odometerController,
+                  builder: (context, odoVal, _) {
+                    final hasOdo = odoVal.text.isNotEmpty;
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: AppColor.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: _odometerError != null
+                              ? AppColor.critical
+                              : (hasOdo ? AppColor.ink : AppColor.line),
+                          width: _odometerError != null || hasOdo ? 1.4 : 1.0,
+                        ),
+                      ),
+                      child: TextField(
+                        controller: _odometerController,
+                        cursorColor: AppColor.ink,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          _ThousandsSeparatorInputFormatter(),
+                        ],
+                        onChanged: (_) {
+                          if (_odometerError != null) {
+                            setState(() => _odometerError = null);
+                          }
+                        },
+                        style: AppType.cardNumeric.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Enter start km',
+                          hintStyle: AppType.body.copyWith(
+                            color: AppColor.inkSubtle,
+                          ),
+                          prefixIcon: const Icon(LucideIcons.gauge,
+                              size: 17, color: AppColor.inkSubtle),
+                          suffixText: 'km',
+                          suffixStyle: AppType.secondary.copyWith(
+                            color: AppColor.inkSubtle,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          filled: false,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 14),
+                          border: InputBorder.none,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  'Required for an ATO-compliant logbook. Can be updated before export.',
+                  style: AppType.eyebrow.copyWith(
+                    color: AppColor.inkSubtle,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0,
+                  ),
+                ),
+                const SizedBox(height: S.sm),
+                if (_startOdometerPhotoPath == null)
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      key: const Key('add_odometer_photo_button'),
+                      onPressed: _pickOdometerPhoto,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColor.ink,
+                        backgroundColor: AppColor.surfaceSunken,
+                        side: const BorderSide(color: AppColor.line),
+                        shape: RoundedRectangleBorder(borderRadius: R.controlR),
+                        minimumSize: const Size(48, 46),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
+                      ),
+                      icon: const Icon(LucideIcons.camera,
+                          size: 17, color: AppColor.brand),
+                      label: Text(
+                        'Add odometer photo proof (Optional)',
+                        style: AppType.secondary.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: AppColor.ink,
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  Container(
+                    key: const Key('odometer_photo_attached_card'),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: S.md, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppColor.positiveTint,
+                      borderRadius: R.controlR,
+                      border: Border.all(color: AppColor.positive),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(LucideIcons.circleCheck,
+                            size: 18, color: AppColor.positiveStrong),
+                        const SizedBox(width: S.sm),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Photo Proof Attached',
+                                style: AppType.secondary.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColor.positiveStrong,
+                                ),
+                              ),
+                              if (_startOdometerImageHash != null)
+                                Text(
+                                  'SHA-256: ${_startOdometerImageHash!.substring(0, 16)}...',
+                                  style: AppType.eyebrow.copyWith(
+                                    fontFamily: 'monospace',
+                                    color: AppColor.inkMuted,
+                                    letterSpacing: 0,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          key: const Key('remove_odometer_photo_button'),
+                          icon: const Icon(LucideIcons.x,
+                              size: 16, color: AppColor.inkSubtle),
+                          onPressed: _removeOdometerPhoto,
+                          tooltip: 'Remove photo',
+                          constraints: const BoxConstraints(
+                              minWidth: 48, minHeight: 48),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_odometerError != null) ...[
+                  const SizedBox(height: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: AdaptiveRow(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(LucideIcons.circleAlert,
+                            size: 14, color: AppColor.critical),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _odometerError!,
+                            style: AppType.secondary.copyWith(
+                              color: AppColor.critical,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            ),
+            const SizedBox(height: S.lg),
+            Center(
+              child: TextButton(
                 onPressed: () {
-                  final cleanPlate = _regoController.text
-                      .replaceAll(RegExp(r'\s+'), '')
-                      .toUpperCase();
-
-                  if (cleanPlate.isNotEmpty &&
-                      !RegExp(r'^[A-Z0-9]+$').hasMatch(cleanPlate)) {
-                    HapticFeedback.heavyImpact();
-                    setState(
-                        () => _regoError = 'Use only letters and numbers.');
-                    return;
-                  }
-                  if (cleanPlate.isNotEmpty &&
-                      (cleanPlate.length < 2 || cleanPlate.length > 7)) {
-                    HapticFeedback.heavyImpact();
-                    setState(() => _regoError =
-                        'Australian plates must be 2 to 7 characters.');
-                    return;
-                  }
-
-                  final rawOdo =
-                      _odometerController.text.replaceAll(',', '').trim();
-                  if (rawOdo.isNotEmpty) {
-                    final parsed = double.tryParse(rawOdo);
-                    if (parsed == null || parsed <= 0) {
-                      HapticFeedback.heavyImpact();
-                      setState(() =>
-                          _odometerError = 'Enter a valid odometer reading.');
-                      return;
-                    }
-                    if (parsed > 1500000) {
-                      HapticFeedback.heavyImpact();
-                      setState(() => _odometerError =
-                          'Odometer reading cannot exceed 1,500,000 km.');
-                      return;
-                    }
-                  }
-
-                  HapticFeedback.mediumImpact();
+                  HapticFeedback.lightImpact();
                   setState(() {
                     _regoError = null;
                     _odometerError = null;
                     _stage = VehicleSetupStage.taxMethod;
                   });
                 },
-              ),
-              const SizedBox(height: 10),
-
-              // Explicit Skip Option for Zero-Friction Tradies
-              Center(
-                child: TextButton(
-                  onPressed: () {
-                    HapticFeedback.lightImpact();
-                    setState(() {
-                      _regoError = null;
-                      _odometerError = null;
-                      _stage = VehicleSetupStage.taxMethod;
-                    });
-                  },
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColor.inkSubtle,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  ),
-                  child: const Text(
-                    "I'll add plate & odometer later",
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppColor.inkSubtle,
-                    ),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColor.inkSubtle,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: S.lg, vertical: S.sm),
+                ),
+                child: Text(
+                  "I'll add plate & odometer later",
+                  style: AppType.secondary.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: AppColor.inkSubtle,
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
-              const AdaptiveRow(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(LucideIcons.shieldCheck,
-                      size: 13, color: Color(0xFF10B981)),
-                  SizedBox(width: 5.5),
-                  Text(
-                    'Saved on this device',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: AppColor.inkSubtle,
-                    ),
+            ),
+            const SizedBox(height: S.xs),
+            AdaptiveRow(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(LucideIcons.shieldCheck,
+                    size: 13, color: Color(0xFF10B981)),
+                const SizedBox(width: 5.5),
+                Text(
+                  'Saved on this device',
+                  style: AppType.eyebrow.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: AppColor.inkSubtle,
+                    letterSpacing: 0,
                   ),
-                ],
-              ),
-            ],
-          ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
 
-  // -------------------------------------------------------------
-  // STAGE 3: TAX METHOD SELECTION
-  // -------------------------------------------------------------
-  Widget _buildTaxMethodView() {
-    final previewVehicle = Vehicle(
-      id: 'preview',
-      make: _selectedVehicle.make,
-      model: _selectedVehicle.model,
-      vehicleType: _selectedVehicle.vehicleType,
+  AtoTaxRule _resolveTaxRule(BuildContext context) {
+    if (widget.taxRule != null) return widget.taxRule!;
+    try {
+      return Provider.of<AppState>(context).activeTaxRule;
+    } on ProviderNotFoundException {
+      return AppConstants.activeTaxRule;
+    }
+  }
+
+  static String _formatWholeNumber(double value) {
+    final digits = value.round().toString();
+    return digits.replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (_) => ',',
     );
+  }
+
+  Widget _buildTaxMethodView() {
+    final taxRule = _resolveTaxRule(context);
+    final rateCents = (taxRule.centsPerKmRate * 100).round();
+    final maxKmText = _formatWholeNumber(taxRule.centsPerKmMaxKm);
+    final maxClaimText = _formatWholeNumber(taxRule.maxCentsPerKmClaim);
+    final logbookWeeks = taxRule.logbookMinWeeks;
+    final logbookYears = taxRule.logbookValidityYears;
+
+    final previewVehicle = _buildPreviewVehicle();
+    final isUte = _selectedVehicle.vehicleType == VehicleType.ute;
     final isCar =
         VehicleClassificationEngine.isCarForTaxPurposes(previewVehicle);
     final allowedMethods =
         VehicleClassificationEngine.allowedTaxMethods(previewVehicle);
     if (!allowedMethods.contains(_selectedTaxMethod)) {
-      _selectedTaxMethod = allowedMethods.first;
-      _hasChosenTaxMethod = false;
+      _selectedTaxMethod = isCar ? TaxMethod.logbook : allowedMethods.first;
+      _autoCompareBoth = isCar;
+      _hasChosenTaxMethod = true;
     }
     final visibleMethods = isCar
         ? [TaxMethod.logbook, TaxMethod.centsPerKm]
         : [TaxMethod.actualExpenses];
 
-    return Scaffold(
+    return AdaptiveActionPage(
       backgroundColor: AppColor.canvas,
+      centerWhenFits: false,
       appBar: AppBar(
         backgroundColor: AppColor.canvas,
         systemOverlayStyle: SystemUiOverlayStyle.dark,
@@ -1180,120 +1218,183 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
               setState(() => _stage = VehicleSetupStage.confirmVehicle),
         ),
       ),
-      body: SafeArea(
-        bottom: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('How will you keep your records?',
-                style: TextStyle(
-                    fontSize: MediaQuery.textScalerOf(context).scale(1) > 1.3
-                        ? 18
-                        : 24,
-                    height: 1.2,
+      bottomAction: TactilePrimaryButton(
+        label: widget.includeBluetoothSetup
+            ? 'Continue to Auto-Track'
+            : 'Save vehicle',
+        trailingIcon: LucideIcons.arrowRight,
+        onPressed: !_hasChosenTaxMethod
+            ? null
+            : () {
+                HapticFeedback.mediumImpact();
+                if (!widget.includeBluetoothSetup) {
+                  _finishVehicleCreation();
+                  return;
+                }
+                setState(() => _stage = VehicleSetupStage.bluetoothLink);
+                _startBluetoothScan();
+              },
+      ),
+      bodyBuilder: (context, budget) {
+        final headerGap = budget.isCompact ? S.xs : S.xs;
+        final sectionGap = budget.isCompact ? S.sm : S.md;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            S.xl,
+            0,
+            S.xl,
+            S.sm,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DisplayTextClamp(
+                child: Text(
+                  isCar
+                      ? 'Maximise your ATO claim'
+                      : 'Your vehicle uses actual costs',
+                  style: AppType.title.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: AppColor.ink,
-                    letterSpacing: -0.5)),
-            const SizedBox(height: 12),
-            const Text('Select one to continue.',
-                style: TextStyle(
-                    fontSize: 14, height: 1.5, color: AppColor.inkMuted)),
-            const SizedBox(height: 24),
-            if (!isCar) ...[
+                    letterSpacing: -0.5,
+                  ),
+                ),
+              ),
+              SizedBox(height: headerGap),
               Text(
-                  VehicleClassificationEngine.disqualificationReason(
-                          previewVehicle) ??
-                      'This vehicle uses actual expenses rather than the car expense methods.',
-                  style: const TextStyle(
-                      fontSize: 14, height: 1.5, color: AppColor.inkMuted)),
-              const SizedBox(height: 16),
-            ],
-            for (var i = 0; i < visibleMethods.length; i++) ...[
-              if (i > 0) const SizedBox(height: 12),
-              TaxOptionCard(
-                method: visibleMethods[i],
-                isSelected: _hasChosenTaxMethod &&
-                    _selectedTaxMethod == visibleMethods[i],
-                onSelect: () => setState(() {
-                  _selectedTaxMethod = visibleMethods[i];
-                  _hasChosenTaxMethod = true;
-                }),
+                isCar
+                    ? 'We track both ATO methods and compare them at tax time.'
+                    : _nonCarSubtitle(isUte),
+                style: AppType.secondary.copyWith(color: AppColor.inkMuted),
+              ),
+              SizedBox(height: sectionGap),
+              for (var i = 0; i < visibleMethods.length; i++) ...[
+                if (i > 0) const SizedBox(height: S.sm),
+                TaxOptionCard(
+                  method: visibleMethods[i],
+                  titleOverride: switch (visibleMethods[i]) {
+                    TaxMethod.logbook when isCar => 'Logbook method',
+                    TaxMethod.centsPerKm => 'Cents per kilometre',
+                    TaxMethod.actualExpenses => 'Actual costs method',
+                    _ => null,
+                  },
+                  badgeOverride: switch (visibleMethods[i]) {
+                    TaxMethod.logbook when isCar => 'Recommended',
+                    TaxMethod.actualExpenses => 'No car limit',
+                    _ => null,
+                  },
+                  metricLabel: switch (visibleMethods[i]) {
+                    TaxMethod.logbook when isCar =>
+                      'No claim cap · Valid $logbookYears years',
+                    TaxMethod.centsPerKm =>
+                      'Capped at \$$maxClaimText/yr · ${rateCents}c/km',
+                    TaxMethod.actualExpenses =>
+                      'No claim cap · Actual running costs',
+                    _ => null,
+                  },
+                  subtitleOverride: switch (visibleMethods[i]) {
+                    TaxMethod.logbook when isCar =>
+                      'Claim your business-use percentage of actual car costs (fuel, rego) with a $logbookWeeks-week logbook.',
+                    TaxMethod.centsPerKm =>
+                      'Claim a flat rate up to $maxKmText km/yr without expense receipts. Suits occasional driving.',
+                    TaxMethod.actualExpenses =>
+                      'Claim the business-use portion of actual running costs (fuel, rego, insurance, servicing, loan interest, depreciation). Keep receipts and trip records.',
+                    _ => null,
+                  },
+                  isSelected: _hasChosenTaxMethod &&
+                      _selectedTaxMethod == visibleMethods[i],
+                  onSelect: () => setState(() {
+                    _selectedTaxMethod = visibleMethods[i];
+                    _autoCompareBoth =
+                        isCar && visibleMethods[i] == TaxMethod.logbook;
+                    _hasChosenTaxMethod = true;
+                  }),
+                ),
+              ],
+              if (isUte) ...[
+                const SizedBox(height: S.sm),
+                const Divider(height: 1, color: AppColor.hairline),
+                const SizedBox(height: S.xs),
+                Container(
+                  decoration: BoxDecoration(
+                    color: _isOverOneTonnePayload
+                        ? AppColor.brandTint
+                        : AppColor.surfaceMuted,
+                    borderRadius: R.controlR,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: S.md,
+                    vertical: S.xs,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Icon(
+                        LucideIcons.truck,
+                        size: 18,
+                        color: _isOverOneTonnePayload
+                            ? AppColor.brand
+                            : AppColor.inkSubtle,
+                      ),
+                      const SizedBox(width: S.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '1 tonne or more payload?',
+                              style: AppType.secondary.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: AppColor.ink,
+                              ),
+                            ),
+                            Text(
+                              'Payload 1t+ (not towing) uses actual costs only.',
+                              style: AppType.secondary.copyWith(
+                                color: AppColor.inkMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: S.sm),
+                      Switch.adaptive(
+                        key: const Key('ute_one_tonne_payload_toggle'),
+                        activeTrackColor: AppColor.brand,
+                        value: _isOverOneTonnePayload,
+                        onChanged: (value) {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _isOverOneTonnePayload = value;
+                            _syncTaxMethodDefaultsForVehicle();
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: S.sm),
+              Text(
+                'You can change this anytime in Vehicle Settings.',
+                textAlign: TextAlign.center,
+                style: AppType.secondary.copyWith(color: AppColor.inkSubtle),
               ),
             ],
-            const SizedBox(height: 16),
-            const Text('You can change this later in vehicle settings.',
-                style: TextStyle(
-                    fontSize: 14, height: 1.5, color: AppColor.inkMuted)),
-            const SizedBox(height: 16),
-            ExpansionTile(
-              key: ValueKey('method-details-${isCar ? 'car' : 'commercial'}'),
-              initiallyExpanded: false,
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(bottom: 16),
-              title:
-                  Text(isCar ? 'Compare methods' : 'What records do I need?'),
-              children: [
-                if (isCar) ...[
-                  _methodRecordDetails('Logbook', [
-                    'Trips: a representative logbook for at least 12 continuous weeks.',
-                    'Also keep: odometer readings and expense records.',
-                  ]),
-                  const Divider(height: 24, color: AppColor.hairline),
-                  _methodRecordDetails('Cents per kilometre', [
-                    'Trips: work kilometres and how you calculated them.',
-                    'Claim limit: 5,000 business km per car per income year.',
-                  ]),
-                ] else
-                  _methodRecordDetails('Actual expenses', [
-                    'Keep: expense records and evidence of business use.',
-                    'Record how you worked out the work-related share.',
-                  ]),
-              ],
-            ),
-          ]),
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-        child: TactilePrimaryButton(
-          label: widget.includeBluetoothSetup
-              ? 'Continue to Auto-Track'
-              : 'Save vehicle',
-          trailingIcon: LucideIcons.arrowRight,
-          onPressed: !_hasChosenTaxMethod
-              ? null
-              : () {
-                  HapticFeedback.mediumImpact();
-                  if (!widget.includeBluetoothSetup) {
-                    _finishVehicleCreation();
-                    return;
-                  }
-                  setState(() => _stage = VehicleSetupStage.bluetoothLink);
-                  _startBluetoothScan();
-                },
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
-  Widget _methodRecordDetails(String title, List<String> records) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(title,
-              style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColor.ink)),
-          for (final record in records) ...[
-            const SizedBox(height: 8),
-            Text(record,
-                style: const TextStyle(
-                    fontSize: 14, height: 1.5, color: AppColor.inkMuted)),
-          ],
-        ],
-      );
+  String _nonCarSubtitle(bool isUte) {
+    if (isUte && _isOverOneTonnePayload) {
+      return 'Vehicles designed to carry 1 tonne or more are not classed as cars by the ATO, so car methods like Cents per kilometre do not apply.';
+    }
+    if (_selectedVehicle.vehicleType == VehicleType.truck) {
+      return 'Trucks are not classed as cars by the ATO, so car methods like Cents per kilometre do not apply.';
+    }
+    return 'This vehicle is not classed as a car by the ATO, so car methods like Cents per kilometre do not apply.';
+  }
 
   Widget _buildBluetoothLinkView() {
     if (_btScanSub == null && !_isBtScanning) {
@@ -1306,8 +1407,9 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
       });
     }
 
-    return Scaffold(
+    return AdaptiveActionPage(
       backgroundColor: AppColor.canvas,
+      centerWhenFits: false,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         systemOverlayStyle: SystemUiOverlayStyle.dark,
@@ -1325,384 +1427,345 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
             });
           },
         ),
-        title: const Text('Car Bluetooth',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 16,
-              color: AppColor.ink,
-            )),
+        title: Text(
+          'Car Bluetooth',
+          style: AppType.cardTitle.copyWith(fontWeight: FontWeight.w700),
+        ),
         centerTitle: true,
       ),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight - 32,
+      bottomAction: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TactilePrimaryButton(
+            label: 'Save car connection',
+            onPressed: _finishVehicleCreation,
+          ),
+          const SizedBox(height: S.xs),
+          Center(
+            child: TextButton(
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                _selectedBluetoothDevice = null;
+                _finishVehicleCreation();
+              },
+              child: Text(
+                "I'm not in my car right now (Skip)",
+                style: AppType.secondary.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: AppColor.inkSubtle,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Header Vehicle & Radar Card
-                        Container(
+              ),
+            ),
+          ),
+        ],
+      ),
+      bodyBuilder: (context, budget) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          S.xl,
+          budget.isCompact ? S.xs : S.sm,
+          S.xl,
+          S.xxl,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                color: AppColor.surface,
+                borderRadius: R.cardR,
+                border: Border.all(color: AppColor.line, width: 1.2),
+                boxShadow: const [
+                  BoxShadow(
+                    color: AppColor.scrimSoft,
+                    blurRadius: 14,
+                    offset: Offset(0, 4),
+                  ),
+                ],
+              ),
+              padding: EdgeInsets.symmetric(
+                vertical: budget.isCompact ? S.lg : S.xxl,
+                horizontal: S.lg,
+              ),
+              child: Column(
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.center,
+                    children: [
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: AppColor.surfaceSunken,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppColor.line),
+                        ),
+                        child: Icon(
+                          _selectedVehicle.vehicleType.iconData,
+                          size: 28,
+                          color: AppColor.ink,
+                        ),
+                      ),
+                      Positioned(
+                        bottom: -2,
+                        right: -2,
+                        child: Container(
+                          padding: const EdgeInsets.all(S.xs),
                           decoration: BoxDecoration(
-                            color: AppColor.surface,
-                            borderRadius: BorderRadius.circular(16),
-                            border:
-                                Border.all(color: AppColor.line, width: 1.2),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: AppColor.scrimSoft,
-                                blurRadius: 14,
-                                offset: Offset(0, 4),
-                              ),
-                            ],
+                            color: AppColor.ink,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                                color: AppColor.surface, width: 2),
                           ),
-                          padding: const EdgeInsets.symmetric(
-                              vertical: 24, horizontal: 16),
-                          child: Column(
-                            children: [
-                              Stack(
-                                clipBehavior: Clip.none,
-                                alignment: Alignment.center,
-                                children: [
-                                  Container(
-                                    width: 56,
-                                    height: 56,
-                                    decoration: BoxDecoration(
-                                      color: AppColor.surfaceSunken,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(color: AppColor.line),
-                                    ),
-                                    child: Icon(
-                                      _selectedVehicle.vehicleType.iconData,
-                                      size: 28,
-                                      color: AppColor.ink,
-                                    ),
-                                  ),
-                                  Positioned(
-                                    bottom: -2,
-                                    right: -2,
-                                    child: Container(
-                                      padding: const EdgeInsets.all(4),
-                                      decoration: BoxDecoration(
-                                        color: AppColor.ink,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                            color: AppColor.surface, width: 2),
-                                      ),
-                                      child: const Icon(
-                                        LucideIcons.bluetooth,
-                                        size: 11,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 14),
-                              Text(
-                                'Connect to ${_selectedVehicle.make} ${_selectedVehicle.model}',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 20,
-                                  color: AppColor.ink,
-                                  letterSpacing: -0.4,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'Auto-detect work trips the moment you get in your car.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  color: AppColor.inkMuted,
-                                  height: 1.4,
-                                ),
-                              ),
-                            ],
+                          child: const Icon(
+                            LucideIcons.bluetooth,
+                            size: 11,
+                            color: Colors.white,
                           ),
                         ),
-                        const SizedBox(height: 24),
-
-                        // Bluetooth Discovered Devices or Scanning Placeholder
-                        if (_discoveredDevices.isNotEmpty) ...[
-                          AdaptiveRow(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'NEARBY BLUETOOTH DEVICES',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColor.inkSubtle,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                              if (_isBtScanning)
-                                const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: AppColor.inkSubtle,
-                                  ),
-                                )
-                              else
-                                GestureDetector(
-                                  onTap: _startBluetoothScan,
-                                  child: const AdaptiveRow(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(LucideIcons.refreshCw,
-                                          size: 12, color: AppColor.inkSubtle),
-                                      SizedBox(width: 4),
-                                      Text(
-                                        'Rescan',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColor.inkSubtle,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Material(
-                            color: AppColor.surface,
-                            clipBehavior: Clip.antiAlias,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              side: const BorderSide(color: AppColor.line),
-                            ),
-                            child: ListView.separated(
-                              padding: EdgeInsets.zero,
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              itemCount: _discoveredDevices.length,
-                              separatorBuilder: (_, __) => const Divider(
-                                  height: 1, color: AppColor.hairline),
-                              itemBuilder: (ctx, idx) {
-                                final dev = _discoveredDevices[idx];
-                                final isSelected =
-                                    _selectedBluetoothDevice == dev.name;
-                                final isRecommended = HardwareBluetoothService()
-                                    .isRecommendedForVehicle(
-                                        dev, _selectedVehicle.make);
-                                return ListTile(
-                                  contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 6),
-                                  leading: Container(
-                                    width: 40,
-                                    height: 40,
-                                    decoration: BoxDecoration(
-                                      color: isSelected
-                                          ? AppColor.surfaceNavy
-                                          : isRecommended
-                                              ? const Color(0xFFEFF6FF)
-                                              : AppColor.surfaceSunken,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: isSelected
-                                            ? AppColor.surfaceNavy
-                                            : isRecommended
-                                                ? const Color(0xFF93C5FD)
-                                                : AppColor.line,
-                                      ),
-                                    ),
-                                    child: Icon(
-                                      dev.isAudioRoute
-                                          ? LucideIcons.speaker
-                                          : LucideIcons.bluetooth,
-                                      size: 18,
-                                      color: isSelected
-                                          ? Colors.white
-                                          : isRecommended
-                                              ? const Color(0xFF2563EB)
-                                              : AppColor.ink,
-                                    ),
-                                  ),
-                                  title: AdaptiveRow(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          dev.name,
-                                          style: TextStyle(
-                                            fontWeight: isSelected
-                                                ? FontWeight.w800
-                                                : FontWeight.w600,
-                                            fontSize: 14.5,
-                                            color: AppColor.ink,
-                                          ),
-                                        ),
-                                      ),
-                                      if (isRecommended)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 7, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFEFF6FF),
-                                            borderRadius:
-                                                BorderRadius.circular(6),
-                                            border: Border.all(
-                                                color: const Color(0xFFBFDBFE)),
-                                          ),
-                                          child: const Text(
-                                            'Matched',
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w700,
-                                              color: Color(0xFF2563EB),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  subtitle: Text(
-                                    dev.isAudioRoute
-                                        ? 'Active Car Audio / CarPlay'
-                                        : isRecommended
-                                            ? 'Recommended for ${_selectedVehicle.make}'
-                                            : 'Bluetooth Device',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: isRecommended
-                                          ? const Color(0xFF2563EB)
-                                          : AppColor.inkSubtle,
-                                      fontWeight: isRecommended
-                                          ? FontWeight.w600
-                                          : FontWeight.normal,
-                                    ),
-                                  ),
-                                  trailing: Icon(
-                                    isSelected
-                                        ? Icons.check_circle_rounded
-                                        : Icons.radio_button_off_rounded,
-                                    size: 20,
-                                    color: isSelected
-                                        ? AppColor.brand
-                                        : AppColor.line,
-                                  ),
-                                  onTap: () {
-                                    HapticFeedback.selectionClick();
-                                    setState(() {
-                                      _selectedBluetoothDevice = dev.name;
-                                    });
-                                  },
-                                );
-                              },
-                            ),
-                          ),
-                        ] else ...[
-                          // Continuous Active Radar State - never drops to dead "No Bluetooth devices found" box
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                vertical: 28, horizontal: 20),
-                            decoration: BoxDecoration(
-                              color: AppColor.surface,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: AppColor.line),
-                            ),
-                            child: Column(
-                              children: [
-                                Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    Container(
-                                      width: 52,
-                                      height: 52,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: AppColor.brand
-                                            .withValues(alpha: 0.08),
-                                      ),
-                                    ),
-                                    const SizedBox(
-                                      width: 28,
-                                      height: 28,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.5,
-                                        color: AppColor.brand,
-                                      ),
-                                    ),
-                                    const Icon(
-                                      LucideIcons.bluetooth,
-                                      size: 16,
-                                      color: AppColor.brand,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 16),
-                                const Text(
-                                  'Listening for your car...',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColor.ink,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                const Text(
-                                  'Turn on your car ignition or audio.\nDiscovered devices will appear automatically.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: AppColor.inkSubtle,
-                                    height: 1.4,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  DisplayTextClamp(
+                    child: Text(
+                      'Connect to ${_selectedVehicle.make} ${_selectedVehicle.model}',
+                      textAlign: TextAlign.center,
+                      style: AppType.titleSmall.copyWith(
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.4,
+                      ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                  ),
+                  const SizedBox(height: S.sm),
+                  Text(
+                    'Auto-detect work trips the moment you get in your car.',
+                    textAlign: TextAlign.center,
+                    style: AppType.secondary.copyWith(
+                      color: AppColor.inkMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(height: budget.isCompact ? S.lg : S.xxl),
+            if (_discoveredDevices.isNotEmpty) ...[
+              AdaptiveRow(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'NEARBY BLUETOOTH DEVICES',
+                    style: AppType.eyebrow.copyWith(
+                      color: AppColor.inkSubtle,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                  if (_isBtScanning)
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColor.inkSubtle,
+                      ),
+                    )
+                  else
+                    GestureDetector(
+                      onTap: _startBluetoothScan,
+                      child: AdaptiveRow(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          TactilePrimaryButton(
-                            label: 'Save car connection',
-                            onPressed: _finishVehicleCreation,
-                          ),
-                          const SizedBox(height: 8),
-                          Center(
-                            child: TextButton(
-                              onPressed: () {
-                                HapticFeedback.selectionClick();
-                                _selectedBluetoothDevice = null;
-                                _finishVehicleCreation();
-                              },
-                              child: const Text(
-                                "I'm not in my car right now (Skip)",
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColor.inkSubtle,
-                                ),
-                              ),
+                          const Icon(LucideIcons.refreshCw,
+                              size: 12, color: AppColor.inkSubtle),
+                          const SizedBox(width: S.xs),
+                          Text(
+                            'Rescan',
+                            style: AppType.eyebrow.copyWith(
+                              color: AppColor.inkSubtle,
+                              letterSpacing: 0,
                             ),
                           ),
                         ],
                       ),
                     ),
+                ],
+              ),
+              const SizedBox(height: S.sm),
+              Material(
+                color: AppColor.surface,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: R.cardR,
+                  side: const BorderSide(color: AppColor.line),
+                ),
+                child: ListView.separated(
+                  padding: EdgeInsets.zero,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: _discoveredDevices.length,
+                  separatorBuilder: (_, __) =>
+                      const Divider(height: 1, color: AppColor.hairline),
+                  itemBuilder: (ctx, idx) {
+                    final dev = _discoveredDevices[idx];
+                    final isSelected = _selectedBluetoothDevice == dev.name;
+                    final isRecommended = HardwareBluetoothService()
+                        .isRecommendedForVehicle(dev, _selectedVehicle.make);
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: S.lg, vertical: 6),
+                      leading: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? AppColor.surfaceNavy
+                              : isRecommended
+                                  ? const Color(0xFFEFF6FF)
+                                  : AppColor.surfaceSunken,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isSelected
+                                ? AppColor.surfaceNavy
+                                : isRecommended
+                                    ? const Color(0xFF93C5FD)
+                                    : AppColor.line,
+                          ),
+                        ),
+                        child: Icon(
+                          dev.isAudioRoute
+                              ? LucideIcons.speaker
+                              : LucideIcons.bluetooth,
+                          size: 18,
+                          color: isSelected
+                              ? Colors.white
+                              : isRecommended
+                                  ? const Color(0xFF2563EB)
+                                  : AppColor.ink,
+                        ),
+                      ),
+                      title: AdaptiveRow(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              dev.name,
+                              style: AppType.cardTitle.copyWith(
+                                fontWeight: isSelected
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (isRecommended)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: S.xxs),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEFF6FF),
+                                borderRadius: BorderRadius.circular(6),
+                                border:
+                                    Border.all(color: const Color(0xFFBFDBFE)),
+                              ),
+                              child: Text(
+                                'Matched',
+                                style: AppType.eyebrow.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF2563EB),
+                                  letterSpacing: 0,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      subtitle: Text(
+                        dev.isAudioRoute
+                            ? 'Active Car Audio / CarPlay'
+                            : isRecommended
+                                ? 'Recommended for ${_selectedVehicle.make}'
+                                : 'Bluetooth Device',
+                        style: AppType.secondary.copyWith(
+                          color: isRecommended
+                              ? const Color(0xFF2563EB)
+                              : AppColor.inkSubtle,
+                          fontWeight: isRecommended
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
+                      ),
+                      trailing: Icon(
+                        isSelected
+                            ? Icons.check_circle_rounded
+                            : Icons.radio_button_off_rounded,
+                        size: 20,
+                        color: isSelected ? AppColor.brand : AppColor.line,
+                      ),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() {
+                          _selectedBluetoothDevice = dev.name;
+                        });
+                      },
+                    );
+                  },
+                ),
+              ),
+            ] else ...[
+              Container(
+                padding: const EdgeInsets.symmetric(
+                    vertical: 28, horizontal: S.xl),
+                decoration: BoxDecoration(
+                  color: AppColor.surface,
+                  borderRadius: R.cardR,
+                  border: Border.all(color: AppColor.line),
+                ),
+                child: Column(
+                  children: [
+                    Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Container(
+                          width: 52,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: AppColor.brand.withValues(alpha: 0.08),
+                          ),
+                        ),
+                        const SizedBox(
+                          width: 28,
+                          height: 28,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: AppColor.brand,
+                          ),
+                        ),
+                        const Icon(
+                          LucideIcons.bluetooth,
+                          size: 16,
+                          color: AppColor.brand,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: S.lg),
+                    Text(
+                      'Listening for your car...',
+                      textAlign: TextAlign.center,
+                      style: AppType.cardTitle
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Turn on your car ignition or audio.\nDiscovered devices will appear automatically.',
+                      textAlign: TextAlign.center,
+                      style: AppType.secondary.copyWith(
+                        color: AppColor.inkSubtle,
+                      ),
+                    ),
                   ],
                 ),
               ),
-            );
-          },
+            ],
+          ],
         ),
       ),
     );
@@ -1722,13 +1785,11 @@ class _ThousandsSeparatorInputFormatter extends TextInputFormatter {
       return newValue.copyWith(text: '');
     }
 
-    // Strip non-digits
     final cleanText = newValue.text.replaceAll(RegExp(r'[^\d]'), '');
     if (cleanText.isEmpty) {
       return newValue.copyWith(text: '');
     }
 
-    // Format with commas from right to left
     final buffer = StringBuffer();
     final len = cleanText.length;
     for (int i = 0; i < len; i++) {

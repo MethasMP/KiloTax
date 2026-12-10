@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../data/models/vehicle.dart';
 import '../../core/theme/app_color.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Presentation widget responsible for rendering vehicle brand monogram badges
 /// and clean geometric typography (Apple Wallet / Linear style).
@@ -124,13 +125,22 @@ class VehicleRenderWidget extends StatelessWidget {
             ),
             if (w >= 48) ...[
               const SizedBox(width: 4),
-              Text(
-                monogram,
-                style: TextStyle(
-                  fontSize: (h * 0.36).clamp(10.0, 16.0),
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                  letterSpacing: 0.4,
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    monogram,
+                    style: (h >= 40
+                            ? AppType.cardTitle
+                            : h >= 34
+                                ? AppType.secondary
+                                : AppType.eyebrow)
+                        .copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
                 ),
               ),
             ],

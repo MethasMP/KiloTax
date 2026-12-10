@@ -6,13 +6,20 @@ import '../../../state/app_state.dart';
 class WorkflowTripEditor extends StatefulWidget {
   final AppState appState;
   final Trip trip;
+  final bool chooseBusiness;
   const WorkflowTripEditor(
-      {super.key, required this.appState, required this.trip});
+      {super.key,
+      required this.appState,
+      required this.trip,
+      this.chooseBusiness = false});
 
   static Future<void> show(BuildContext context,
-          {required AppState appState, required Trip trip}) =>
+          {required AppState appState,
+          required Trip trip,
+          bool chooseBusiness = false}) =>
       Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => WorkflowTripEditor(appState: appState, trip: trip)));
+          builder: (_) => WorkflowTripEditor(
+              appState: appState, trip: trip, chooseBusiness: chooseBusiness)));
 
   @override
   State<WorkflowTripEditor> createState() => _WorkflowTripEditorState();
@@ -39,13 +46,15 @@ class _WorkflowTripEditorState extends State<WorkflowTripEditor> {
         TextEditingController(text: trip.businessDistanceKm.toStringAsFixed(2));
     _reason = TextEditingController(
         text: trip.review['allocationReason'] as String? ?? '');
-    _use = trip.isMixed
-        ? 'Mixed'
-        : trip.isBusiness
-            ? 'Business'
-            : trip.classification == TripClassification.personal
-                ? 'Personal'
-                : 'Not sure';
+    _use = widget.chooseBusiness && !trip.isMixed
+        ? 'Business'
+        : trip.isMixed
+            ? 'Mixed'
+            : trip.isBusiness
+                ? 'Business'
+                : trip.classification == TripClassification.personal
+                    ? 'Personal'
+                    : 'Not sure';
     _job = trip.jobId;
   }
 

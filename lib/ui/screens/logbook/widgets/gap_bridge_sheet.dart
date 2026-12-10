@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import '../../../../core/theme/app_color.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_space.dart';
@@ -6,6 +7,7 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../services/tracking/odometer_gap_reconciler.dart';
 import '../../../../state/app_state.dart';
+import '../../../widgets/app_bottom_sheet.dart';
 import '../logbook_trip_entry_screen.dart';
 
 class GapBridgeSheet extends StatelessWidget {
@@ -16,16 +18,12 @@ class GapBridgeSheet extends StatelessWidget {
       {required AppState appState}) async {
     final gap = appState.findFirstOdometerGap();
     if (gap == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('No unrecorded odometer gaps to review.')));
+      AppToast.show(context, 'No odometer gaps to review.', isError: false);
       return false;
     }
-    final proceed = await showModalBottomSheet<bool>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
+    final proceed = await AppBottomSheet.show<bool>(
+        context,
         backgroundColor: AppColor.surface,
-        shape: RoundedRectangleBorder(borderRadius: R.sheetTopR),
         builder: (_) => GapBridgeSheet(gap: gap));
     if (proceed != true || !context.mounted) return false;
     if (appState.primaryVehicle?.id != gap.vehicleId ||
@@ -34,9 +32,7 @@ class GapBridgeSheet extends StatelessWidget {
             startOdo: gap.startOdo,
             endOdo: gap.endOdo,
             legacyTripId: gap.legacyTripId)) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text(
-              'This gap has changed. Open the latest odometer record to review it.')));
+      AppToast.show(context, 'Gap changed. Reopen latest record.', isError: true);
       return false;
     }
     final legacy = appState.trips.where((t) => t.id == gap.legacyTripId);

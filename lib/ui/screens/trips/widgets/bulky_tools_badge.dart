@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_typography.dart';
 import '../../../widgets/adaptive_row.dart';
+import '../../../widgets/app_bottom_sheet.dart';
 
 /// Prominent ATO s 8-1 Bulky Tools badge & explanatory sheet.
 /// Meets ATO TR 2021/1 and ITAA 1997 s 8-1 travel deduction substantiation.
@@ -21,10 +23,8 @@ class BulkyToolsBadge extends StatelessWidget {
   });
 
   static void showAtoExplanationSheet(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+    AppBottomSheet.show<void>(
+      context,
       builder: (ctx) => const _BulkyToolsExplanationModal(),
     );
   }
@@ -58,8 +58,7 @@ class BulkyToolsBadge extends StatelessWidget {
           const SizedBox(width: 5.0),
           Text(
             label,
-            style: TextStyle(
-              fontSize: compact ? 11.0 : 12.5,
+            style: (compact ? AppType.navLabel : AppType.secondary).copyWith(
               fontWeight: FontWeight.w700,
               color: AppColor.positiveInk,
               letterSpacing: -0.1,
@@ -154,23 +153,19 @@ class _BulkyToolsExplanationModal extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'ATO Section 8-1 Exemption',
-                        style: TextStyle(
-                          fontSize: 18,
+                        style: AppType.section.copyWith(
                           fontWeight: FontWeight.w700,
-                          color: AppColor.ink,
                         ),
                       ),
                       Text(
                         'ITAA 1997 s 8-1 & ATO Ruling TR 2021/1',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColor.inkMuted,
+                        style: AppType.navLabel.copyWith(
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -195,24 +190,22 @@ class _BulkyToolsExplanationModal extends StatelessWidget {
                   width: 1,
                 ),
               ),
-              child: const Column(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'Why This Commute Is 100% Tax Deductible',
-                    style: TextStyle(
-                      fontSize: 14,
+                    style: AppType.bodyStrong.copyWith(
                       fontWeight: FontWeight.w700,
                       color: AppColor.positiveInk,
                     ),
                   ),
-                  SizedBox(height: 6),
+                  const SizedBox(height: 6),
                   Text(
                     'Under ordinary ATO rules, travel between home and a work site is treated as private and cannot be claimed. '
                     'However, under ITAA 1997 s 8-1 (supported by Vogt\'s Case 75 ATC 4073 and ATO TR 2021/1 §27), '
                     'home-to-work travel becomes fully tax-deductible when you carry bulky tools or equipment necessary for your trade duties and no secure lockup is available on site.',
-                    style: TextStyle(
-                      fontSize: 13,
+                    style: AppType.secondary.copyWith(
                       height: 1.45,
                       color: AppColor.ink,
                     ),
@@ -221,12 +214,10 @@ class _BulkyToolsExplanationModal extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
+            Text(
               'Statutory Audit Criteria',
-              style: TextStyle(
-                fontSize: 15,
+              style: AppType.cardTitle.copyWith(
                 fontWeight: FontWeight.w700,
-                color: AppColor.ink,
               ),
             ),
             const SizedBox(height: 10),
@@ -254,14 +245,18 @@ class _BulkyToolsExplanationModal extends StatelessWidget {
                 color: AppColor.surfaceSunken,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(LucideIcons.fileSpreadsheet, size: 18, color: AppColor.brand),
-                  SizedBox(width: 10),
+                  const Icon(LucideIcons.fileSpreadsheet,
+                      size: 18, color: AppColor.brand),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       'KiloClaim logs GPS coordinates, vehicle registration, and bulky tools flags directly into your accountant-ready export pack.',
-                      style: TextStyle(fontSize: 12, color: AppColor.inkMuted, height: 1.35),
+                      style: AppType.navLabel.copyWith(
+                        fontWeight: FontWeight.w400,
+                        height: 1.35,
+                      ),
                     ),
                   ),
                 ],
@@ -313,8 +308,7 @@ class _BulkyToolsExplanationModal extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: const TextStyle(
-                  fontSize: 13,
+                style: AppType.secondary.copyWith(
                   fontWeight: FontWeight.w600,
                   color: AppColor.ink,
                 ),
@@ -322,9 +316,8 @@ class _BulkyToolsExplanationModal extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 desc,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColor.inkMuted,
+                style: AppType.navLabel.copyWith(
+                  fontWeight: FontWeight.w400,
                   height: 1.35,
                 ),
               ),

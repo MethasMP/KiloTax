@@ -1,14 +1,15 @@
 import '../../../widgets/adaptive_row.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
-import '../../../../core/constants/app_constants.dart';
 import '../../../../data/models/vehicle.dart';
 import '../../../../state/app_state.dart';
 import '../../../widgets/legal_document_sheet.dart';
 import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_typography.dart';
 
 class ValueFirstGateScreen extends StatefulWidget {
   final Vehicle vehicle;
@@ -39,16 +40,20 @@ class _ValueFirstGateScreenState extends State<ValueFirstGateScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Authentication Error',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
-        content: Text(message,
-            style: const TextStyle(fontSize: 14, color: AppColors.muted)),
+        title: Text(
+          'Authentication Error',
+          style: AppType.section.copyWith(fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          message,
+          style: AppType.body.copyWith(color: AppColor.inkMuted),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('OK',
                 style: TextStyle(
-                    fontWeight: FontWeight.w600, color: AppColors.deepNavy)),
+                    fontWeight: FontWeight.w600, color: AppColor.surfaceNavy)),
           ),
         ],
       ),
@@ -79,38 +84,30 @@ class _ValueFirstGateScreenState extends State<ValueFirstGateScreen> {
               const SizedBox(height: 12),
               const Center(
                   child: Icon(LucideIcons.circleCheck,
-                      size: 40, color: AppColors.emerald)),
+                      size: 40, color: AppColor.positive)),
               const SizedBox(height: 20),
-              // Hero Value Calculation Headline
-              const Text(
+              Text(
                 'Vehicle added',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
-                  letterSpacing: -0.6,
-                ),
+                style: AppType.title.copyWith(letterSpacing: -0.6),
               ),
               const SizedBox(height: 6),
               Text(
                 'You’re ready to record your first trip.',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 14.5,
-                  color: AppColors.muted,
+                style: AppType.body.copyWith(
+                  color: AppColor.inkMuted,
                   fontWeight: FontWeight.w500,
                 ),
               ),
               const SizedBox(height: 24),
 
-              // Selected Vehicle Summary Card
               Container(
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: AppColors.background,
+                  color: AppColor.canvas,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.border, width: 1.2),
+                  border: Border.all(color: AppColor.line, width: 1.2),
                 ),
                 child: AdaptiveRow(
                   children: [
@@ -120,7 +117,7 @@ class _ValueFirstGateScreenState extends State<ValueFirstGateScreen> {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: AppColor.line),
                       ),
                       child: Center(
                         child: Icon(
@@ -137,20 +134,14 @@ class _ValueFirstGateScreenState extends State<ValueFirstGateScreen> {
                         children: [
                           Text(
                             widget.vehicle.displayName,
-                            style: const TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
-                            ),
+                            style: AppType.cardTitle
+                                .copyWith(fontWeight: FontWeight.w700),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             '${widget.vehicle.taxMethod.title} · FY ${appState.activeTaxRule.financialYear}',
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.muted,
-                              fontWeight: FontWeight.w500,
-                            ),
+                            style: AppType.secondary
+                                .copyWith(fontWeight: FontWeight.w500),
                           ),
                         ],
                       ),
@@ -175,19 +166,18 @@ class _ValueFirstGateScreenState extends State<ValueFirstGateScreen> {
                     : 'Back up your records'),
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Optional. Sign in to keep your records across devices.',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontSize: 14, height: 1.4, color: AppColors.muted),
+                style: AppType.body.copyWith(color: AppColor.inkMuted),
               ),
               if (_showBackupOptions) ...[
                 const SizedBox(height: 20),
-                // 1-Tap Sign In with Apple
-                ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 52),
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
+                if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 52),
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
                       backgroundColor: Colors.black,
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(
@@ -221,11 +211,10 @@ class _ValueFirstGateScreenState extends State<ValueFirstGateScreen> {
                               Colors.white, BlendMode.srcIn),
                         ),
                         const SizedBox(width: 10),
-                        const Text(
+                        Text(
                           'Continue with Apple',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 15.5,
+                          style: AppType.cardTitle.copyWith(
+                            color: Colors.white,
                           ),
                         ),
                       ],
@@ -233,16 +222,16 @@ class _ValueFirstGateScreenState extends State<ValueFirstGateScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                ],
 
-                // Continue with Google
                 ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 52),
                   child: OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       backgroundColor: Colors.white,
-                      foregroundColor: AppColors.ink,
+                      foregroundColor: AppColor.ink,
                       side:
-                          const BorderSide(color: AppColors.border, width: 1.2),
+                          const BorderSide(color: AppColor.line, width: 1.2),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
@@ -270,11 +259,7 @@ class _ValueFirstGateScreenState extends State<ValueFirstGateScreen> {
                         const SizedBox(width: 10),
                         const Text(
                           'Continue with Google',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 15.5,
-                            color: AppColors.ink,
-                          ),
+                          style: AppType.cardTitle,
                         ),
                       ],
                     ),
@@ -308,22 +293,19 @@ class _ValueFirstGateScreenState extends State<ValueFirstGateScreen> {
                       if (!mounted) return;
                       widget.onContinue();
                     },
-              child: const Text(
+              child: Text(
                 'Start using DriveLog',
-                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                style: AppType.cardTitle.copyWith(color: AppColor.surface),
               ),
             ),
             const SizedBox(height: 4),
 
-            // Footer Legal Note
             Center(
               child: TextButton(
                 onPressed: () => LegalDocumentSheet.show(context),
-                child: const Text(
+                child: Text(
                   'Privacy Policy · Terms of Service',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.muted,
+                  style: AppType.secondary.copyWith(
                     decoration: TextDecoration.underline,
                   ),
                 ),

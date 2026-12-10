@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_typography.dart';
 import '../../../../data/models/vehicle.dart';
 
 /// 3D Vehicle Category Bento Item Model
@@ -86,12 +86,10 @@ class VehicleCategory3dSelector extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
+            Text(
               'Select Body Type',
-              style: TextStyle(
-                fontSize: 14,
+              style: AppType.bodyStrong.copyWith(
                 fontWeight: FontWeight.w800,
-                color: AppColors.ink,
                 letterSpacing: -0.2,
               ),
             ),
@@ -102,10 +100,9 @@ class VehicleCategory3dSelector extends StatelessWidget {
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(color: AppColor.brandTintStrong),
               ),
-              child: const Text(
+              child: Text(
                 '5 ATO CATEGORIES',
-                style: TextStyle(
-                  fontSize: 10,
+                style: AppType.eyebrow.copyWith(
                   fontWeight: FontWeight.w800,
                   color: AppColor.brand,
                   letterSpacing: 0.3,
@@ -152,7 +149,7 @@ class VehicleCategory3dSelector extends StatelessWidget {
             color: isSelected ? Colors.white : AppColor.surfaceSunken,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: isSelected ? AppColor.brandBright : AppColors.border,
+              color: isSelected ? AppColor.brandBright : AppColor.line,
               width: isSelected ? 1.8 : 1.0,
             ),
             boxShadow: isSelected
@@ -173,7 +170,6 @@ class VehicleCategory3dSelector extends StatelessWidget {
           ),
           child: Row(
             children: [
-              // 3D Studio Cutout Container
               Container(
                 width: 72,
                 height: 52,
@@ -186,7 +182,7 @@ class VehicleCategory3dSelector extends StatelessWidget {
                   border: Border.all(
                     color: isSelected
                         ? AppColor.brandTintStrong
-                        : AppColors.border.withValues(alpha: 0.5),
+                        : AppColor.line.withValues(alpha: 0.5),
                   ),
                 ),
                 child: Center(
@@ -199,7 +195,6 @@ class VehicleCategory3dSelector extends StatelessWidget {
               ),
               const SizedBox(width: 14),
 
-              // Metadata & ATO Tax Suitability
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -209,10 +204,9 @@ class VehicleCategory3dSelector extends StatelessWidget {
                         Expanded(
                           child: Text(
                             meta.title,
-                            style: TextStyle(
-                              fontSize: 14.5,
+                            style: AppType.bodyStrong.copyWith(
                               fontWeight: isSelected ? FontWeight.w900 : FontWeight.w700,
-                              color: isSelected ? AppColor.brand : AppColors.ink,
+                              color: isSelected ? AppColor.brand : AppColor.ink,
                               letterSpacing: -0.2,
                             ),
                           ),
@@ -222,15 +216,14 @@ class VehicleCategory3dSelector extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: AppColors.amberDark.withValues(alpha: 0.12),
+                              color: AppColor.attentionStrong.withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(4),
                             ),
-                            child: const Text(
+                            child: Text(
                               's 8-1 only',
-                              style: TextStyle(
-                                fontSize: 9.5,
+                              style: AppType.navLabel.copyWith(
                                 fontWeight: FontWeight.w700,
-                                color: AppColors.amberDark,
+                                color: AppColor.attentionStrong,
                               ),
                             ),
                           ),
@@ -239,20 +232,17 @@ class VehicleCategory3dSelector extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       meta.examples,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.muted,
+                      style: AppType.navLabel.copyWith(
+                        color: AppColor.inkMuted,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       meta.taxSuitability,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
+                      style: AppType.navLabel.copyWith(
                         color: meta.isCommercialOnly
-                            ? AppColors.amberDark
+                            ? AppColor.attentionStrong
                             : AppColor.positiveStrong,
                       ),
                     ),
@@ -262,14 +252,13 @@ class VehicleCategory3dSelector extends StatelessWidget {
 
               const SizedBox(width: 8),
 
-              // Selection Radio indicator
               Container(
                 width: 20,
                 height: 20,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: isSelected ? AppColor.brandBright : AppColors.border,
+                    color: isSelected ? AppColor.brandBright : AppColor.line,
                     width: isSelected ? 5.5 : 1.5,
                   ),
                   color: isSelected ? Colors.white : Colors.transparent,

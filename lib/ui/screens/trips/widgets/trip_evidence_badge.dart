@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_typography.dart';
 import '../../../../data/models/trip.dart';
 import '../../../../state/app_state.dart';
 import '../../workflow/workflow_screen.dart';
@@ -23,7 +24,6 @@ class TripEvidenceBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // If the trip already has evidence attached, render nothing
     if (trip.evidenceLinks.isNotEmpty) {
       return const SizedBox.shrink();
     }
@@ -65,12 +65,10 @@ class TripEvidenceBadge extends StatelessWidget {
                   color: AppColor.attentionInk,
                 ),
                 const SizedBox(width: 6.0),
-                const Text(
+                Text(
                   'Needs evidence',
-                  style: TextStyle(
+                  style: AppType.navLabel.copyWith(
                     color: AppColor.attentionInk,
-                    fontSize: 12.0,
-                    fontWeight: FontWeight.w600,
                     letterSpacing: -0.2,
                   ),
                 ),

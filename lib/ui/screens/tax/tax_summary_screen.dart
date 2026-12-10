@@ -4,18 +4,22 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_constants.dart';
-import '../../../services/engine/accountant_export_scope.dart';
-import '../../../services/engine/tax_calculator_service.dart';
-import '../../../services/tax/ato_tax_period_engine.dart';
+import '../../../core/layout/app_text_scale.dart';
+import '../../../core/layout/viewport_budget.dart';
 import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_space.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../data/models/tax_summary.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../data/models/vehicle_expense.dart';
+import '../../../services/engine/accountant_export_scope.dart';
 import '../../../services/engine/evidence_review_service.dart';
+import '../../../services/engine/tax_calculator_service.dart';
 import '../../../services/engine/tax_pack_share_helper.dart';
+import '../../../services/tax/ato_tax_period_engine.dart';
 import '../../../state/app_state.dart';
+import '../../widgets/layout/adaptive_action_page.dart';
 import '../evidence/evidence_review_screen.dart';
 import '../home/widgets/trips_ledger_tab.dart';
 
@@ -266,7 +270,7 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
     );
     return LayoutBuilder(builder: (context, constraints) {
       if (constraints.maxWidth < 360 ||
-          MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+          AppTextScale.isAccessibility(context)) {
         return Column(
             children: [yearPicker, const SizedBox(height: 16), vehiclePicker]);
       }
@@ -286,139 +290,168 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
     final summary = rule == null
         ? null
         : TaxCalculatorService.evaluateSummary(
-            trips: report.trips, expenses: report.expenses, taxRule: rule);
+            trips: report.trips,
+            expenses: report.expenses,
+            taxRule: rule,
+            logbookWorkUse: _appState!.savedWorkUseFor(vehicle?.id, _year));
     final isCpk =
         (vehicle?.taxMethod ?? TaxMethod.centsPerKm) == TaxMethod.centsPerKm;
+    final showAutoCompare = vehicle != null &&
+        (vehicle.isAutoCompareEnabled ||
+            (vehicle.autoCompareBoth &&
+                vehicle.taxMethod != TaxMethod.actualExpenses));
     const actionLabel = 'Prepare pack';
-    return Scaffold(
+    return AdaptiveActionPage(
       backgroundColor: AppColor.canvas,
+      centerWhenFits: false,
       appBar: AppBar(
         backgroundColor: AppColor.canvas,
         systemOverlayStyle: SystemUiOverlayStyle.dark,
         title: const Text('Reports & export'),
         centerTitle: false,
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-          decoration: const BoxDecoration(
-            color: AppColor.canvas,
-            border: Border(top: BorderSide(color: AppColor.hairline)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              FilledButton.icon(
-                key: const ValueKey('tax-primary-action'),
-                onPressed: _exporting || !report.canExport || rule == null
-                    ? null
-                    : () => _primaryAction(report),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColor.brand,
-                  foregroundColor: AppColor.onNavy,
-                  elevation: 0,
-                  minimumSize: const Size.fromHeight(56),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  textStyle: AppType.bodyStrong.copyWith(
-                    fontFamily:
-                        Theme.of(context).textTheme.bodyMedium?.fontFamily,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.2,
-                  ),
-                ),
-                icon: _exporting
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColor.onNavy,
-                        ),
-                      )
-                    : const Icon(Icons.folder_zip_outlined, size: 22),
-                label: Text(_exporting ? 'Preparing pack…' : actionLabel,
-                    textAlign: TextAlign.center),
-              ),
-              if (report.hasRecords && report.vehicle != null) ...[
-                const SizedBox(height: 6),
-                Center(
-                  child: Text(
-                    'Review before sharing.',
-                    style: AppType.secondary.copyWith(
-                      color: AppColor.inkSubtle,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      footerPadding: const EdgeInsets.fromLTRB(S.xl, S.md, S.xl, S.lg),
+      bottomAction: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _scopeSelectors(),
-          const SizedBox(height: 16),
-          if (rule == null) ...[
-            const Text(
-                'Tax settings are unavailable for this year. Choose another year or try again later.',
-                style: AppType.secondary),
-            const SizedBox(height: 12),
-          ],
-          _buildPackOverview(report),
-          const SizedBox(height: 20),
-          if (report.hasRecords) ...[
-            _buildReadiness(report),
-            const SizedBox(height: 20),
-          ],
-          _buildPackContents(hasRecords: report.hasRecords),
-          if (report.hasRecords && summary != null && rule != null) ...[
-            const SizedBox(height: 16),
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              title:
-                  const Text('Estimated deduction', style: AppType.bodyStrong),
-              subtitle: const Text('View the estimate and calculation basis',
-                  style: AppType.secondary),
-              children: [
-                _buildCompactTaxClaimStrip(
-                  taxRule: rule,
-                  businessKm: summary.businessKm,
-                  totalClaim:
-                      isCpk ? summary.centsPerKmClaim : summary.logbookClaim,
-                  isCpk: isCpk,
-                  primaryVehicle: vehicle,
-                ),
-                if (vehicle?.taxMethod != TaxMethod.actualExpenses)
-                  _buildArbitrageAdvisorCard(summary: summary),
-              ],
+          FilledButton.icon(
+            key: const ValueKey('tax-primary-action'),
+            onPressed: _exporting || !report.canExport || rule == null
+                ? null
+                : () => _primaryAction(report),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColor.brand,
+              foregroundColor: AppColor.onNavy,
+              elevation: 0,
+              minimumSize: const Size.fromHeight(56),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              textStyle: AppType.bodyStrong.copyWith(
+                fontFamily:
+                    Theme.of(context).textTheme.bodyMedium?.fontFamily,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.2,
+              ),
             ),
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              title:
-                  const Text('More report options', style: AppType.bodyStrong),
-              children: [
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Detailed record checks',
-                      style: AppType.bodyStrong),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: _reviewRecords,
+            icon: _exporting
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColor.onNavy,
+                    ),
+                  )
+                : const Icon(Icons.folder_zip_outlined, size: 22),
+            label: Text(_exporting ? 'Preparing pack…' : actionLabel,
+                textAlign: TextAlign.center),
+          ),
+          if (report.hasRecords && report.vehicle != null) ...[
+            const SizedBox(height: 6),
+            Center(
+              child: Text(
+                'Review before sharing.',
+                style: AppType.secondary.copyWith(
+                  color: AppColor.inkSubtle,
                 ),
-              ],
+              ),
             ),
           ],
         ],
       ),
+      bodyBuilder: (context, budget) {
+        final sectionSpacing = budget.isCompact ? S.lg : S.xl;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            S.xl,
+            S.md,
+            S.xl,
+            budget.isCompact ? S.lg : S.xxl,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _scopeSelectors(),
+              const SizedBox(height: S.lg),
+              if (rule == null) ...[
+                const Text(
+                    'Tax settings are unavailable for this year. Choose another year or try again later.',
+                    style: AppType.secondary),
+                const SizedBox(height: S.md),
+              ],
+              _buildPackOverview(report, showAutoCompare: showAutoCompare),
+              SizedBox(height: sectionSpacing),
+              if (report.hasRecords) ...[
+                _buildReadiness(report),
+                SizedBox(height: sectionSpacing),
+              ],
+              if (showAutoCompare &&
+                  report.hasRecords &&
+                  summary != null &&
+                  rule != null) ...[
+                _buildAutoCompareCard(
+                  summary: summary,
+                  taxRule: rule,
+                  vehicle: vehicle,
+                  isCpk: isCpk,
+                  budget: budget,
+                ),
+                SizedBox(height: sectionSpacing),
+              ],
+              _buildPackContents(hasRecords: report.hasRecords),
+              if (report.hasRecords && summary != null && rule != null) ...[
+                const SizedBox(height: S.lg),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Estimated deduction',
+                      style: AppType.bodyStrong),
+                  subtitle: const Text(
+                      'View the estimate and calculation basis',
+                      style: AppType.secondary),
+                  children: [
+                    _buildCompactTaxClaimStrip(
+                      taxRule: rule,
+                      businessKm: summary.businessKm,
+                      totalClaim: isCpk
+                          ? summary.centsPerKmClaim
+                          : summary.logbookClaim,
+                      isCpk: isCpk,
+                      primaryVehicle: vehicle,
+                    ),
+                    if (!showAutoCompare &&
+                        vehicle?.taxMethod != TaxMethod.actualExpenses)
+                      _buildArbitrageAdvisorCard(summary: summary),
+                  ],
+                ),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('More report options',
+                      style: AppType.bodyStrong),
+                  children: [
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Detailed record checks',
+                          style: AppType.bodyStrong),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _reviewRecords,
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 
-  Widget _buildPackOverview(EvidenceReviewReport report) => Container(
+  Widget _buildPackOverview(
+    EvidenceReviewReport report, {
+    bool showAutoCompare = false,
+  }) =>
+      Container(
         key: const ValueKey('accountant-pack-overview'),
         padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
@@ -428,25 +461,49 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             Expanded(
-                child: Text('YOUR ACCOUNTANT PACK',
-                    style:
-                        AppType.eyebrow.copyWith(color: AppColor.onNavyMuted))),
+              child: Wrap(
+                spacing: S.sm,
+                runSpacing: S.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('YOUR ACCOUNTANT PACK',
+                      style:
+                          AppType.eyebrow.copyWith(color: AppColor.onNavyMuted)),
+                  if (showAutoCompare)
+                    Container(
+                      key: const ValueKey('auto-compare-badge'),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: S.sm, vertical: S.xxs),
+                      decoration: BoxDecoration(
+                        color: AppColor.navyRaised,
+                        borderRadius: R.chipR,
+                        border: Border.all(color: AppColor.navyLine),
+                      ),
+                      child: Text(
+                        'Auto-compare',
+                        style: AppType.navLabel.copyWith(
+                          color: AppColor.onNavy,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
             const ExcludeSemantics(
                 child: Icon(Icons.folder_copy_outlined,
                     color: AppColor.onNavyMuted, size: 32)),
           ]),
           const SizedBox(height: 20),
-          Text(
-              report.vehicle == null
-                  ? 'Choose a vehicle.'
-                  : report.hasRecords
-                      ? 'Your vehicle records.\nOne clear handover.'
-                      : 'No records in this period.',
-              style: AppType.title.copyWith(
-                  color: AppColor.onNavy,
-                  fontSize: MediaQuery.textScalerOf(context).scale(1) > 1.3
-                      ? 22
-                      : 28)),
+          DisplayTextClamp(
+            child: Text(
+                report.vehicle == null
+                    ? 'Choose a vehicle.'
+                    : report.hasRecords
+                        ? 'Your vehicle records.\nOne clear handover.'
+                        : 'No records in this period.',
+                style: AppType.title.copyWith(color: AppColor.onNavy)),
+          ),
           const SizedBox(height: 12),
           Text(
               report.vehicle == null
@@ -596,10 +653,9 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
                         const SizedBox(width: 4),
                         Text(
                           'Checks complete',
-                          style: AppType.eyebrow.copyWith(
+                          style: AppType.navLabel.copyWith(
                             color: AppColor.positiveStrong,
                             fontWeight: FontWeight.w700,
-                            fontSize: 10,
                           ),
                         ),
                       ],
@@ -774,6 +830,222 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
             'Based on the records entered so far. This is a deduction estimate, not a tax refund.',
             style: AppType.secondary),
       ]),
+    );
+  }
+
+  Widget _buildAutoCompareCard({
+    required TaxSummary summary,
+    required AtoTaxRule taxRule,
+    required Vehicle vehicle,
+    required bool isCpk,
+    required ViewportBudget budget,
+  }) {
+    final rateCents = (taxRule.centsPerKmRate * 100).toInt();
+    final diff = summary.taxSavingsDiff;
+    final hasMeaningfulDiff = diff >= 0.01;
+    final logbookLeads =
+        hasMeaningfulDiff && summary.logbookClaim > summary.centsPerKmClaim;
+    final cpkLeads =
+        hasMeaningfulDiff && summary.centsPerKmClaim > summary.logbookClaim;
+    final canSwitchPrimary = vehicle.id == _appState?.primaryVehicle?.id;
+    final shouldOfferSwitchToCpk = canSwitchPrimary && !isCpk && cpkLeads;
+    final shouldOfferSwitchToLogbook =
+        canSwitchPrimary && isCpk && logbookLeads;
+
+    final logbookTile = _buildMethodEstimateTile(
+      key: const ValueKey('auto-compare-logbook-tile'),
+      title: 'Logbook',
+      amount: summary.logbookClaim,
+      detail: '${summary.businessPercentage.toStringAsFixed(0)}% business use',
+      isLeading: logbookLeads,
+      isActiveForPack: !isCpk,
+    );
+    final cpkTile = _buildMethodEstimateTile(
+      key: const ValueKey('auto-compare-cpk-tile'),
+      title: 'Cents / km',
+      amount: summary.centsPerKmClaim,
+      detail:
+          '$rateCents¢/km · up to ${taxRule.centsPerKmMaxKm.toStringAsFixed(0)} km',
+      isLeading: cpkLeads,
+      isActiveForPack: isCpk,
+    );
+
+    final statusSummary = !hasMeaningfulDiff
+        ? 'Both methods produce the same estimate from current records.'
+        : logbookLeads
+            ? 'Logbook estimate is ${Formatters.currency(diff)} higher from current records.'
+            : 'Cents per km estimate is ${Formatters.currency(diff)} higher from current records.';
+
+    return Container(
+      key: const ValueKey('auto-compare-card'),
+      padding: const EdgeInsets.all(S.lg),
+      decoration: BoxDecoration(
+        color: AppColor.surface,
+        borderRadius: R.cardR,
+        border: Border.all(color: AppColor.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: S.sm,
+            runSpacing: S.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text('Compare method estimates', style: AppType.cardTitle),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: S.sm, vertical: S.xxs),
+                decoration: BoxDecoration(
+                  color: AppColor.brandTint,
+                  borderRadius: R.chipR,
+                ),
+                child: Text(
+                  'Auto-compare',
+                  style: AppType.navLabel.copyWith(
+                    color: AppColor.brand,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: S.xs),
+          Text(statusSummary, style: AppType.secondary),
+          const SizedBox(height: S.md),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (budget.isAccessibilityText || constraints.maxWidth < 260) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    logbookTile,
+                    const SizedBox(height: S.sm),
+                    cpkTile,
+                  ],
+                );
+              }
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: logbookTile),
+                    const SizedBox(width: S.md),
+                    Expanded(child: cpkTile),
+                  ],
+                ),
+              );
+            },
+          ),
+          if (shouldOfferSwitchToCpk || shouldOfferSwitchToLogbook) ...[
+            const SizedBox(height: S.md),
+            OutlinedButton(
+              key: const ValueKey('auto-compare-switch-method'),
+              onPressed: _exporting
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      _appState?.updatePrimaryVehicleTaxMethod(
+                        shouldOfferSwitchToCpk
+                            ? TaxMethod.centsPerKm
+                            : TaxMethod.logbook,
+                      );
+                    },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColor.ink,
+                side: const BorderSide(color: AppColor.line),
+                minimumSize: const Size.fromHeight(48),
+                shape: RoundedRectangleBorder(borderRadius: R.controlR),
+              ),
+              child: Text(
+                shouldOfferSwitchToCpk
+                    ? 'Switch pack to Cents per km'
+                    : 'Switch pack to Logbook',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ],
+          const SizedBox(height: S.md),
+          const Text(
+            'These estimates use the records available. A different method may require additional evidence. Review the method and records with your accountant before changing.',
+            style: AppType.secondary,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMethodEstimateTile({
+    required Key key,
+    required String title,
+    required double amount,
+    required String detail,
+    required bool isLeading,
+    required bool isActiveForPack,
+  }) {
+    return Container(
+      key: key,
+      padding: const EdgeInsets.all(S.md),
+      decoration: BoxDecoration(
+        color: isLeading ? AppColor.positiveTint : AppColor.surfaceMuted,
+        borderRadius: R.controlR,
+        border: Border.all(
+          color: isLeading
+              ? AppColor.positive.withValues(alpha: 0.4)
+              : AppColor.hairline,
+          width: isLeading ? 1.5 : 1.0,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: S.xs,
+            runSpacing: S.xxs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(title, style: AppType.bodyStrong),
+              if (isLeading)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 6, vertical: S.xxs),
+                  decoration: BoxDecoration(
+                    color: AppColor.positiveTintStrong,
+                    borderRadius: R.chipR,
+                  ),
+                  child: Text(
+                    'Higher',
+                    style: AppType.navLabel.copyWith(
+                      color: AppColor.positiveInk,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: S.sm),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              Formatters.currency(amount),
+              style: AppType.metricSmall,
+            ),
+          ),
+          const SizedBox(height: S.xs),
+          Text(detail, style: AppType.secondary),
+          if (isActiveForPack) ...[
+            const SizedBox(height: S.xs),
+            Text(
+              'Selected for pack',
+              style: AppType.navLabel.copyWith(
+                color: AppColor.inkSubtle,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

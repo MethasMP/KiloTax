@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../../core/constants/app_constants.dart';
+import '../../../core/theme/app_color.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../state/app_state.dart';
 import '../cpk/cpk_home_body.dart';
@@ -23,19 +23,25 @@ class EvidenceHomeScreen extends StatelessWidget {
     final isLogbook = appState.primaryVehicle?.taxMethod == TaxMethod.logbook;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColor.canvas,
       body: SafeArea(
-        child: isLogbook
-            ? LogbookHomeBody(
-                appState: appState,
-                onViewAll: onViewAll,
-                onReviewTrips: onReviewTrips,
-                onViewTax: onViewTax)
-            : CpkHomeBody(
-                appState: appState,
-                onViewAll: onViewAll,
-                onReviewTrips: onReviewTrips,
-                onViewTax: onViewTax),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: isLogbook
+                ? LogbookHomeBody(
+                    appState: appState,
+                    onViewAll: onViewAll,
+                    onReviewTrips: onReviewTrips,
+                    onViewTax: onViewTax)
+                : CpkHomeBody(
+                    appState: appState,
+                    onViewAll: onViewAll,
+                    onReviewTrips: onReviewTrips,
+                    onViewTax: onViewTax),
+          ),
+        ),
       ),
     );
   }

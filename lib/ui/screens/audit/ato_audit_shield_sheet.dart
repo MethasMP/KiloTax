@@ -5,12 +5,14 @@ import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_space.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../services/audit/contemporaneous_sla_service.dart';
+import '../../../services/audit/forensic_audit_analyzer.dart';
 import '../../../services/evidence/ghost_trip_detector.dart';
 import '../../../services/tracking/odometer_calibration_engine.dart';
 import '../../../services/tracking/tracking_watchdog_service.dart';
 
 /// Standalone ATO Audit Shield & Compliance Dashboard Sheet (Axis B + C).
 /// Surfaces:
+/// - ATO TR 2021/1 Stress-Test Red Flags (when [forensicReport] is supplied)
 /// - 7-Day Contemporaneous SLA (CR 2026/71 para 14) & 12-week stability
 /// - Odometer Calibration Drift (CR 2021/16 para 35)
 /// - Fuel-to-Km Plausibility Band (labeled as estimate)
@@ -24,6 +26,7 @@ class AtoAuditShieldSheet extends StatelessWidget {
   final List<GhostTripCandidate> ghostTrips;
   final WatchdogReport watchdogReport;
   final ValueChanged<GhostTripCandidate>? onRecoverGhostTrip;
+  final ForensicAuditReport? forensicReport;
 
   const AtoAuditShieldSheet({
     super.key,
@@ -34,6 +37,7 @@ class AtoAuditShieldSheet extends StatelessWidget {
     required this.ghostTrips,
     required this.watchdogReport,
     this.onRecoverGhostTrip,
+    this.forensicReport,
   });
 
   @override
@@ -86,7 +90,6 @@ class AtoAuditShieldSheet extends StatelessWidget {
               ),
               const SizedBox(height: S.lg),
 
-              // 1. 7-Day Contemporaneous SLA (CR 2026/71)
               _ShieldSectionCard(
                 title: '7-Day Contemporaneous SLA (CR 2026/71)',
                 badgeText:
@@ -100,7 +103,6 @@ class AtoAuditShieldSheet extends StatelessWidget {
               ),
               const SizedBox(height: S.md),
 
-              // 2. Odometer Calibration & Drift (CR 2021/16)
               _ShieldSectionCard(
                 title: 'Dashboard-Odometer Parity (CR 2021/16)',
                 badgeText:
@@ -110,7 +112,6 @@ class AtoAuditShieldSheet extends StatelessWidget {
               ),
               const SizedBox(height: S.md),
 
-              // 3. Fuel-to-Km Plausibility
               _ShieldSectionCard(
                 title: 'Fuel-to-Km Plausibility (Estimate)',
                 badgeText: fuelPlausibility.statusLabel,
@@ -120,7 +121,6 @@ class AtoAuditShieldSheet extends StatelessWidget {
               ),
               const SizedBox(height: S.md),
 
-              // 4. Ghost Trip Detector
               _ShieldSectionCard(
                 title: 'Receipt-Triggered Ghost Trips',
                 badgeText: '${ghostTrips.length} Found',
@@ -138,7 +138,6 @@ class AtoAuditShieldSheet extends StatelessWidget {
               ),
               const SizedBox(height: S.md),
 
-              // 5. Silent-Death Watchdog
               _ShieldSectionCard(
                 title: watchdogReport.oemGuidanceTitle,
                 badgeText: watchdogReport.status == WatchdogHealthStatus.healthy
@@ -150,9 +149,119 @@ class AtoAuditShieldSheet extends StatelessWidget {
                     ? watchdogReport.oemGuidanceSteps.map((s) => '• $s').join('\n')
                     : null,
               ),
+
+              if (forensicReport != null) ...[
+                const SizedBox(height: S.lg),
+                Text(
+                  'ATO TR 2021/1 Stress-Test Red Flags',
+                  style: AppType.cardTitle,
+                ),
+                const SizedBox(height: S.sm),
+                if (forensicReport!.redFlags.isEmpty)
+                  const _ShieldSectionCard(
+                    title: 'TR 2021/1 & Subdiv 28-G Check',
+                    badgeText: '0 Red Flags',
+                    isAlert: false,
+                    body:
+                        'No commute-without-bulky-tools, round-odometer, or vague-purpose red flags detected.',
+                  )
+                else
+                  ...forensicReport!.redFlags.map(
+                    (flag) => Padding(
+                      padding: const EdgeInsets.only(bottom: S.md),
+                      child: _RedFlagCard(flag: flag),
+                    ),
+                  ),
+              ],
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _RedFlagCard extends StatelessWidget {
+  final AuditRedFlag flag;
+
+  const _RedFlagCard({required this.flag});
+
+  @override
+  Widget build(BuildContext context) {
+    final (String severityLabel, Color pillBg, Color pillInk) =
+        switch (flag.severity) {
+      AuditRedFlagSeverity.critical => (
+          'CRITICAL',
+          AppColor.criticalTint,
+          AppColor.criticalInk,
+        ),
+      AuditRedFlagSeverity.warning => (
+          'WARNING',
+          AppColor.attentionTint,
+          AppColor.attentionInk,
+        ),
+      AuditRedFlagSeverity.advisory => (
+          'ADVISORY',
+          AppColor.brandTint,
+          AppColor.brand,
+        ),
+    };
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(S.lg),
+      decoration: BoxDecoration(
+        color: AppColor.surface,
+        borderRadius: R.cardR,
+        border: AppElevation.cardBorder,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(flag.title, style: AppType.cardTitle)),
+              const SizedBox(width: S.sm),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: S.sm,
+                  vertical: S.xs,
+                ),
+                decoration: BoxDecoration(
+                  color: pillBg,
+                  borderRadius: R.chipR,
+                ),
+                child: Text(
+                  severityLabel,
+                  style: AppType.eyebrow.copyWith(color: pillInk),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: S.xs),
+          Wrap(
+            spacing: S.sm,
+            runSpacing: S.xs,
+            children: [
+              Text(
+                flag.atoRulingRef,
+                style: AppType.eyebrow.copyWith(color: AppColor.inkSubtle),
+              ),
+              if (flag.estimatedAtRiskAud > 0.0)
+                Text(
+                  'At risk: \$${flag.estimatedAtRiskAud.toStringAsFixed(2)} AUD',
+                  style: AppType.eyebrow.copyWith(color: pillInk),
+                ),
+            ],
+          ),
+          const SizedBox(height: S.sm),
+          Text(flag.description, style: AppType.body),
+          const SizedBox(height: S.sm),
+          Text(
+            'Action: ${flag.remediationAction}',
+            style: AppType.secondary,
+          ),
+        ],
       ),
     );
   }

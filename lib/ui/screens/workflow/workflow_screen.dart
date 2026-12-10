@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import '../../../data/models/job_site.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../data/models/vehicle_expense.dart';
@@ -33,8 +34,7 @@ class _WorkflowScreenState extends State<WorkflowScreen> {
 
   void _error(String message) {
     if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      AppToast.show(context, message, isError: true);
     }
   }
 

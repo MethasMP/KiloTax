@@ -1,12 +1,14 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_typography.dart';
 import '../../../../services/tracking/hardware_bluetooth_service.dart';
 import '../../../../state/app_state.dart';
+import '../../../widgets/app_bottom_sheet.dart';
 
 /// Dynamic Hardware Bluetooth Modal Sheet
 /// Interacts with real Bluetooth antenna, BLE devices, and connected Audio Routes
@@ -17,13 +19,9 @@ class HardwareBluetoothModalSheet extends StatefulWidget {
 
   static Future<void> show(BuildContext context, AppState appState) {
     HapticFeedback.selectionClick();
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+    return AppBottomSheet.show(
+      context,
+      backgroundColor: AppColor.surface,
       builder: (sheetCtx) => HardwareBluetoothModalSheet(appState: appState),
     );
   }
@@ -50,6 +48,7 @@ class _HardwareBluetoothModalSheetState
   @override
   void dispose() {
     _scanSub?.cancel();
+    _scanSub = null;
     _bluetoothService.stopScan();
     super.dispose();
   }
@@ -60,7 +59,12 @@ class _HardwareBluetoothModalSheetState
     });
 
     _scanSub?.cancel();
-    _scanSub = _bluetoothService.scanNearbyDevices().listen(
+    _scanSub = _bluetoothService
+        .continuousRadarStream(
+          preferredVehicleMake: widget.appState.primaryVehicle?.make,
+          filterAutomotiveOnly: true,
+        )
+        .listen(
       (devices) {
         if (mounted) {
           setState(() {
@@ -117,41 +121,40 @@ class _HardwareBluetoothModalSheetState
                   width: 36,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppColors.border,
+                    color: AppColor.line,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               ),
               const SizedBox(height: 16),
 
-              // Header
               Row(
                 children: [
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: AppColors.workBlueLight,
+                      color: AppColor.surfaceMuted,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Icon(LucideIcons.bluetooth,
-                        color: AppColors.workBlue, size: 20),
+                        color: AppColor.surfaceNavy, size: 20),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'Hardware Bluetooth Link',
-                          style: TextStyle(
-                              fontSize: 16,
+                          style: AppType.cardTitle.copyWith(
                               fontWeight: FontWeight.w800,
-                              color: AppColors.deepNavy),
+                              color: AppColor.surfaceNavy),
                         ),
                         Text(
                           'Detects in-car Bluetooth, CarPlay & BLE devices',
-                          style:
-                              TextStyle(fontSize: 12, color: AppColors.muted),
+                          style: AppType.navLabel.copyWith(
+                              fontWeight: FontWeight.w400,
+                              color: AppColor.inkMuted),
                         ),
                       ],
                     ),
@@ -162,10 +165,10 @@ class _HardwareBluetoothModalSheetState
                             width: 16,
                             height: 16,
                             child: CircularProgressIndicator(
-                                strokeWidth: 2, color: AppColors.workBlue),
+                                strokeWidth: 2, color: AppColor.surfaceNavy),
                           )
                         : const Icon(LucideIcons.refreshCw,
-                            size: 18, color: AppColors.workBlue),
+                            size: 18, color: AppColor.surfaceNavy),
                     onPressed: _isScanning ? null : _startScan,
                     tooltip: 'Rescan Bluetooth',
                   ),
@@ -173,14 +176,12 @@ class _HardwareBluetoothModalSheetState
               ),
               const SizedBox(height: 18),
 
-              // Discovered Hardware / Connected Audio Devices
               if (_devices.isNotEmpty) ...[
-                const Text(
+                Text(
                   'DETECTED HARDWARE & AUDIO DEVICES',
-                  style: TextStyle(
-                    fontSize: 11,
+                  style: AppType.eyebrow.copyWith(
                     fontWeight: FontWeight.w800,
-                    color: AppColors.muted,
+                    color: AppColor.inkMuted,
                     letterSpacing: 0.5,
                   ),
                 ),
@@ -191,12 +192,12 @@ class _HardwareBluetoothModalSheetState
                     margin: const EdgeInsets.only(bottom: 6),
                     decoration: BoxDecoration(
                       color: isSelected
-                          ? AppColors.workBlueLight
+                          ? AppColor.surfaceMuted
                           : AppColor.surfaceSunken,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color:
-                            isSelected ? AppColors.workBlue : AppColors.border,
+                            isSelected ? AppColor.surfaceNavy : AppColor.line,
                       ),
                     ),
                     child: ListTile(
@@ -207,35 +208,33 @@ class _HardwareBluetoothModalSheetState
                             ? LucideIcons.speaker
                             : LucideIcons.bluetooth,
                         size: 18,
-                        color: isSelected
-                            ? AppColors.workBlue
-                            : AppColors.deepNavy,
+                        color: AppColor.surfaceNavy,
                       ),
                       title: Text(
                         d.name,
-                        style: TextStyle(
-                          fontSize: 14,
+                        style: AppType.bodyStrong.copyWith(
                           fontWeight:
                               isSelected ? FontWeight.w800 : FontWeight.w600,
                           color:
-                              isSelected ? AppColors.workBlue : AppColors.ink,
+                              isSelected ? AppColor.surfaceNavy : AppColor.ink,
                         ),
                       ),
                       subtitle: Text(
                         d.isAudioRoute
                             ? 'Active Connected Audio Route'
                             : 'Bluetooth Low Energy Hardware',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color:
-                              isSelected ? AppColors.workBlue : AppColors.muted,
+                        style: AppType.navLabel.copyWith(
+                          fontWeight: FontWeight.w400,
+                          color: isSelected
+                              ? AppColor.surfaceNavy
+                              : AppColor.inkMuted,
                         ),
                       ),
                       trailing: isSelected
                           ? const Icon(LucideIcons.checkCircle2,
-                              size: 18, color: AppColors.workBlue)
+                              size: 18, color: AppColor.surfaceNavy)
                           : const Icon(Icons.arrow_forward_ios_rounded,
-                              size: 12, color: AppColors.muted),
+                              size: 12, color: AppColor.inkMuted),
                       onTap: () => _selectDevice(
                         d.name,
                         bluetoothUuid: d.id.startsWith('audio_') ? null : d.id,
@@ -245,14 +244,13 @@ class _HardwareBluetoothModalSheetState
                 }),
                 const SizedBox(height: 14),
               ] else ...[
-                // Empty state when scanning or no hardware in range
                 Container(
                   padding:
                       const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
                   decoration: BoxDecoration(
                     color: AppColor.surfaceSunken,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: AppColor.line),
                   ),
                   child: Column(
                     children: [
@@ -262,17 +260,16 @@ class _HardwareBluetoothModalSheetState
                             : LucideIcons.bluetoothOff,
                         size: 28,
                         color:
-                            _isScanning ? AppColors.workBlue : AppColors.muted,
+                            _isScanning ? AppColor.surfaceNavy : AppColor.inkMuted,
                       ),
                       const SizedBox(height: 10),
                       Text(
                         _isScanning
                             ? 'Scanning for Car Bluetooth & Audio...'
                             : 'No Bluetooth Devices Found Nearby',
-                        style: const TextStyle(
-                          fontSize: 13,
+                        style: AppType.secondary.copyWith(
                           fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
+                          color: AppColor.ink,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -281,13 +278,59 @@ class _HardwareBluetoothModalSheetState
                             ? 'Turn on your vehicle ignition or audio system'
                             : 'Ensure Bluetooth is enabled in your device Settings',
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                            fontSize: 11.5, color: AppColors.muted),
+                        style: AppType.navLabel.copyWith(
+                            fontWeight: FontWeight.w400,
+                            color: AppColor.inkMuted),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 16),
+              ],
+
+              if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColor.surfaceNavy.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                        color: AppColor.surfaceNavy.withValues(alpha: 0.2)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(LucideIcons.zap,
+                          size: 16, color: AppColor.surfaceNavy),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Pro Tip: 100% Reliable iOS Wakeup',
+                              style: AppType.navLabel.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: AppColor.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Open Apple Shortcuts → Automation → "+" → CarPlay / Bluetooth Connects → Run "Start KiloClaim Trip" immediately.',
+                              style: AppType.navLabel.copyWith(
+                                fontWeight: FontWeight.w400,
+                                color: AppColor.inkMuted,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
 
               if (currentBt.isNotEmpty) ...[
@@ -299,11 +342,11 @@ class _HardwareBluetoothModalSheetState
                     Navigator.of(context).pop();
                   },
                   icon: const Icon(LucideIcons.unlink,
-                      size: 16, color: AppColors.crimson),
+                      size: 16, color: AppColor.critical),
                   label: const Text(
                     'Disconnect Bluetooth',
                     style: TextStyle(
-                        color: AppColors.crimson, fontWeight: FontWeight.w700),
+                        color: AppColor.critical, fontWeight: FontWeight.w700),
                   ),
                 ),
               ],
