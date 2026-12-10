@@ -101,5 +101,66 @@ void main() {
       expect(summary.businessPercentage, equals(80.0));
       expect(summary.logbookClaim, equals(130.0));
     });
+
+    test('soft-deleted expenses and trips are excluded from Logbook and Multi-Vehicle CPK claims',
+        () {
+      final deletedFuel = VehicleExpense(
+        id: 'exp_del_1',
+        vehicleId: 'veh_1',
+        amount: 300.0,
+        category: ExpenseCategory.fuel,
+        date: DateTime(2024, 8, 10),
+        deletedAt: DateTime(2024, 8, 11),
+      );
+      final deletedToll = VehicleExpense(
+        id: 'exp_del_2',
+        vehicleId: 'veh_1',
+        amount: 90.0,
+        category: ExpenseCategory.tollsParking,
+        date: DateTime(2024, 8, 10),
+        deletedAt: DateTime(2024, 8, 11),
+      );
+      final activeTrip = Trip(
+        id: 't_active',
+        vehicleId: 'veh_1',
+        distanceKm: 100.0,
+        classification: TripClassification.business,
+        purpose: 'Client site',
+        date: DateTime(2024, 8, 10),
+      );
+      final deletedTrip = Trip(
+        id: 't_deleted',
+        vehicleId: 'veh_1',
+        distanceKm: 500.0,
+        classification: TripClassification.business,
+        purpose: 'Deleted trip',
+        date: DateTime(2024, 8, 10),
+        deletedAt: DateTime(2024, 8, 11),
+      );
+
+      final logbookClaim = TaxCalculatorService.calculateLogbookClaim(
+        expenses: [activeExpense1, deletedFuel, deletedToll],
+        businessPercentage: 100.0,
+      );
+      expect(logbookClaim, equals(100.0));
+
+      final multiVehicleCpk = TaxCalculatorService.calculateMultiVehicleCentsPerKm(
+        trips: [activeTrip, deletedTrip],
+      );
+      expect(
+        multiVehicleCpk,
+        equals(TaxCalculatorService.calculateCentsPerKm(100.0)),
+      );
+
+      final summary = TaxCalculatorService.evaluateSummary(
+        trips: [activeTrip, deletedTrip],
+        expenses: [activeExpense1, deletedFuel, deletedToll],
+        multiVehicle: true,
+      );
+      expect(summary.totalRunningExpenses, equals(100.0));
+      expect(summary.totalDirectDeductions, equals(0.0));
+      expect(summary.businessKm, equals(100.0));
+      expect(summary.centsPerKmClaim, equals(TaxCalculatorService.calculateCentsPerKm(100.0)));
+    });
   });
 }

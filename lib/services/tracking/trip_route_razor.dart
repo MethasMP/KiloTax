@@ -150,7 +150,6 @@ class TripRouteRazor {
         double.parse((original.distanceKm - primaryKm).toStringAsFixed(2));
     final ratio = primaryKm / original.distanceKm;
 
-    // Conserve odometer span proportionally if endOdometer > startOdometer.
     final hasOdo = original.endOdometer > original.startOdometer;
     final odoSpan = hasOdo ? (original.endOdometer - original.startOdometer) : 0.0;
     final midOdo = hasOdo

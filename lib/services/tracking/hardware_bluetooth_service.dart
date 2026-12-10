@@ -55,7 +55,6 @@ class HardwareBluetoothService {
       final devices = await session.getDevices();
 
       for (final dev in devices) {
-        // Look for Bluetooth A2DP, Headset, or Car Audio outputs
         final typeName = dev.type.name.toLowerCase();
         if (typeName.contains('bluetooth') ||
             typeName.contains('car') ||
@@ -169,22 +168,22 @@ class HardwareBluetoothService {
     final Map<String, HardwareBluetoothDevice> discovered = {};
 
     void addDevice(HardwareBluetoothDevice dev) {
-      if (filterAutomotiveOnly && isNoiseDevice(dev.name)) {
-        return; // Noise rejection: watches, bands, heartrate monitors
+      if (filterAutomotiveOnly &&
+          (isNoiseDevice(dev.name) ||
+              isHeadphoneDevice(dev.name) ||
+              dev.category == BluetoothDeviceCategory.wearable ||
+              dev.category == BluetoothDeviceCategory.headphone)) {
+        return; // Noise/headphone rejection: watches, bands, earbuds, headphones
       }
       discovered[dev.name] = dev;
     }
 
-    // 1. Instant Audio Route Yield (CarPlay / Connected Head Unit)
     final activeAudio = await getActiveAudioBluetoothDevices();
     for (final dev in activeAudio) {
       addDevice(dev);
     }
     yield _rankDevices(discovered.values.toList(), preferredVehicleMake);
 
-    // 2. Query iOS/Android System Bonded & Paired Devices
-    // On iOS, querying systemDevices with standard automotive service UUIDs returns paired head units:
-    // 0x180A: Device Information, 0x1800: Generic Access, 0x110A: A2DP Audio, 0x111E: Handsfree
     try {
       final List<Guid> automotiveServices = [
         Guid("180A"),
@@ -211,7 +210,6 @@ class HardwareBluetoothService {
       debugPrint('[KiloClaim Bluetooth] System devices query note: $e');
     }
 
-    // Also query generic system devices without filter for Android & compatible iOS devices
     try {
       final genericSys = await FlutterBluePlus.systemDevices([]);
       for (final dev in genericSys) {
@@ -230,7 +228,6 @@ class HardwareBluetoothService {
       yield _rankDevices(discovered.values.toList(), preferredVehicleMake);
     } catch (_) {}
 
-    // 3. Continuous Active BLE Scan
     try {
       final isSupported = await FlutterBluePlus.isSupported;
       if (!isSupported) {
@@ -238,8 +235,6 @@ class HardwareBluetoothService {
         return;
       }
 
-      // In iOS / iPadOS, querying adapterState.first can hang or take time if not actively powered.
-      // We check adapter state with timeout to avoid blocking.
       try {
         final adapterState = await FlutterBluePlus.adapterState
             .firstWhere((s) => s != BluetoothAdapterState.unknown)
@@ -256,7 +251,6 @@ class HardwareBluetoothService {
       if (!FlutterBluePlus.isScanningNow) {
         await FlutterBluePlus.startScan(
           androidUsesFineLocation: true,
-          // Continuous scan without auto-timeout while screen is active
         );
       }
 
@@ -268,9 +262,9 @@ class HardwareBluetoothService {
               : r.advertisementData.advName;
           final name = rawName.trim();
 
-          // Filter out anonymous/empty devices or random hex identifiers
           if (name.isNotEmpty && !name.startsWith('0x') && name.length > 1) {
-            if (filterAutomotiveOnly && isNoiseDevice(name)) {
+            if (filterAutomotiveOnly &&
+                (isNoiseDevice(name) || isHeadphoneDevice(name))) {
               continue;
             }
 
@@ -280,6 +274,11 @@ class HardwareBluetoothService {
                 isAudioRoute: discovered[name]?.isAudioRoute ?? false,
                 appearance: r.advertisementData.appearance,
               );
+              if (filterAutomotiveOnly &&
+                  (cat == BluetoothDeviceCategory.wearable ||
+                      cat == BluetoothDeviceCategory.headphone)) {
+                continue;
+              }
               discovered[name] = HardwareBluetoothDevice(
                 id: r.device.remoteId.str,
                 name: name,
@@ -302,19 +301,129 @@ class HardwareBluetoothService {
     }
   }
 
+  static const List<String> _carKeywords = [
+    'car',
+    'carplay',
+    'sync',
+    'multimedia',
+    'handsfree',
+    'hands-free',
+    'uconnect',
+    'mylink',
+    'toyota',
+    'hilux',
+    'ford',
+    'ranger',
+    'isuzu',
+    'd-max',
+    'dmax',
+    'mitsubishi',
+    'triton',
+    'mazda',
+    'bt-50',
+    'bt50',
+    'nissan',
+    'navara',
+    'hyundai',
+    'kia',
+    'holden',
+    'colorado',
+    'volkswagen',
+    'amarok',
+    'vw',
+    'bt_car',
+    'pioneer',
+    'kenwood',
+    'sony xav',
+    'alpine',
+    'clarion',
+    'jvc',
+    'subaru',
+    'suzuki',
+    'ldv',
+    'gwm',
+  ];
+
+  bool _hasCarKeyword(String nameLower) {
+    for (final kw in _carKeywords) {
+      if (nameLower.contains(kw)) return true;
+    }
+    return false;
+  }
+
+  /// Headphone / Earbud Discard Filter: returns true for personal audio devices
+  /// (AirPods, Beats, Bose, Sony WH/WF, Galaxy Buds, Jabra, Sennheiser, etc.)
+  /// so they are never misclassified or recommended as vehicle Bluetooth.
+  bool isHeadphoneDevice(String name) {
+    final lower = name.toLowerCase();
+    const headphoneKeywords = [
+      'airpods',
+      'airpod',
+      'beats',
+      'powerbeats',
+      'bose',
+      'quietcomfort',
+      'soundsport',
+      'sony wh',
+      'sony wf',
+      'wh-1000',
+      'wf-1000',
+      'wh-ch',
+      'wf-c',
+      'linkbuds',
+      'galaxy buds',
+      'pixel buds',
+      'earbuds',
+      'earbud',
+      'buds',
+      'jabra',
+      'sennheiser',
+      'headphone',
+      'headphones',
+      'headset',
+      'earphone',
+      'earphones',
+      'shokz',
+      'aftershokz',
+      'soundcore',
+      'skullcandy',
+      'beoplay',
+      'nothing ear',
+    ];
+
+    for (final kw in headphoneKeywords) {
+      if (lower.contains(kw)) return true;
+    }
+    return false;
+  }
+
+  /// Public wrapper for device classification (also used in unit tests).
+  @visibleForTesting
+  BluetoothDeviceCategory classifyDevice({
+    required String name,
+    required bool isAudioRoute,
+    int? appearance,
+  }) =>
+      _classifyDevice(
+        name: name,
+        isAudioRoute: isAudioRoute,
+        appearance: appearance,
+      );
+
   /// Classifies device category based on name, audio routing, or BLE appearance
   BluetoothDeviceCategory _classifyDevice({
     required String name,
     required bool isAudioRoute,
     int? appearance,
   }) {
+    // Reject wearables/noise and personal headphones BEFORE checking car
+    // keywords or defaulting audio routes to carAudio.
     if (isNoiseDevice(name)) {
       return BluetoothDeviceCategory.wearable;
     }
-    // BLE Appearance characteristic
-    // 0x0841 = Car Audio / Vehicle Handsfree
-    // 0x0842 = Headphone / Earbuds
-    // 0x03C1 = Watch / Smartwatch
+    if (isHeadphoneDevice(name)) {
+      return BluetoothDeviceCategory.headphone;
+    }
     if (appearance != null) {
       if (appearance == 0x0841) return BluetoothDeviceCategory.carAudio;
       if (appearance == 0x03C0 || appearance == 0x03C1 || appearance == 0x03C2) {
@@ -324,35 +433,12 @@ class HardwareBluetoothService {
     }
 
     final lower = name.toLowerCase();
-    if (isAudioRoute) {
-      if (lower.contains('car') ||
-          lower.contains('sync') ||
-          lower.contains('multimedia') ||
-          lower.contains('toyota') ||
-          lower.contains('ford') ||
-          lower.contains('isuzu') ||
-          lower.contains('mazda') ||
-          lower.contains('pioneer') ||
-          lower.contains('kenwood') ||
-          lower.contains('alpine')) {
-        return BluetoothDeviceCategory.carAudio;
-      }
-      if (lower.contains('airpods') ||
-          lower.contains('wh-1000') ||
-          lower.contains('wf-1000') ||
-          lower.contains('earbuds') ||
-          lower.contains('headphone') ||
-          lower.contains('bose')) {
-        return BluetoothDeviceCategory.headphone;
-      }
-      return BluetoothDeviceCategory.carAudio; // Default audio route to automotive potential
+    if (_hasCarKeyword(lower) || lower.contains('auto')) {
+      return BluetoothDeviceCategory.carAudio;
     }
 
-    if (lower.contains('car') ||
-        lower.contains('sync') ||
-        lower.contains('auto') ||
-        lower.contains('bt_car')) {
-      return BluetoothDeviceCategory.carAudio;
+    if (isAudioRoute) {
+      return BluetoothDeviceCategory.carAudio; // Default non-headphone/non-wearable audio route to automotive potential
     }
 
     return BluetoothDeviceCategory.other;
@@ -363,6 +449,8 @@ class HardwareBluetoothService {
     final lower = name.toLowerCase();
     const noiseKeywords = [
       'watch',
+      'smartwatch',
+      'wearable',
       'apple watch',
       'galaxy watch',
       'garmin',
@@ -372,6 +460,9 @@ class HardwareBluetoothService {
       'huawei band',
       'oura',
       'whoop',
+      'polar',
+      'suunto',
+      'coros',
       'tag',
       'airtag',
       'smart tag',
@@ -408,13 +499,18 @@ class HardwareBluetoothService {
 
   /// Calculates relevance weight for vehicle matching
   int _deviceRelevanceScore(HardwareBluetoothDevice dev, String? vehicleMake) {
+    if (dev.category == BluetoothDeviceCategory.headphone ||
+        dev.category == BluetoothDeviceCategory.wearable ||
+        isHeadphoneDevice(dev.name) ||
+        isNoiseDevice(dev.name)) {
+      return -100;
+    }
+
     int score = 0;
     final nameLower = dev.name.toLowerCase();
 
-    // Active audio route (CarPlay / Head Unit) is king
     if (dev.isAudioRoute) score += 100;
 
-    // Matched vehicle make
     if (vehicleMake != null && vehicleMake.trim().isNotEmpty) {
       final makeLower = vehicleMake.trim().toLowerCase();
       if (nameLower.contains(makeLower)) {
@@ -422,37 +518,10 @@ class HardwareBluetoothService {
       }
     }
 
-    // Common automotive infotainment keywords
-    const carKeywords = [
-      'car',
-      'carplay',
-      'sync',
-      'multimedia',
-      'toyota',
-      'ford',
-      'isuzu',
-      'mitsubishi',
-      'mazda',
-      'nissan',
-      'hyundai',
-      'holden',
-      'volkswagen',
-      'vw',
-      'bt_car',
-      'pioneer',
-      'kenwood',
-      'sony',
-      'alpine',
-      'subaru'
-    ];
-    for (final kw in carKeywords) {
-      if (nameLower.contains(kw)) {
-        score += 40;
-        break;
-      }
+    if (_hasCarKeyword(nameLower)) {
+      score += 40;
     }
 
-    // RSSI signal strength bonus (closer devices higher)
     if (dev.rssi != null && dev.rssi! > -75) {
       score += 10;
     }
@@ -462,14 +531,20 @@ class HardwareBluetoothService {
 
   /// Checks if a device is specifically recommended for a vehicle
   bool isRecommendedForVehicle(HardwareBluetoothDevice dev, String? vehicleMake) {
-    if (dev.isAudioRoute) return true;
-    final nameLower = dev.name.toLowerCase();
-    if (vehicleMake != null && vehicleMake.isNotEmpty) {
-      if (nameLower.contains(vehicleMake.toLowerCase())) return true;
+    if (dev.category == BluetoothDeviceCategory.headphone ||
+        dev.category == BluetoothDeviceCategory.wearable ||
+        isHeadphoneDevice(dev.name) ||
+        isNoiseDevice(dev.name)) {
+      return false;
     }
-    return nameLower.contains('car') ||
-        nameLower.contains('sync') ||
-        nameLower.contains('multimedia');
+    if (dev.category == BluetoothDeviceCategory.carAudio || dev.isAudioRoute) {
+      return true;
+    }
+    final nameLower = dev.name.toLowerCase();
+    if (vehicleMake != null && vehicleMake.trim().isNotEmpty) {
+      if (nameLower.contains(vehicleMake.trim().toLowerCase())) return true;
+    }
+    return _hasCarKeyword(nameLower);
   }
 
   /// Evaluates whether a discovered [device] matches the configured target [targetIdentifierOrName].
@@ -481,17 +556,14 @@ class HardwareBluetoothService {
     final deviceId = device.id.trim().toLowerCase();
     final deviceName = device.name.trim().toLowerCase();
 
-    // 1. Exact match on hardware UUID / MAC address
     if (deviceId == cleanTarget) {
       return true;
     }
 
-    // 2. Hardware ID contains target UUID
     if (deviceId.contains(cleanTarget)) {
       return true;
     }
 
-    // 3. Name exact match or contains substring
     if (deviceName == cleanTarget || deviceName.contains(cleanTarget)) {
       return true;
     }

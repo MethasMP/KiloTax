@@ -154,7 +154,6 @@ class AtoReportService {
     double totalAggregatedWorkKm = 0.0;
     final buffer = StringBuffer();
 
-    // Calculate totals across fleet
     for (final v in vehicles) {
       final summary = summariesByVehicleId[v.id];
       final trips = tripsByVehicleId[v.id] ?? const [];
@@ -356,12 +355,10 @@ class AtoReportService {
       );
     }
 
-    // Write TOTALS row
     buffer.writeln(
       'TOTALS,${vehicles.length}_VEHICLES,COMBINED_FLEET,MULTI,${totalLoggedKm.toStringAsFixed(2)},${totalCappedKm.toStringAsFixed(2)},N/A,${totalDeduction.toStringAsFixed(2)},${totalDeduction.toStringAsFixed(2)}',
     );
 
-    // Statutory Compliance Footer (ITAA 1997 Division 28-C / Subdivision 28-H)
     buffer.writeln('# DISCLAIMER: $statutoryDisclaimer');
 
     return buffer.toString();

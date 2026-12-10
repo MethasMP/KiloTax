@@ -31,6 +31,7 @@ void main() {
           distanceKm: 25.0,
           date: DateTime(2026, 7, 1, 8, 30),
           purpose: 'Site inspection & plumbing install',
+          enteredEndDate: DateTime(2026, 7, 2),
           startOdometer: 100000.0,
           endOdometer: 100025.0,
           classification: TripClassification.business,
@@ -62,6 +63,9 @@ void main() {
       );
 
       final lines = csv.trim().split('\n');
+      expect(lines.first, endsWith(',End_Date'));
+      expect(lines[1], endsWith(',2026-07-02'));
+      expect(lines[2], endsWith(','));
       expect(lines.length, 4); // Header + 2 trips + Disclaimer footer
 
       // Line 2: Business trip retains actual addresses and purpose

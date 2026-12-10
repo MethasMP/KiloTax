@@ -1,27 +1,22 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiloclaim/services/engine/tax_email_dispatch_service.dart';
+import 'support/fake_email_sender_platform.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory temp;
-  final calls = <MethodCall>[];
-  const channel = MethodChannel('flutter_email_sender');
+  late FakeEmailSenderPlatform emailSender;
+  late Object previousPlatform;
 
   setUp(() async {
     temp = await Directory.systemTemp.createTemp('tax-mail-test-');
-    calls.clear();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return null;
-    });
+    emailSender = FakeEmailSenderPlatform();
+    previousPlatform = FakeEmailSenderPlatform.install(emailSender);
   });
   tearDown(() async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null);
+    FakeEmailSenderPlatform.restore(previousPlatform as dynamic);
     await temp.delete(recursive: true);
   });
 
@@ -36,9 +31,8 @@ void main() {
     final file =
         await File('${temp.path}/pack.zip').writeAsBytes([80, 75, 3, 4]);
     expect(await dispatch([file.path]), EmailDispatchResult.sentViaMailApp);
-    expect(calls.single.method, 'send');
-    expect(calls.single.arguments['attachment_paths'], [file.path]);
-    expect(calls.single.arguments['subject'], 'Review records');
+    expect(emailSender.sent.single.attachmentPaths, [file.path]);
+    expect(emailSender.sent.single.subject, 'Review records');
   });
 
   test(
@@ -54,6 +48,6 @@ void main() {
     ]) {
       expect(await dispatch(paths), EmailDispatchResult.failed);
     }
-    expect(calls, isEmpty);
+    expect(emailSender.sent, isEmpty);
   });
 }

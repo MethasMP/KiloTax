@@ -25,7 +25,6 @@ class VehicleClassificationEngine {
     if (vehicle.payloadKg != null) {
       return vehicle.payloadKg! >= maxCarPayloadKg;
     }
-    // Fallback: Trucks are always commercial vehicles over 1 tonne payload
     if (vehicle.effectiveVehicleType == VehicleType.truck) {
       return true;
     }
@@ -35,18 +34,15 @@ class VehicleClassificationEngine {
   /// Determines if the vehicle meets the statutory definition of a "car"
   /// under ITAA 1997 section 995-1.
   static bool isCarForTaxPurposes(Vehicle vehicle) {
-    // 1. Explicit truck type check
     if (vehicle.effectiveVehicleType == VehicleType.truck) {
       return false;
     }
 
-    // 2. Seating capacity check (must be fewer than 9 passengers)
     if (vehicle.seatingCapacity != null &&
         vehicle.seatingCapacity! > maxCarSeatingCapacity) {
       return false;
     }
 
-    // 3. Payload threshold check (must be less than 1 tonne)
     if (vehicle.payloadKg != null &&
         vehicle.payloadKg! >= maxCarPayloadKg) {
       return false;

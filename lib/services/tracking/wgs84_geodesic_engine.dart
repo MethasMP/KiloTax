@@ -13,12 +13,10 @@ class Wgs84Constants {
 /// 2. O(1) Real-Time Spatial Kalman Filter (Zero-Memory footprint)
 /// 3. Zero-Velocity Update (ZUPT) to prevent Coastline Paradox / GPS Creep
 class Wgs84GeodesicEngine {
-  // 1D Kalman Filter state for noise suppression
   double? _latFiltered;
   double? _lonFiltered;
   double _variance = -1.0; // Error covariance
 
-  // Process noise covariance (Q) and measurement noise covariance (R)
   static const double _qMetresPerSecond = 3.0; // Acceleration plausibility
 
   void reset() {
@@ -105,7 +103,6 @@ class Wgs84GeodesicEngine {
     } while ((lambda - lambdaPrev).abs() > 1e-12 && iterations < 100);
 
     if (iterations >= 100) {
-      // Fallback to Great Circle Haversine in astronomical antipodal extreme
       return _haversineFallback(lat1, lon1, lat2, lon2);
     }
 
@@ -143,28 +140,23 @@ class Wgs84GeodesicEngine {
     if (accuracyMeters < 1.0) accuracyMeters = 1.0;
 
     if (_variance < 0) {
-      // First measurement initialization
       _latFiltered = lat;
       _lonFiltered = lon;
       _variance = accuracyMeters * accuracyMeters;
       return (lat, lon);
     }
 
-    // Time-based process noise expansion
     final deltaSeconds = timeDeltaMilliseconds / 1000.0;
     if (deltaSeconds > 0) {
       _variance += deltaSeconds * _qMetresPerSecond * _qMetresPerSecond;
     }
 
-    // Kalman gain: K = P / (P + R)
     final measurementVariance = accuracyMeters * accuracyMeters;
     final k = _variance / (_variance + measurementVariance);
 
-    // Measurement update
     _latFiltered = _latFiltered! + k * (lat - _latFiltered!);
     _lonFiltered = _lonFiltered! + k * (lon - _lonFiltered!);
 
-    // Covariance update: P = (1 - K) * P
     _variance = (1.0 - k) * _variance;
 
     return (_latFiltered!, _lonFiltered!);

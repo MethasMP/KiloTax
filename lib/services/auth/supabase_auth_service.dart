@@ -75,13 +75,9 @@ class SupabaseAuthService {
     try {
       final client = _client;
       if (client != null) {
-        // Fire-and-forget lightweight head/get to prime HTTP/2 & TLS connection without admin privileges
         unawaited(client.auth.getClaims().then((_) {}, onError: (_) {}));
       }
-      // Initialize native Google Sign In channel in background without triggering background sign-in
-      // GoogleSignIn instance initialization primes platform channels lazily
     } catch (_) {
-      // Ignored: Best-effort network and channel priming
     }
   }
 
@@ -132,7 +128,6 @@ class SupabaseAuthService {
       final familyName = appleCredential.familyName ?? '';
       final fullName = '$givenName $familyName'.trim();
 
-      // OPTIMISTIC HANDSHAKE: Notify caller immediately that OS verification succeeded
       final optimisticUser = AuthUser(
         id: appleCredential.userIdentifier ?? 'apple_pending',
         email: email,
@@ -143,7 +138,6 @@ class SupabaseAuthService {
         onLocalSuccess(optimisticUser);
       }
 
-      // 12-second bound to prevent infinite hang on unstable mobile connection
       final authResponse = await client.auth
           .signInWithIdToken(
             provider: OAuthProvider.apple,
@@ -160,13 +154,20 @@ class SupabaseAuthService {
       final session = authResponse.session;
 
       if (supaUser != null) {
+        final metadata = supaUser.userMetadata ?? {};
+        final resolvedName = fullName.isNotEmpty
+            ? fullName
+            : (metadata['full_name'] ?? metadata['name']) as String?;
+        final resolvedAvatar =
+            (metadata['avatar_url'] ?? metadata['picture']) as String?;
         return AuthResult(
           success: true,
           user: AuthUser(
             id: supaUser.id,
             email: supaUser.email ?? email,
             provider: 'apple',
-            displayName: fullName.isNotEmpty ? fullName : null,
+            displayName: resolvedName,
+            avatarUrl: resolvedAvatar,
             accessToken: session?.accessToken,
           ),
         );
@@ -179,7 +180,6 @@ class SupabaseAuthService {
     }
   }
 
-  // Singleton instance to prevent re-initialization overhead on every click
   static final GoogleSignIn _googleSignIn = GoogleSignIn(
     clientId: defaultTargetPlatform == TargetPlatform.iOS
         ? AppConstants.googleIosClientId
@@ -207,7 +207,6 @@ class SupabaseAuthService {
     }
 
     try {
-      // shortcut: avoid blocking await _googleSignIn.signOut() on tap to launch sheet instantly (~500-2000ms faster). Proper signOut occurs in signOut().
       final googleUser = await _googleSignIn.signIn();
       if (googleUser == null) {
         return const AuthResult(
@@ -222,7 +221,6 @@ class SupabaseAuthService {
             success: false, errorMessage: 'No ID token returned from Google.');
       }
 
-      // OPTIMISTIC HANDSHAKE: Notify caller immediately that Google Sheet succeeded
       final optimisticUser = AuthUser(
         id: googleUser.id,
         email: googleUser.email,
@@ -234,7 +232,6 @@ class SupabaseAuthService {
         onLocalSuccess(optimisticUser);
       }
 
-      // 12-second bound to prevent infinite hang on unstable mobile connection
       final authResponse = await client.auth
           .signInWithIdToken(
             provider: OAuthProvider.google,
@@ -278,6 +275,30 @@ class SupabaseAuthService {
     }
   }
 
+  static String resolveProvider(User supaUser, {String? fallback}) {
+    final direct = supaUser.appMetadata['provider'];
+    if (direct is String && direct.trim().isNotEmpty) {
+      return direct.trim();
+    }
+    final providers = supaUser.appMetadata['providers'];
+    if (providers is List) {
+      for (final p in providers) {
+        if (p is String && (p == 'apple' || p == 'google')) {
+          return p;
+        }
+      }
+      for (final p in providers) {
+        if (p is String && p.trim().isNotEmpty) {
+          return p.trim();
+        }
+      }
+    }
+    if (fallback != null && fallback.trim().isNotEmpty) {
+      return fallback.trim();
+    }
+    return 'oauth';
+  }
+
   AuthUser? getCurrentUser() {
     final client = _client;
     if (client == null) return null;
@@ -292,7 +313,7 @@ class SupabaseAuthService {
     return AuthUser(
       id: supaUser.id,
       email: supaUser.email ?? '',
-      provider: supaUser.appMetadata['provider'] ?? 'oauth',
+      provider: resolveProvider(supaUser),
       displayName: displayName,
       avatarUrl: avatarUrl,
       accessToken: session?.accessToken,
@@ -327,7 +348,6 @@ class SupabaseAuthService {
       return false;
     }
 
-    // The account is already deleted. Session revocation cannot undo that.
     try {
       await signOut();
     } catch (e, stack) {

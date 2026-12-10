@@ -122,10 +122,8 @@ void main() {
         ),
       );
 
-      // Verify before switch: both are vault-only
       expect(appState.expenses.where((e) => e.isVaultOnly).length, equals(2));
 
-      // Act: User switches to Logbook
       appState.startLogbookPeriod(
         startDate: DateTime.now(),
         startingOdometer: 50000.0,

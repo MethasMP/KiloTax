@@ -87,11 +87,9 @@ void main() {
     });
 
     test('FLAW-2: Home to Trade POI requires Bulky Tools to auto-classify as business', () async {
-      // Setup user profile at Melbourne CBD home
       const cbdLat = -37.8136;
       const cbdLon = 144.9631;
 
-      // Non-bulky persona: otherSoleTrader
       final nonBulkyProfile = UserProfile(
         homeLatitude: cbdLat,
         homeLongitude: cbdLon,

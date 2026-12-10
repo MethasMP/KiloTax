@@ -185,10 +185,8 @@ class ReceiptStorageService {
         );
       }
 
-      // 1. Check ETag or x-sha256 from upload response
       String? storageHash = _extractHashFromHeaders(response.headers);
 
-      // 2. If not present in response, fetch storage object headers via HEAD
       if (storageHash == null) {
         final objectHeaders = await fetchObjectHeaders(
           remotePath: cleanPath,
@@ -199,7 +197,6 @@ class ReceiptStorageService {
         }
       }
 
-      // If storage returned a hash, verify it matches clientSha256
       final matches = storageHash != null &&
           storageHash.toLowerCase() == clientSha256.toLowerCase();
 
@@ -399,7 +396,6 @@ class ReceiptStorageService {
   }) async {
     try {
       final cleanPath = remotePath.startsWith('/') ? remotePath.substring(1) : remotePath;
-      // Try authenticated endpoint first
       final authUri = Uri.parse('$supabaseUrl/storage/v1/object/authenticated/$bucket/$cleanPath');
       final headers = {
         'apikey': anonKey,
@@ -408,7 +404,6 @@ class ReceiptStorageService {
 
       var response = await _httpClient.get(authUri, headers: headers);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        // Fallback to public endpoint
         final publicUri = Uri.parse('$supabaseUrl/storage/v1/object/public/$bucket/$cleanPath');
         response = await _httpClient.get(publicUri, headers: headers);
       }

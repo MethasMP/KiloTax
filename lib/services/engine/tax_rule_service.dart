@@ -53,10 +53,8 @@ class TaxRuleService {
 
   /// Initialize and load cached tax rules from persistent storage or bundled JSON asset
   Future<void> init() async {
-    // 1. Seed baseline rates from bundled JSON asset (No Dart code hardcoding)
     await _loadBaselineFromAsset();
 
-    // 2. Load cached single active rule from flash storage
     final cachedJson = _storageService?.loadRawString(_cacheKey);
     if (cachedJson != null && cachedJson.isNotEmpty) {
       try {
@@ -69,7 +67,6 @@ class TaxRuleService {
       }
     }
 
-    // 3. Load cached synced rate map from flash storage
     final cachedRatesJson = _storageService?.loadRawString(_cachedRatesKey);
     if (cachedRatesJson != null && cachedRatesJson.isNotEmpty) {
       try {
@@ -111,7 +108,6 @@ class TaxRuleService {
   /// Silently fetch latest official rates from Global Cloud (Supabase) or Secondary CDN
   /// Never throws, never disrupts UI, and operates 100% in the background.
   Future<bool> syncLatestOfficialRates() async {
-    // Tier 1: Query Global Supabase REST API
     try {
       final supabaseUri = Uri.parse(
           '$_supabaseUrl/rest/v1/ato_tax_rules?select=*&order=start_year.desc');
@@ -139,7 +135,6 @@ class TaxRuleService {
                   rule.centsPerKmRate <= 2.00) {
                 _syncedRatesByStartYear[startYear] = rule.centsPerKmRate;
 
-                // Mark active rule or take newest verified rule
                 final isActive = item['is_active'] == true;
                 if (isActive || !updatedActiveRule) {
                   _currentRule = rule;
@@ -149,7 +144,6 @@ class TaxRuleService {
             }
           }
 
-          // Persist to local flash storage for instant offline access
           await _storageService?.saveRawString(
               _cacheKey, jsonEncode(_currentRule.toJson()));
           final stringKeyMap =
@@ -163,7 +157,6 @@ class TaxRuleService {
       debugPrint('[TaxRuleService] Silent Supabase sync bypassed: $e');
     }
 
-    // Tier 2: Resilient CDN / GitHub Raw fallback
     try {
       final response = await _httpClient
           .get(Uri.parse(_remoteEndpoint))
@@ -171,7 +164,38 @@ class TaxRuleService {
 
       if (response.statusCode == 200) {
         final dynamic decoded = jsonDecode(response.body);
-        if (decoded is Map<String, dynamic>) {
+        if (decoded is List && decoded.isNotEmpty) {
+          bool updatedActiveRule = false;
+          for (final item in decoded) {
+            if (item is Map<String, dynamic>) {
+              final rule = AtoTaxRule.fromJson(item);
+              final startYear = (item['startYear'] as num?)?.toInt() ??
+                  (item['start_year'] as num?)?.toInt() ??
+                  _extractStartYearFromFy(rule.financialYear);
+
+              if (startYear != null &&
+                  rule.centsPerKmRate >= 0.50 &&
+                  rule.centsPerKmRate <= 2.00) {
+                _syncedRatesByStartYear[startYear] = rule.centsPerKmRate;
+                final isActive =
+                    item['isActive'] == true || item['is_active'] == true;
+                if (isActive || !updatedActiveRule) {
+                  _currentRule = rule;
+                  updatedActiveRule = true;
+                }
+              }
+            }
+          }
+          if (updatedActiveRule) {
+            await _storageService?.saveRawString(
+                _cacheKey, jsonEncode(_currentRule.toJson()));
+            final stringKeyMap = _syncedRatesByStartYear
+                .map((k, v) => MapEntry(k.toString(), v));
+            await _storageService?.saveRawString(
+                _cachedRatesKey, jsonEncode(stringKeyMap));
+            return true;
+          }
+        } else if (decoded is Map<String, dynamic>) {
           final newRule = AtoTaxRule.fromJson(decoded);
           if (newRule.centsPerKmRate >= 0.50 &&
               newRule.centsPerKmRate <= 2.00) {
@@ -194,7 +218,6 @@ class TaxRuleService {
       debugPrint('[TaxRuleService] Silent CDN fallback bypassed: $e');
     }
 
-    // Tier 3 & 4: Completely offline - gracefully rely on cached memory and statutory baseline
     return false;
   }
 
@@ -205,7 +228,6 @@ class TaxRuleService {
     if (_syncedRatesByStartYear.containsKey(startYear)) {
       return _syncedRatesByStartYear[startYear]!;
     }
-    // Fallback to active rule
     return _currentRule.centsPerKmRate;
   }
 

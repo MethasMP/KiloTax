@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -79,14 +80,11 @@ class LocalBackupService {
           restoreLedger: (payload) =>
               appState.restoreLocalBackup(payload, expectedAccount: account));
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Backup merged. Existing records were kept.')));
+        AppToast.show(context, 'Backup merged', isError: false);
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(
-                'Could not complete restore: $e. If saving had begun, your restored records are kept; select the same backup to retry.')));
+        AppToast.show(context, 'Restore failed. Try again.', isError: true);
       }
     }
   }
@@ -128,7 +126,6 @@ class LocalBackupService {
           payload: payload, inbox: inbox, output: file);
       checkOwner();
 
-      // Safe anchor origin for iPad
       Rect? origin = sharePositionOrigin;
       if (origin == null && context.mounted) {
         final renderBox = context.findRenderObject() as RenderBox?;

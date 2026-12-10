@@ -126,7 +126,6 @@ class AccountingExportValidator {
 
     final activePeriod = logbookPeriod ?? appState.activeLogbookPeriod;
 
-    // 1. Check trips in selected period
     final relevantTrips = appState.trips.where((t) {
       if (t.isDeleted) return false;
       if (t.vehicleId != effectiveVehicle.id) return false;
@@ -144,7 +143,6 @@ class AccountingExportValidator {
           }
         }
       } else {
-        // CPK: all active trips for vehicle in current scope
       }
       return true;
     }).toList();
@@ -156,7 +154,6 @@ class AccountingExportValidator {
       ));
     }
 
-    // 2. Check closing odometer
     final hasAnnualClosing = appState.annualOdometers.any(
       (a) =>
           a.vehicleId == effectiveVehicle.id &&
@@ -175,7 +172,6 @@ class AccountingExportValidator {
       ));
     }
 
-    // 3. Check SHORT_LOGBOOK warning (Logbook method only)
     if (effectiveVehicle.taxMethod == TaxMethod.logbook) {
       bool isShort = false;
       if (activePeriod != null) {
@@ -213,11 +209,9 @@ class AccountingExportValidator {
     return ValidationResult(errors: errors, warnings: warnings);
   }
 
-  // Xero Australian specification: DD/MM/YYYY
   static final RegExp _xeroAuDateRegex =
       RegExp(r'^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])/\d{4}$');
 
-  // Amount format: optional negative sign followed by digits and exactly 2 decimal places
   static final RegExp _amountRegex = RegExp(r'^-?\d+(\.\d{2})$');
 
   /// Expected Xero Manual Journal header columns
@@ -251,7 +245,6 @@ class AccountingExportValidator {
       return _buildResult(errors, warnings, 0.0, 0, throwOnError);
     }
 
-    // 1. Validate Header
     final headerLine = lines.first;
     final headers = _parseCsvLine(headerLine);
     if (headers.length < expectedXeroHeaders.length) {
@@ -268,7 +261,6 @@ class AccountingExportValidator {
       }
     }
 
-    // 2. Validate Data Rows
     double runningNetBalance = 0.0;
     int dataRowCount = 0;
 
@@ -291,7 +283,6 @@ class AccountingExportValidator {
       final taxType = row[4];
       final amountStr = row[5];
 
-      // Invariant 1: Mandatory fields cannot be empty
       if (narration.trim().isEmpty) {
         errors.add('Row $lineIdx: *Narration cannot be empty.');
       }
@@ -305,15 +296,12 @@ class AccountingExportValidator {
         errors.add('Row $lineIdx: *TaxType cannot be empty.');
       }
 
-      // Invariant 2: Date format strictly DD/MM/YYYY
       if (!_xeroAuDateRegex.hasMatch(date)) {
         errors.add(
           'Row $lineIdx: Invalid Australian date format "$date". Must be strictly DD/MM/YYYY.',
         );
       }
 
-      // Invariant 3: Amount format strictly 2 decimal places
-      // Clean leading apostrophe if added by CSV formula injection protection
       final cleanAmount =
           amountStr.startsWith("'") ? amountStr.substring(1) : amountStr;
       if (!_amountRegex.hasMatch(cleanAmount)) {
@@ -329,11 +317,9 @@ class AccountingExportValidator {
         runningNetBalance += amount;
       }
 
-      // Invariant 4: Formula Injection check on text columns
       for (int c = 0; c < row.length; c++) {
         final cell = row[c];
         if (cell.isEmpty) continue;
-        // In the *Amount column (index 5), a leading minus sign is valid numeric notation if it parses as double
         if (c == 5 && double.tryParse(cleanAmount) != null) {
           continue;
         }
@@ -345,7 +331,6 @@ class AccountingExportValidator {
       }
     }
 
-    // Invariant 5: Debits and Credits must balance to zero (within 0.009 rounding tolerance)
     if (dataRowCount > 0 && runningNetBalance.abs() > 0.009) {
       errors.add(
         'Journal is unbalanced! Total net sum is ${runningNetBalance.toStringAsFixed(2)}. Xero requires net balance of 0.00.',
@@ -395,7 +380,6 @@ class AccountingExportValidator {
       return _buildResult(errors, warnings, 0.0, 0, throwOnError);
     }
 
-    // 1. Validate Header
     final headerLine = lines.first;
     final headers = _parseCsvLine(headerLine);
     if (headers.length < expectedHandiTaxHeaders.length) {
@@ -436,7 +420,6 @@ class AccountingExportValidator {
       final bizPctStr = row[9];
       final allowStr = row[10];
 
-      // Formula injection check
       for (int col = 0; col < row.length; col++) {
         final val = row[col];
         if (val.isNotEmpty && CsvSecurity.formulaTriggers.contains(val[0])) {
@@ -523,7 +506,6 @@ class AccountingExportValidator {
       final char = line[i];
       if (char == '"') {
         if (insideQuotes && i + 1 < line.length && line[i + 1] == '"') {
-          // Escaped quote
           sb.write('"');
           i++;
         } else {

@@ -46,7 +46,8 @@ void main() {
       await tester.pumpWidget(wrap(
         Builder(
           builder: (context) => ElevatedButton(
-            onPressed: () => QuickCaptureBottomSheet.show(context, appState),
+            onPressed: () => QuickCaptureBottomSheet.showTripCaptureModeSheet(
+                context, appState),
             child: const Text('Open Quick Capture'),
           ),
         ),
@@ -73,7 +74,8 @@ void main() {
       await tester.pumpWidget(wrap(
         Builder(
           builder: (context) => ElevatedButton(
-            onPressed: () => QuickCaptureBottomSheet.show(context, appState),
+            onPressed: () => QuickCaptureBottomSheet.showTripCaptureModeSheet(
+                context, appState),
             child: const Text('Open Quick Capture'),
           ),
         ),

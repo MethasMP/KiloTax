@@ -159,6 +159,13 @@ void main() {
 
       expect(storedExpense.linkedTripId, equals('trip_fitout_001'));
       expect(storedTrip.linkedExpenseIds, contains('exp_bunnings_trade_01'));
+      expect(
+        storedTrip.evidenceLinks.any((l) =>
+            l.expenseId == 'exp_bunnings_trade_01' &&
+            l.linkKind == EvidenceLinkKind.deduction &&
+            l.provenance == EvidenceLinkProvenance.confirmed),
+        isTrue,
+      );
 
       // -----------------------------------------------------------------------
       // Step 2d: Verify Cascade Integrity: simulate unlinking/deleting the expense,
@@ -171,6 +178,7 @@ void main() {
 
       expect(unlinkedExpense.linkedTripId, isNull);
       expect(unlinkedTrip.linkedExpenseIds, isNot(contains('exp_bunnings_trade_01')));
+      expect(unlinkedTrip.evidenceLinks.where((l) => l.expenseId == 'exp_bunnings_trade_01'), isEmpty);
 
       // Re-link bidirectionally to proceed with workpaper verification
       appState.linkExpenseToTrip(expenseId: 'exp_bunnings_trade_01', tripId: 'trip_fitout_001');
@@ -179,6 +187,13 @@ void main() {
       final relinkedTrip = appState.trips.firstWhere((t) => t.id == 'trip_fitout_001');
       expect(relinkedExpense.linkedTripId, equals('trip_fitout_001'));
       expect(relinkedTrip.linkedExpenseIds, contains('exp_bunnings_trade_01'));
+      expect(
+        relinkedTrip.evidenceLinks.where((l) =>
+            l.expenseId == 'exp_bunnings_trade_01' &&
+            l.linkKind == EvidenceLinkKind.deduction &&
+            l.provenance == EvidenceLinkProvenance.confirmed),
+        hasLength(1),
+      );
 
       // -----------------------------------------------------------------------
       // Step 2e: Verify Accountant Workpaper Generation reflects the linked trip date,
@@ -217,6 +232,41 @@ void main() {
       // 5. Crytographic SHA-256 inspection verification
       expect(inspections['exp_bunnings_trade_01']!.sha256, equals(receiptHash));
       expect(receiptHash.length, equals(64));
+
+      // Verify corroboration link does not mutate deduction lists, and deleteExpense cascades
+      final fuelCorroboration = VehicleExpense(
+        id: 'exp_fuel_e2e_01',
+        vehicleId: primaryVehicle.id,
+        amount: 92.40,
+        category: ExpenseCategory.fuel,
+        date: tripDateTime.add(const Duration(minutes: 15)),
+      );
+      appState.recordExpense(fuelCorroboration);
+      appState.linkExpenseToTrip(
+        expenseId: 'exp_fuel_e2e_01',
+        tripId: 'trip_fitout_001',
+        linkKind: EvidenceLinkKind.corroboration,
+        provenance: EvidenceLinkProvenance.inferred,
+        confidenceScore: 0.88,
+      );
+
+      final tripAfterCorr = appState.trips.firstWhere((t) => t.id == 'trip_fitout_001');
+      final fuelAfterCorr = appState.expenses.firstWhere((e) => e.id == 'exp_fuel_e2e_01');
+      expect(fuelAfterCorr.linkedTripId, isNull);
+      expect(tripAfterCorr.linkedExpenseIds, equals(['exp_bunnings_trade_01']));
+      expect(
+        tripAfterCorr.evidenceLinks.any((l) =>
+            l.expenseId == 'exp_fuel_e2e_01' &&
+            l.linkKind == EvidenceLinkKind.corroboration &&
+            l.provenance == EvidenceLinkProvenance.inferred),
+        isTrue,
+      );
+
+      appState.deleteExpense('exp_bunnings_trade_01');
+      appState.deleteExpense('exp_fuel_e2e_01');
+      final tripAfterDeletes = appState.trips.firstWhere((t) => t.id == 'trip_fitout_001');
+      expect(tripAfterDeletes.linkedExpenseIds, isEmpty);
+      expect(tripAfterDeletes.evidenceLinks, isEmpty);
     });
   });
 }

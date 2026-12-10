@@ -10,10 +10,31 @@ import 'package:kiloclaim/data/models/vehicle.dart';
 import 'package:kiloclaim/data/models/vehicle_expense.dart';
 import 'package:kiloclaim/services/engine/trip_confidence_classifier.dart';
 import 'package:kiloclaim/services/storage/local_storage_service.dart';
+import 'package:kiloclaim/services/tracking/autonomous_trip_detector.dart';
 import 'package:kiloclaim/services/tracking/native_hardware_telemetry_bridge.dart';
 import 'package:kiloclaim/state/app_state.dart';
 import 'package:kiloclaim/ui/screens/trips/widgets/cpk_batch_review_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+Position _fix({
+  required double lat,
+  required double lng,
+  required double speedKmh,
+  required DateTime timestamp,
+}) {
+  return Position(
+    latitude: lat,
+    longitude: lng,
+    timestamp: timestamp,
+    altitude: 10.0,
+    altitudeAccuracy: 1.0,
+    accuracy: 5.0,
+    heading: 0.0,
+    headingAccuracy: 1.0,
+    speed: speedKmh / 3.6,
+    speedAccuracy: 0.2,
+  );
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -326,7 +347,292 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('CONFIRMED WORK DRIVES (READY)'), findsOneWidget);
-      expect(find.text('Sign-Off (1)'), findsOneWidget);
+      expect(find.text('Approve All (1)'), findsOneWidget);
+    });
+
+    test('Multi-trip continuity: AppState resets AutonomousTripDetector after Trip #1 and records Trip #2',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final appState = AppState(storageService: LocalStorageService(prefs));
+      await appState.init(storageService: LocalStorageService(prefs));
+      await appState.addVehicle(Vehicle(
+        id: 'v_ute',
+        make: 'Toyota',
+        model: 'HiLux',
+        regoPlate: 'UT3001',
+        initialOdometer: 10000,
+        isPrimary: true,
+      ));
+
+      var t = DateTime(2026, 11, 30, 8, 0);
+      // Trip 1: accelerate > 20 km/h for > 20s, then park for > 5m
+      await appState.ingestAutonomousFix(_fix(lat: -33.8640, lng: 151.2010, speedKmh: 40, timestamp: t));
+      t = t.add(const Duration(seconds: 25));
+      await appState.ingestAutonomousFix(_fix(lat: -33.8400, lng: 151.1500, speedKmh: 50, timestamp: t));
+      t = t.add(const Duration(minutes: 5));
+      await appState.ingestAutonomousFix(_fix(lat: -33.8150, lng: 151.0011, speedKmh: 0, timestamp: t));
+      t = t.add(const Duration(minutes: 6));
+      await appState.ingestAutonomousFix(_fix(lat: -33.8150, lng: 151.0011, speedKmh: 0, timestamp: t));
+
+      expect(appState.trips.length, equals(1));
+      expect(appState.autonomousTripDetector.state, equals(AutonomousDetectorState.idle));
+
+      // Trip 2 (> 10 minutes later so not stitched into Trip 1)
+      t = t.add(const Duration(minutes: 20));
+      await appState.ingestAutonomousFix(_fix(lat: -33.8150, lng: 151.0011, speedKmh: 45, timestamp: t));
+      t = t.add(const Duration(seconds: 25));
+      await appState.ingestAutonomousFix(_fix(lat: -33.8400, lng: 151.1200, speedKmh: 55, timestamp: t));
+      t = t.add(const Duration(minutes: 5));
+      await appState.ingestAutonomousFix(_fix(lat: -33.8640, lng: 151.2010, speedKmh: 0, timestamp: t));
+      t = t.add(const Duration(minutes: 6));
+      await appState.ingestAutonomousFix(_fix(lat: -33.8640, lng: 151.2010, speedKmh: 0, timestamp: t));
+
+      expect(appState.trips.length, equals(2));
+      expect(appState.autonomousTripDetector.state, equals(AutonomousDetectorState.idle));
+      appState.dispose();
+    });
+
+    test('Async race protection: concurrent ingestAutonomousFix calls during finalization emit only 1 trip',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final appState = AppState(storageService: LocalStorageService(prefs));
+      await appState.init(storageService: LocalStorageService(prefs));
+      await appState.addVehicle(Vehicle(
+        id: 'v_ute',
+        make: 'Toyota',
+        model: 'HiLux',
+        regoPlate: 'UT3001',
+        initialOdometer: 10000,
+        isPrimary: true,
+      ));
+
+      var t = DateTime(2026, 11, 30, 9, 0);
+      await appState.ingestAutonomousFix(_fix(lat: -33.8640, lng: 151.2010, speedKmh: 40, timestamp: t));
+      t = t.add(const Duration(seconds: 25));
+      await appState.ingestAutonomousFix(_fix(lat: -33.8400, lng: 151.1500, speedKmh: 50, timestamp: t));
+      t = t.add(const Duration(minutes: 5));
+      await appState.ingestAutonomousFix(_fix(lat: -33.8150, lng: 151.0011, speedKmh: 0, timestamp: t));
+
+      final pastTimeout = t.add(const Duration(minutes: 6));
+      await Future.wait([
+        appState.ingestAutonomousFix(_fix(lat: -33.8150, lng: 151.0011, speedKmh: 0, timestamp: pastTimeout)),
+        appState.ingestAutonomousFix(_fix(lat: -33.8150, lng: 151.0011, speedKmh: 0, timestamp: pastTimeout.add(const Duration(seconds: 1)))),
+        appState.ingestAutonomousFix(_fix(lat: -33.8150, lng: 151.0011, speedKmh: 0, timestamp: pastTimeout.add(const Duration(seconds: 2)))),
+      ]);
+
+      expect(appState.trips.length, equals(1));
+      appState.dispose();
+    });
+
+    test('Native + Flutter overlap deduplication acknowledges and skips duplicate native trip',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      NativeHardwareTelemetryBridge.testOverrideIsMobileHost = true;
+      final acknowledgedIds = <String>[];
+      const channel = MethodChannel('kiloclaim/hardware_telemetry');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getCompletedNativeTrips') {
+          return [
+            {
+              'id': 'native_dup_1',
+              'distanceKm': 20.0,
+              'startedAt': DateTime(2026, 11, 30, 10, 0).millisecondsSinceEpoch,
+              'completedAt': DateTime(2026, 11, 30, 10, 25).millisecondsSinceEpoch,
+              'startLatitude': siteA.latitude,
+              'startLongitude': siteA.longitude,
+              'endLatitude': siteB.latitude,
+              'endLongitude': siteB.longitude,
+              'source': 'native_bluetooth_auto',
+              'vehicleBluetoothMatched': true,
+            }
+          ];
+        } else if (call.method == 'acknowledgeNativeTripsIngested') {
+          acknowledgedIds.addAll((call.arguments as List).cast<String>());
+        }
+        return true;
+      });
+
+      final prefs = await SharedPreferences.getInstance();
+      final appState = AppState(storageService: LocalStorageService(prefs));
+      await appState.init(storageService: LocalStorageService(prefs));
+      await appState.addVehicle(Vehicle(
+        id: 'v_ute',
+        make: 'Toyota',
+        model: 'HiLux',
+        regoPlate: 'UT3001',
+        initialOdometer: 10000,
+        isPrimary: true,
+      ));
+
+      appState.recordTrip(Trip(
+        id: 'flutter_existing_1',
+        vehicleId: 'v_ute',
+        distanceKm: 19.6,
+        date: DateTime(2026, 11, 30, 10, 1),
+        stoppedAt: DateTime(2026, 11, 30, 10, 24),
+        purpose: 'Site Transfer',
+        startLat: siteA.latitude,
+        startLng: siteA.longitude,
+        endLat: siteB.latitude,
+        endLng: siteB.longitude,
+      ));
+
+      await appState.ingestCompletedNativeTrips();
+
+      expect(appState.trips.length, equals(1));
+      expect(appState.trips.first.id, equals('flutter_existing_1'));
+      expect(acknowledgedIds, contains('native_dup_1'));
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      NativeHardwareTelemetryBridge.testOverrideIsMobileHost = null;
+      appState.dispose();
+    });
+
+    test('Word-boundary Personal POI does not misclassify Gympie or Irrigation suppliers', () {
+      for (final supplier in ['Bunnings Gympie', 'Total Irrigation Supplies']) {
+        final result = TripConfidenceClassifier.assess(
+          Trip(
+            id: 't_${supplier.hashCode}',
+            vehicleId: 'v_ute',
+            distanceKm: 11.0,
+            date: DateTime(2026, 11, 30, 11, 0),
+            purpose: '',
+            originAddress: 'Barangaroo Tower B',
+            destinationAddress: supplier,
+            startLat: siteA.latitude,
+            startLng: siteA.longitude,
+          ),
+          context: TripClassificationContext(
+            userProfile: homeProfile,
+            jobSites: [siteA],
+          ),
+        );
+        expect(
+          result.evidenceSignals,
+          isNot(contains(ClassificationSignal.personalPoiDetected)),
+          reason: '$supplier must not trigger personalPoiDetected',
+        );
+      }
+
+      for (final personalDest in ['Ryde Public School', 'Anytime Gym']) {
+        final result = TripConfidenceClassifier.assess(
+          Trip(
+            id: 't_${personalDest.hashCode}',
+            vehicleId: 'v_ute',
+            distanceKm: 4.0,
+            date: DateTime(2026, 11, 30, 16, 0),
+            purpose: '',
+            originAddress: 'Barangaroo Tower B',
+            destinationAddress: personalDest,
+            startLat: siteA.latitude,
+            startLng: siteA.longitude,
+          ),
+          context: TripClassificationContext(
+            userProfile: homeProfile,
+            jobSites: [siteA],
+          ),
+        );
+        expect(
+          result.evidenceSignals,
+          contains(ClassificationSignal.personalPoiDetected),
+          reason: '$personalDest must trigger personalPoiDetected',
+        );
+      }
+    });
+
+    test('Vault-only and already-linked receipts do not validate unrelated trips', () {
+      final tripEnd = DateTime(2026, 11, 30, 12, 0);
+      final trip = Trip(
+        id: 't_unrelated',
+        vehicleId: 'v_ute',
+        distanceKm: 7.5,
+        date: DateTime(2026, 11, 30, 11, 45),
+        stoppedAt: tripEnd,
+        purpose: '',
+        originAddress: 'City Yard',
+        destinationAddress: 'Suburb Stop',
+      );
+      final vaultExpense = VehicleExpense(
+        id: 'exp_vault',
+        vehicleId: 'v_ute',
+        category: ExpenseCategory.fuel,
+        amount: 60.0,
+        date: tripEnd.add(const Duration(minutes: 5)),
+        isVaultOnly: true,
+      );
+      final alreadyLinkedExpense = VehicleExpense(
+        id: 'exp_linked',
+        vehicleId: 'v_ute',
+        category: ExpenseCategory.fuel,
+        amount: 75.0,
+        date: tripEnd.add(const Duration(minutes: 10)),
+        linkedTripId: 'other_trip_99',
+      );
+
+      final result = TripConfidenceClassifier.assess(
+        trip,
+        context: TripClassificationContext(
+          userProfile: homeProfile,
+          expenses: [vaultExpense, alreadyLinkedExpense],
+        ),
+      );
+
+      expect(result.isHighConfidence, isFalse);
+      expect(result.evidenceSignals, isNot(contains(ClassificationSignal.receiptBacked)));
+    });
+
+    testWidgets('1-Tap Sign-Off preserves bulkyToolsCarried, userConfirmedAt, and confirmationMethod',
+        (tester) async {
+      final appState = AppState();
+      appState.updateUserProfile(homeProfile);
+      await appState.addVehicle(Vehicle(
+        id: 'v_ute',
+        make: 'Toyota',
+        model: 'HiLux',
+        regoPlate: 'UT3001',
+        initialOdometer: 10000,
+        taxMethod: TaxMethod.centsPerKm,
+        tradeToolsDescription: '2.4m ladder + Milwaukee packout',
+        tradeToolsRegisteredAt: DateTime(2026, 7, 1),
+      ));
+      appState.addJobSite(siteA);
+      appState.recordTrip(
+        Trip(
+          id: 't_bulky_1',
+          vehicleId: 'v_ute',
+          distanceKm: 18.0,
+          date: DateTime(2026, 11, 30, 7, 0),
+          purpose: '',
+          originAddress: '12 Oak St, Ryde NSW',
+          destinationAddress: 'Barangaroo Tower B',
+          startLat: homeProfile.homeLatitude,
+          startLng: homeProfile.homeLongitude,
+          endLat: siteA.latitude,
+          endLng: siteA.longitude,
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CpkBatchReviewSheet(appState: appState),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Approve All (1)'));
+      await tester.pumpAndSettle();
+
+      final approved = appState.trips.firstWhere((t) => t.id == 't_bulky_1');
+      expect(approved.classification, equals(TripClassification.business));
+      expect(approved.review['bulkyToolsCarried'], isTrue);
+      expect(approved.review['userConfirmedAt'], isNotNull);
+      expect(approved.review['confirmationMethod'], equals('1tap_batch_signoff'));
     });
   });
 }

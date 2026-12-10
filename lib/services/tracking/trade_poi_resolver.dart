@@ -5,19 +5,16 @@ import '../../data/models/trade_persona.dart';
 /// from OpenStreetMap tags or reverse-geocoded place names.
 class TradePoiResolver {
   static const Map<String, String> _knownTradeMerchants = {
-    // Hardware & Building
     'bunnings': 'Bunnings Warehouse',
     'mitre 10': 'Mitre 10',
     'bowens': 'Bowens Timber & Hardware',
     'home timber': 'Home Timber & Hardware',
     'stratco': 'Stratco',
-    // Plumbing & Gas & HVAC
     'reece': 'Reece Plumbing',
     'tradelink': 'Tradelink',
     'actrol': 'Actrol HVAC',
     'plumbtec': 'Plumbtec',
     'metalflex': 'Metalflex',
-    // Electrical & Data
     "middy's": "Middy's Electrical",
     'middys': "Middy's Electrical",
     'lawrence & hanson': 'Lawrence & Hanson (L&H)',
@@ -26,13 +23,11 @@ class TradePoiResolver {
     'awm': 'AWM Electrical',
     'haymans': 'Haymans Electrical',
     'turrk': 'Turrk Electrical',
-    // Tools & Equipment
     'total tools': 'Total Tools',
     'sydney tools': 'Sydney Tools',
     'tradetools': 'TradeTools',
     'gasweld': 'Gasweld Tools',
     'jaycar': 'Jaycar Electronics',
-    // Paint & Finishes
     'dulux': 'Dulux Trade Centre',
     'taubmans': 'Taubmans Trade Centre',
     'bristol': 'Bristol Paints',
@@ -52,7 +47,6 @@ class TradePoiResolver {
 
     final lower = placeNameOrAddress.toLowerCase();
 
-    // 1. If persona is passed, check priority merchants first
     if (persona != null) {
       for (final priorityKey in persona.priorityMerchants) {
         if (lower.contains(priorityKey)) {
@@ -68,7 +62,6 @@ class TradePoiResolver {
       }
     }
 
-    // 2. Fall back to standard catalog scan
     for (final entry in _knownTradeMerchants.entries) {
       if (lower.contains(entry.key)) {
         return TradePoiMatch(

@@ -221,7 +221,6 @@ class ReceiptExportResolver {
     }
     if (!_canRecover) return ReceiptExportDocument(pages);
 
-    // Explicit restored object references already belong to this record; never guess an object name.
     if (paths.isNotEmpty && paths.every((path) => _ownedPath(path) != null)) {
       for (var index = 0; index < paths.length; index++) {
         pages[index] = await _download(paths[index], savedHash(index),

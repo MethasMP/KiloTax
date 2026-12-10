@@ -25,7 +25,7 @@ import 'package:kiloclaim/ui/screens/dashboard/evidence_home_screen.dart';
 import 'package:kiloclaim/ui/screens/expenses/evidence_expenses_screen.dart';
 import 'package:kiloclaim/ui/screens/expenses/expense_detail_screen.dart';
 import 'package:kiloclaim/ui/screens/home/main_scaffold_screen.dart';
-import 'package:kiloclaim/ui/screens/home/widgets/quick_capture_bottom_sheet.dart';
+import 'package:kiloclaim/ui/screens/expenses/scan_receipt_screen.dart';
 import 'package:kiloclaim/ui/screens/home/widgets/trips_ledger_tab.dart';
 import 'package:kiloclaim/ui/screens/logbook/logbook_progress_screen.dart';
 import 'package:kiloclaim/ui/screens/logbook/logbook_setup_screen.dart';
@@ -292,7 +292,7 @@ void main() {
           backgroundColor: const Color(0xFFF4F6FB),
           body: Center(
             child: TextButton(
-              onPressed: () => QuickCaptureBottomSheet.show(ctx, s),
+              onPressed: () => ScanReceiptScreen.show(ctx, s, openCamera: false),
               child: const Text('open'),
             ),
           ),

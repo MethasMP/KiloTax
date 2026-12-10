@@ -69,13 +69,11 @@ class DocumentScannerService {
         }
       }
 
-      // User cancelled or returned empty list
       return [];
     } catch (e, stack) {
       debugPrint(
           '[DocumentScannerService] Native document scanner failed: $e\n$stack');
 
-      // (e.g. running inside iOS Simulator or device without VisionKit support)
       if (allowFallbackToCamera) {
         debugPrint(
             '[DocumentScannerService] Falling back to standard ImagePicker camera...');
@@ -143,7 +141,6 @@ class DocumentScannerService {
     if (rawPath == null || rawPath.isEmpty) return null;
     final file = File(rawPath);
     if (!await file.exists()) {
-      // In mock/test environments where file is simulated, return raw path
       return rawPath;
     }
 

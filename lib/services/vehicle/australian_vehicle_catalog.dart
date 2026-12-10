@@ -123,37 +123,31 @@ class AustralianVehicleCatalog {
 
   /// Comprehensive Australian Vehicle Dataset
   static final List<AustralianVehicleCatalogEntry> _masterCatalog = [
-    // Ford Ranger
     const AustralianVehicleCatalogEntry(
         make: 'Ford',
         model: 'Ranger',
         vehicleType: VehicleType.ute,
         fuelType: 'Diesel'),
-    // Toyota HiLux
     const AustralianVehicleCatalogEntry(
         make: 'Toyota',
         model: 'HiLux',
         vehicleType: VehicleType.ute,
         fuelType: 'Diesel'),
-    // Isuzu D-Max
     const AustralianVehicleCatalogEntry(
         make: 'Isuzu',
         model: 'D-Max',
         vehicleType: VehicleType.ute,
         fuelType: 'Diesel'),
-    // Mitsubishi Triton
     const AustralianVehicleCatalogEntry(
         make: 'Mitsubishi',
         model: 'Triton',
         vehicleType: VehicleType.ute,
         fuelType: 'Diesel'),
-    // Toyota HiAce
     const AustralianVehicleCatalogEntry(
         make: 'Toyota',
         model: 'HiAce',
         vehicleType: VehicleType.van,
         fuelType: 'Diesel'),
-    // Toyota LandCruiser
     const AustralianVehicleCatalogEntry(
         make: 'Toyota',
         model: 'LandCruiser 79',
@@ -164,43 +158,36 @@ class AustralianVehicleCatalog {
         model: 'LandCruiser 300',
         vehicleType: VehicleType.suv,
         fuelType: 'Diesel'),
-    // Nissan Navara
     const AustralianVehicleCatalogEntry(
         make: 'Nissan',
         model: 'Navara',
         vehicleType: VehicleType.ute,
         fuelType: 'Diesel'),
-    // Mazda BT-50
     const AustralianVehicleCatalogEntry(
         make: 'Mazda',
         model: 'BT-50',
         vehicleType: VehicleType.ute,
         fuelType: 'Diesel'),
-    // Volkswagen Amarok
     const AustralianVehicleCatalogEntry(
         make: 'Volkswagen',
         model: 'Amarok',
         vehicleType: VehicleType.ute,
         fuelType: 'Diesel'),
-    // Hyundai Staria Load
     const AustralianVehicleCatalogEntry(
         make: 'Hyundai',
         model: 'Staria Load',
         vehicleType: VehicleType.van,
         fuelType: 'Diesel'),
-    // Ford Transit Custom
     const AustralianVehicleCatalogEntry(
         make: 'Ford',
         model: 'Transit Custom',
         vehicleType: VehicleType.van,
         fuelType: 'Diesel'),
-    // GWM Cannon
     const AustralianVehicleCatalogEntry(
         make: 'GWM',
         model: 'Cannon',
         vehicleType: VehicleType.ute,
         fuelType: 'Diesel'),
-    // LDV T60 / T60 Max
     const AustralianVehicleCatalogEntry(
         make: 'LDV',
         model: 'T60',
@@ -211,43 +198,36 @@ class AustralianVehicleCatalog {
         model: 'T60 Max',
         vehicleType: VehicleType.ute,
         fuelType: 'Diesel'),
-    // Kia Tasman
     const AustralianVehicleCatalogEntry(
         make: 'Kia',
         model: 'Tasman',
         vehicleType: VehicleType.ute,
         fuelType: 'Diesel'),
-    // Ford Ranger PHEV
     const AustralianVehicleCatalogEntry(
         make: 'Ford',
         model: 'Ranger PHEV',
         vehicleType: VehicleType.ute,
         fuelType: 'Hybrid'),
-    // BYD Shark 6
     const AustralianVehicleCatalogEntry(
         make: 'BYD',
         model: 'Shark 6',
         vehicleType: VehicleType.ute,
         fuelType: 'Hybrid'),
-    // GWM Cannon Alpha
     const AustralianVehicleCatalogEntry(
         make: 'GWM',
         model: 'Cannon Alpha',
         vehicleType: VehicleType.ute,
         fuelType: 'Hybrid'),
-    // Toyota RAV4
     const AustralianVehicleCatalogEntry(
         make: 'Toyota',
         model: 'RAV4',
         vehicleType: VehicleType.suv,
         fuelType: 'Hybrid'),
-    // Toyota Corolla
     const AustralianVehicleCatalogEntry(
         make: 'Toyota',
         model: 'Corolla',
         vehicleType: VehicleType.car,
         fuelType: 'Hybrid'),
-    // Tesla Model 3 / Y
     const AustralianVehicleCatalogEntry(
         make: 'Tesla',
         model: 'Model Y',
@@ -280,7 +260,6 @@ class AustralianVehicleCatalog {
           '[AustralianVehicleCatalog] Warning during dynamic vehicle lookup: $e\n$stack');
     }
 
-    // Fallback to local catalog
     return search(query);
   }
 

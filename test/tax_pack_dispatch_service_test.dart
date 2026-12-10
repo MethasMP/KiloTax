@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
+import 'support/fake_email_sender_platform.dart';
 import 'support/pack_save_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -9,35 +10,30 @@ import 'package:kiloclaim/services/engine/tax_pack_dispatch_service.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const share = MethodChannel('dev.fluttercommunity.plus/share');
-  const mail = MethodChannel('flutter_email_sender');
   late Directory temp;
   late File pack;
   final calls = <MethodCall>[];
-  var mailCalls = 0;
+  late FakeEmailSenderPlatform emailSender;
+  late Object previousEmailPlatform;
   String response = 'test.target';
   setUp(() async {
     temp = await Directory.systemTemp.createTemp('native-pack-test');
     pack = await File('${temp.path}/pack.zip').writeAsBytes([80, 75, 3, 4]);
     calls.clear();
-    mailCalls = 0;
+    emailSender = FakeEmailSenderPlatform();
+    previousEmailPlatform = FakeEmailSenderPlatform.install(emailSender);
     response = 'test.target';
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(share, (call) async {
       calls.add(call);
       return response;
     });
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(mail, (call) async {
-      mailCalls++;
-      return null;
-    });
   });
   tearDown(() async {
     debugDefaultTargetPlatformOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(share, null);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(mail, null);
+    FakeEmailSenderPlatform.restore(previousEmailPlatform as dynamic);
     await temp.delete(recursive: true);
   });
   Future<TaxPackShareResult> dispatch({String? path}) =>
@@ -57,7 +53,7 @@ void main() {
       expect(calls.single.arguments['mimeTypes'], ['application/zip']);
       expect(calls.single.arguments['subject'], 'Vehicle report');
       expect(calls.single.arguments['originWidth'], 48);
-      expect(mailCalls, 0);
+      expect(emailSender.sent, isEmpty);
     });
   }
   test('Dismissal and unavailable result never report delivery', () async {
@@ -72,7 +68,7 @@ void main() {
     await pack.writeAsBytes([]);
     expect(await dispatch(), TaxPackShareResult.failed);
     expect(calls, isEmpty);
-    expect(mailCalls, 0);
+    expect(emailSender.sent, isEmpty);
   });
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     test(
@@ -92,7 +88,7 @@ void main() {
       expect(await TaxPackDispatchService.saveCopy(pack.path),
           TaxPackSaveResult.dismissed);
       expect(calls, isEmpty);
-      expect(mailCalls, 0);
+      expect(emailSender.sent, isEmpty);
     });
   }
 }

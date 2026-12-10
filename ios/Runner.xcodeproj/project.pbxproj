@@ -18,6 +18,7 @@
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		A10000022EC4000100C636F2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A10000012EC4000100C636F2 /* PrivacyInfo.xcprivacy */; };
 		A10000042EC4000100C636F2 /* KiloClaimBackgroundEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000032EC4000100C636F2 /* KiloClaimBackgroundEngine.swift */; };
+		A10000062EC4000100C636F2 /* KiloClaimAppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000052EC4000100C636F2 /* KiloClaimAppIntents.swift */; };
 		BCF2208883507F089FEABF0D /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6866F306C35F552546AA739E /* Pods_Runner.framework */; };
 /* End PBXBuildFile section */
 
@@ -67,7 +68,8 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000012EC4000100C636F2 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A10000032EC4000100C636F2 /* KiloClaimBackgroundEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KiloClaimBackgroundEngine.swift; sourceTree = "<group>"; };
-		A10000052EC4000100C636F2 /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
+		A10000052EC4000100C636F2 /* KiloClaimAppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KiloClaimAppIntents.swift; sourceTree = "<group>"; };
+		A10000072EC4000100C636F2 /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
 		CFB4A1213A5F2DBB519C61B6 /* Pods_RunnerTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RunnerTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		D5607F39A1AF0DF341C8A0F1 /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
 		E75C5BA56E223B718748113F /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
@@ -164,11 +166,12 @@
 				97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */,
 				97C147021CF9000F007C117D /* Info.plist */,
 				A10000012EC4000100C636F2 /* PrivacyInfo.xcprivacy */,
-				A10000052EC4000100C636F2 /* Runner.entitlements */,
+				A10000072EC4000100C636F2 /* Runner.entitlements */,
 				1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */,
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				A10000032EC4000100C636F2 /* KiloClaimBackgroundEngine.swift */,
+				A10000052EC4000100C636F2 /* KiloClaimAppIntents.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
@@ -202,6 +205,7 @@
 			buildConfigurationList = 97C147051CF9000F007C117D /* Build configuration list for PBXNativeTarget "Runner" */;
 			buildPhases = (
 				866184D8155F1FCF37393BC7 /* [CP] Check Pods Manifest.lock */,
+				A10000992EC4000100C636F2 /* Patch MLKit Platform Headers */,
 				9740EEB61CF901F6004384FC /* Run Script */,
 				97C146EA1CF9000F007C117D /* Sources */,
 				97C146EB1CF9000F007C117D /* Frameworks */,
@@ -357,6 +361,21 @@
 			shellPath = /bin/sh;
 			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" build";
 		};
+		A10000992EC4000100C636F2 /* Patch MLKit Platform Headers */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Patch MLKit Platform Headers";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"${SRCROOT}/patch_mlkit_sim.py\"";
+		};
 		EA83D11BB130CF0CABAE1BEF /* [CP] Embed Pods Frameworks */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -408,6 +427,7 @@
 			files = (
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				A10000042EC4000100C636F2 /* KiloClaimBackgroundEngine.swift in Sources */,
+				A10000062EC4000100C636F2 /* KiloClaimAppIntents.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 			);

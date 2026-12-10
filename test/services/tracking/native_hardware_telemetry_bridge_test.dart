@@ -88,5 +88,86 @@ void main() {
       expect(trips[2]['confidence'], 0.92);
       expect(trips[2]['requiresReview'], isFalse);
     });
+
+    test('Normalizes unrecognized or null detectionSource to manual', () async {
+      NativeHardwareTelemetryBridge.testOverrideIsMobileHost = true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'getCompletedNativeTrips') {
+          return [
+            {
+              'id': 'trip_invalid_source',
+              'detectionSource': 'unrecognized_legacy_source',
+            },
+            {
+              'id': 'trip_null_source',
+            },
+          ];
+        }
+        return null;
+      });
+
+      final bridge = NativeHardwareTelemetryBridge();
+      final trips = await bridge.fetchCompletedNativeTrips();
+
+      expect(trips.length, 2);
+      expect(trips[0]['detectionSource'], 'manual');
+      expect(trips[0]['confidence'], 1.0);
+      expect(trips[0]['requiresReview'], isFalse);
+
+      expect(trips[1]['detectionSource'], 'manual');
+      expect(trips[1]['confidence'], 1.0);
+      expect(trips[1]['requiresReview'], isFalse);
+    });
+
+    test('isCarAudioConnected returns false when not on mobile host', () async {
+      NativeHardwareTelemetryBridge.testOverrideIsMobileHost = false;
+      final bridge = NativeHardwareTelemetryBridge();
+
+      final connected = await bridge.isCarAudioConnected();
+
+      expect(connected, isFalse);
+      expect(methodCalls, isEmpty);
+    });
+
+    test('isCarAudioConnected returns channel boolean on mobile host', () async {
+      NativeHardwareTelemetryBridge.testOverrideIsMobileHost = true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+        methodCalls.add(call);
+        if (call.method == 'isCarAudioConnected') {
+          return true;
+        }
+        return null;
+      });
+
+      final bridge = NativeHardwareTelemetryBridge();
+      expect(await bridge.isCarAudioConnected(), isTrue);
+      expect(methodCalls.map((c) => c.method), contains('isCarAudioConnected'));
+    });
+
+    test('isCarAudioConnected returns false on MissingPluginException or error', () async {
+      NativeHardwareTelemetryBridge.testOverrideIsMobileHost = true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'isCarAudioConnected') {
+          throw MissingPluginException('No implementation');
+        }
+        return null;
+      });
+
+      final bridge = NativeHardwareTelemetryBridge();
+      expect(await bridge.isCarAudioConnected(), isFalse);
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'isCarAudioConnected') {
+          throw PlatformException(code: 'ERR', message: 'boom');
+        }
+        return null;
+      });
+
+      expect(await bridge.isCarAudioConnected(), isFalse);
+    });
   });
 }

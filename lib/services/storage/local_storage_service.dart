@@ -39,7 +39,6 @@ class LocalStorageService {
     return LocalStorageService(prefs);
   }
 
-  // --- ONBOARDING FTUE STATE ---
   bool hasSeenOnboarding() {
     return _prefs.getBool(_keyHasSeenOnboarding) ?? false;
   }
@@ -48,7 +47,6 @@ class LocalStorageService {
     return _prefs.setBool(_keyHasSeenOnboarding, seen);
   }
 
-  // --- GUEST / 100% LOCAL-FIRST MODE ---
   bool isGuestMode() {
     return _prefs.getBool(_keyIsGuestMode) ?? false;
   }
@@ -57,7 +55,6 @@ class LocalStorageService {
     return _prefs.setBool(_keyIsGuestMode, isGuest);
   }
 
-  // --- VEHICLES ---
   List<Vehicle> loadVehicles() {
     final raw = _prefs.getString(_keyVehicles);
     if (raw == null || raw.isEmpty) return [];
@@ -88,7 +85,6 @@ class LocalStorageService {
     return _prefs.setString(_keyPrimaryVehicleId, id);
   }
 
-  // --- TRIPS ---
   List<Trip> loadTrips() {
     final raw = _prefs.getString(_keyTrips);
     if (raw == null || raw.isEmpty) return [];
@@ -108,7 +104,6 @@ class LocalStorageService {
     return _prefs.setString(_keyTrips, raw);
   }
 
-  // --- EXPENSES ---
   List<VehicleExpense> loadExpenses() {
     final raw = _prefs.getString(_keyExpenses);
     if (raw == null || raw.isEmpty) return [];
@@ -132,7 +127,6 @@ class LocalStorageService {
     return _prefs.setString(_keyExpenses, raw);
   }
 
-  // --- AUDIT EVIDENCE VAULT ---
   List<AuditEvidence> loadEvidence() {
     final raw = _prefs.getString(_keyEvidence);
     if (raw == null || raw.isEmpty) return [];
@@ -153,7 +147,6 @@ class LocalStorageService {
     return _prefs.setString(_keyEvidence, raw);
   }
 
-  // --- ANNUAL ODOMETERS (ITAA 1997 s 28-125) ---
   List<AnnualVehicleOdometer> loadAnnualOdometers() {
     final raw = _prefs.getString(_keyAnnualOdometers);
     if (raw == null || raw.isEmpty) return [];
@@ -175,7 +168,6 @@ class LocalStorageService {
     return _prefs.setString(_keyAnnualOdometers, raw);
   }
 
-  // --- IN-FLIGHT TRIP (ANTI-CRASH & KILL RESURRECTION) ---
   static const String _keyInFlightTrip = 'kiloclaim_in_flight_trip_v1';
 
   InFlightTrip? loadInFlightTrip() {
@@ -194,7 +186,6 @@ class LocalStorageService {
     return _prefs.remove(_keyInFlightTrip);
   }
 
-  // --- USER PROFILE (HOME BASE GEOFENCING) ---
   UserProfile loadUserProfile() {
     final raw = _prefs.getString(_keyUserProfile);
     if (raw == null || raw.isEmpty) return const UserProfile();
@@ -213,7 +204,6 @@ class LocalStorageService {
     return _prefs.setString(_keyUserProfile, raw);
   }
 
-  // --- JOB SITES (POI GEOFENCING) ---
   List<JobSite> loadJobSites() {
     final raw = _prefs.getString(_keyJobSites);
     if (raw == null || raw.isEmpty) return [];
@@ -233,7 +223,6 @@ class LocalStorageService {
     return _prefs.setString(_keyJobSites, raw);
   }
 
-  // --- LOGBOOK PERIODS (12-WEEK STATUTORY LOGBOOK) ---
   List<LogbookPeriod> loadLogbookPeriods() {
     final raw = _prefs.getString(_keyLogbookPeriods);
     if (raw == null || raw.isEmpty) return [];
@@ -254,12 +243,10 @@ class LocalStorageService {
     return _prefs.setString(_keyLogbookPeriods, raw);
   }
 
-  // --- RAW STRING HELPERS (For Tax Rules & Dynamic Caches) ---
   String? loadRawString(String key) => _prefs.getString(key);
   Future<bool> saveRawString(String key, String value) =>
       _prefs.setString(key, value);
 
-  // --- RESET ALL DATA (For clean logout / account reset) ---
   Future<void> recoverRestoreIntent() async {
     final raw = _prefs.getString('kiloclaim_restore_intent_v2');
     if (raw == null) return;

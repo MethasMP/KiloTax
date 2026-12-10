@@ -40,14 +40,16 @@ class TaxCalculatorService {
     double runningTotal = 0.0;
     double directTotal = 0.0;
 
-    for (final exp in expenses.expand((e) => e.claimComponents)) {
-      if (exp.isVaultOnly) continue; // Exclude prior-year / vault-only records
+    for (final exp in expenses
+        .where((e) => !e.isDeleted)
+        .expand((e) => e.claimComponents)) {
+      if (exp.isDeleted || exp.isVaultOnly) {
+        continue; // Exclude deleted & vault-only records
+      }
 
       if (exp.category.isDirectlyDeductibleByDefault) {
-        // Direct deduction: work parking/tolls/tools are 100% directly claimable
         directTotal += exp.amount * (exp.businessPercentage / 100.0);
       } else {
-        // Scaled by logbook business %
         runningTotal += exp.amount;
       }
     }
@@ -81,7 +83,7 @@ class TaxCalculatorService {
     final Map<String, double> vehicleBusinessKmMap = {};
 
     for (final trip in trips) {
-      if (!trip.isBusiness) continue;
+      if (trip.isDeleted || trip.businessDistanceKm <= 0) continue;
       final vId = trip.vehicleId.isEmpty ? 'default' : trip.vehicleId;
       vehicleBusinessKmMap[vId] =
           (vehicleBusinessKmMap[vId] ?? 0.0) + trip.businessDistanceKm;
@@ -106,6 +108,7 @@ class TaxCalculatorService {
     required List<VehicleExpense> expenses,
     AtoTaxRule? taxRule,
     bool multiVehicle = false,
+    double? logbookWorkUse,
   }) {
     double businessKm = 0.0;
     double personalKm = 0.0;
@@ -116,13 +119,18 @@ class TaxCalculatorService {
     }
 
     final totalKm = businessKm + personalKm;
-    final businessPct = calculateBusinessPercentage(businessKm, totalKm);
+    final businessPct =
+        logbookWorkUse ?? calculateBusinessPercentage(businessKm, totalKm);
 
     double totalRunning = 0.0;
     double totalDirect = 0.0;
 
-    for (final exp in expenses.expand((e) => e.claimComponents)) {
-      if (exp.isVaultOnly) continue; // Exclude prior-year / vault-only records
+    for (final exp in expenses
+        .where((e) => !e.isDeleted)
+        .expand((e) => e.claimComponents)) {
+      if (exp.isDeleted || exp.isVaultOnly) {
+        continue; // Exclude deleted & vault-only records
+      }
 
       if (exp.category.isDirectlyDeductibleByDefault) {
         totalDirect += exp.amount * (exp.businessPercentage / 100.0);

@@ -210,10 +210,11 @@ void main() {
                   'user_centric/after/19_expense_filters_${scale == 1 ? 'standard' : 'large'}.png'));
           Navigator.of(context).pop();
           await t.pumpAndSettle();
-          await t.tap(find.text('Add Expense'));
+          await t.ensureVisible(find.text('Manual entry'));
+          await t.tap(find.text('Manual entry'));
           await t.pumpAndSettle();
           expect(t.takeException(), isNull,
-              reason: 'Expense capture choices / $scale');
+              reason: 'Manual expense entry / $scale');
           Navigator.of(context).pop();
           await t.pumpAndSettle();
         }

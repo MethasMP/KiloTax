@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/constants/app_constants.dart';
 
 enum VehicleType {
   car,
@@ -140,10 +141,14 @@ enum TaxMethod {
   }
 
   /// Primary deduction value headline
-  String get deductionHeadline {
+  String get deductionHeadline =>
+      deductionHeadlineFor(AppConstants.activeTaxRule);
+
+  String deductionHeadlineFor(AtoTaxRule rule) {
     switch (this) {
       case TaxMethod.centsPerKm:
-        return r'Claim up to $4,550 / year';
+        final maxClaim = _formatWholeAud(rule.maxCentsPerKmClaim);
+        return 'Claim up to \$$maxClaim / year';
       case TaxMethod.logbook:
         return r'Claim actual car expenses (No $ cap)';
       case TaxMethod.actualExpenses:
@@ -152,15 +157,28 @@ enum TaxMethod {
   }
 
   /// Secondary subtitle with statutory rate and ceiling details
-  String get deductionSubtext {
+  String get deductionSubtext =>
+      deductionSubtextFor(AppConstants.activeTaxRule);
+
+  String deductionSubtextFor(AtoTaxRule rule) {
     switch (this) {
       case TaxMethod.centsPerKm:
-        return '91¢/km statutory rate • Capped at 5,000 business km';
+        final cents = (rule.centsPerKmRate * 100).round();
+        final maxKm = _formatWholeAud(rule.centsPerKmMaxKm);
+        return '$cents¢/km statutory rate • Capped at $maxKm business km';
       case TaxMethod.logbook:
         return 'Multiplies vehicle running costs & depreciation by business %';
       case TaxMethod.actualExpenses:
         return 'Mandatory for commercial vehicles with payload ≥ 1,000 kg';
     }
+  }
+
+  static String _formatWholeAud(double value) {
+    final digits = value.round().toString();
+    return digits.replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (_) => ',',
+    );
   }
 
   /// Tradie-friendly target profile
@@ -220,8 +238,10 @@ class Vehicle {
   final String? engineCapacity;
   final VehicleType vehicleType;
   final String? bluetoothDeviceName;
+  final String? bluetoothDeviceUuid;
   final bool isPrimary;
   final TaxMethod taxMethod;
+  final bool autoCompareBoth;
   final DateTime? logbookStartDate;
   final String? clientDedupId;
   final DateTime? deletedAt;
@@ -248,8 +268,10 @@ class Vehicle {
     this.engineCapacity,
     this.vehicleType = VehicleType.car,
     this.bluetoothDeviceName,
+    this.bluetoothDeviceUuid,
     this.isPrimary = true,
     this.taxMethod = TaxMethod.centsPerKm,
+    this.autoCompareBoth = false,
     this.logbookStartDate,
     this.clientDedupId,
     this.deletedAt,
@@ -264,6 +286,9 @@ class Vehicle {
     this.tradeToolsImageHash,
     this.tradeToolsRegisteredAt,
   });
+
+  bool get isAutoCompareEnabled =>
+      autoCompareBoth && taxMethod == TaxMethod.logbook;
 
   bool get hasRegoPlate =>
       regoPlate.trim().isNotEmpty &&
@@ -336,8 +361,10 @@ class Vehicle {
     String? engineCapacity,
     VehicleType? vehicleType,
     String? bluetoothDeviceName,
+    String? bluetoothDeviceUuid,
     bool? isPrimary,
     TaxMethod? taxMethod,
+    bool? autoCompareBoth,
     DateTime? logbookStartDate,
     String? clientDedupId,
     DateTime? deletedAt,
@@ -367,8 +394,12 @@ class Vehicle {
       bluetoothDeviceName: clearBluetoothDevice
           ? null
           : (bluetoothDeviceName ?? this.bluetoothDeviceName),
+      bluetoothDeviceUuid: clearBluetoothDevice
+          ? null
+          : (bluetoothDeviceUuid ?? this.bluetoothDeviceUuid),
       isPrimary: isPrimary ?? this.isPrimary,
       taxMethod: taxMethod ?? this.taxMethod,
+      autoCompareBoth: autoCompareBoth ?? this.autoCompareBoth,
       logbookStartDate: logbookStartDate ?? this.logbookStartDate,
       clientDedupId: clientDedupId ?? this.clientDedupId,
       deletedAt: deletedAt ?? this.deletedAt,
@@ -404,8 +435,10 @@ class Vehicle {
       'engineCapacity': engineCapacity,
       'vehicleType': vehicleType.name,
       'bluetoothDeviceName': bluetoothDeviceName,
+      'bluetoothDeviceUuid': bluetoothDeviceUuid,
       'isPrimary': isPrimary,
       'taxMethod': taxMethod.name,
+      'autoCompareBoth': autoCompareBoth,
       'logbookStartDate': logbookStartDate?.toIso8601String(),
       'clientDedupId': clientDedupId,
       'deletedAt': deletedAt?.toIso8601String(),
@@ -443,11 +476,16 @@ class Vehicle {
       ),
       bluetoothDeviceName: (json['bluetoothDeviceName'] ??
           json['bluetooth_device_name']) as String?,
+      bluetoothDeviceUuid: (json['bluetoothDeviceUuid'] ??
+          json['bluetooth_device_uuid']) as String?,
       isPrimary: (json['isPrimary'] ?? json['is_primary']) as bool? ?? true,
       taxMethod: TaxMethod.values.firstWhere(
         (t) => t.name == (json['taxMethod'] ?? json['tax_method']),
         orElse: () => TaxMethod.centsPerKm,
       ),
+      autoCompareBoth: (json['autoCompareBoth'] ??
+              json['auto_compare_both']) as bool? ??
+          false,
       logbookStartDate:
           (json['logbookStartDate'] ?? json['logbook_start_date']) != null
               ? DateTime.tryParse((json['logbookStartDate'] ??

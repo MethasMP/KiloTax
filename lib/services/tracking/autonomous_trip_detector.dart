@@ -6,10 +6,12 @@ import '../../data/models/trade_persona.dart';
 import '../../data/models/trip.dart';
 import '../../data/models/user_profile.dart';
 import 'job_site_geofence_engine.dart';
+import 'sensor_fusion_tracking_engine.dart';
 import 'wgs84_geodesic_engine.dart';
 import 'road_snap_routing_service.dart';
 import 'geocoding_service.dart';
 import 'trade_poi_resolver.dart';
+import 'trip_stop_classifier.dart';
 
 /// Detection States of the Autonomous Telemetry Engine
 enum AutonomousDetectorState {
@@ -49,18 +51,24 @@ class AutonomousTripDetector {
   final String Function()? vehicleIdProvider;
   final UserProfile Function()? userProfileProvider;
   final List<JobSite> Function()? jobSitesProvider;
+  final Future<String> Function(double lat, double lng)?
+      reverseGeocodeProvider;
   final Queue<Position> _ringBuffer = Queue<Position>();
   final List<Position> _activeTripPath = [];
+  final SensorFusionTrackingEngine _fusionEngine = SensorFusionTrackingEngine();
 
   AutonomousDetectorState _state = AutonomousDetectorState.idle;
   DateTime? _firstSpeedExceededTime;
   GhostAnchor? _ghostAnchor;
+  int? _ghostAnchorPathLength;
+  String? _ghostAnchorPlaceName;
+  StopClassificationResult? _lastStopClassification;
+  DateTime? _walkingSince;
   Trip? _finalizedTrip;
   bool _isOriginHome = false;
   bool _isDestinationHome = false;
   double? _departureOdometer;
 
-  // Transit Discrimination (Bus-Stop Signature Tracker)
   int _consecutiveShortHops = 0;
   Position? _lastHopStopPosition;
 
@@ -74,10 +82,14 @@ class AutonomousTripDetector {
     this.vehicleIdProvider,
     this.userProfileProvider,
     this.jobSitesProvider,
+    this.reverseGeocodeProvider,
   }) : _routingService = routingService ?? RoadSnapRoutingService();
 
   AutonomousDetectorState get state => _state;
   GhostAnchor? get ghostAnchor => _ghostAnchor;
+  StopClassificationResult? get lastStopClassification =>
+      _lastStopClassification;
+  bool get isPitStopPending => _lastStopClassification?.isPitStop ?? false;
   Trip? get finalizedTrip => _finalizedTrip;
   List<Position> get activeTripPath => List.unmodifiable(_activeTripPath);
   bool get isOriginHome => _isOriginHome;
@@ -86,9 +98,14 @@ class AutonomousTripDetector {
   void reset() {
     _ringBuffer.clear();
     _activeTripPath.clear();
+    _fusionEngine.reset();
     _state = AutonomousDetectorState.idle;
     _firstSpeedExceededTime = null;
     _ghostAnchor = null;
+    _ghostAnchorPathLength = null;
+    _ghostAnchorPlaceName = null;
+    _lastStopClassification = null;
+    _walkingSince = null;
     _finalizedTrip = null;
     _isOriginHome = false;
     _isDestinationHome = false;
@@ -103,8 +120,8 @@ class AutonomousTripDetector {
     DateTime? simulatedNow,
     bool allowMockLocations = false,
     bool isBluetoothCarConnected = false,
+    bool isWalking = false,
   }) async {
-    // Ignore spoofed/mocked GPS fixes to prevent simulated trips
     if (fix.isMocked && !allowMockLocations) {
       return _state;
     }
@@ -115,18 +132,15 @@ class AutonomousTripDetector {
     switch (_state) {
       case AutonomousDetectorState.idle:
         _maintainRingBuffer(fix);
-        // Fast-path: If verified car Bluetooth is connected, start verifying departure with low threshold (8 km/h)
-        // or trigger driving immediately once movement is confirmed!
         if (isBluetoothCarConnected && speedKmh >= 8.0) {
           _state = AutonomousDetectorState.activeDriving;
           _departureOdometer = odometerProvider?.call();
-          _activeTripPath.clear();
-          if (_ringBuffer.isNotEmpty) {
-            _activeTripPath.addAll(_ringBuffer);
-          } else {
-            _activeTripPath.add(fix);
-          }
-          _lastHopStopPosition = _activeTripPath.first;
+          _seedActivePathFromRingBuffer(
+            fix,
+            allowMockLocations: allowMockLocations,
+          );
+          _lastHopStopPosition =
+              _activeTripPath.isNotEmpty ? _activeTripPath.first : fix;
           _firstSpeedExceededTime = null;
         } else if (speedKmh >= minDrivingSpeedKmh) {
           _state = AutonomousDetectorState.verifyingDeparture;
@@ -138,54 +152,47 @@ class AutonomousTripDetector {
       case AutonomousDetectorState.verifyingDeparture:
         _maintainRingBuffer(fix);
         if (isBluetoothCarConnected && speedKmh >= 8.0) {
-          // Accelerated promotion: Bluetooth confirms car presence
           _state = AutonomousDetectorState.activeDriving;
           _departureOdometer ??= odometerProvider?.call();
-          _activeTripPath.clear();
-          if (_ringBuffer.isNotEmpty) {
-            _activeTripPath.addAll(_ringBuffer);
-          } else {
-            _activeTripPath.add(fix);
-          }
-          _lastHopStopPosition = _activeTripPath.first;
+          _seedActivePathFromRingBuffer(
+            fix,
+            allowMockLocations: allowMockLocations,
+          );
+          _lastHopStopPosition =
+              _activeTripPath.isNotEmpty ? _activeTripPath.first : fix;
           _firstSpeedExceededTime = null;
         } else if (speedKmh < (minDrivingSpeedKmh * 0.7)) {
-          // Speed dropped before sustained duration -> Abort false start
           _state = AutonomousDetectorState.idle;
           _departureOdometer = null;
           _firstSpeedExceededTime = null;
         } else if (_firstSpeedExceededTime != null &&
             now.difference(_firstSpeedExceededTime!) >=
                 sustainedSpeedThresholdDuration) {
-          // Sustained acceleration confirmed!
-          // Retroactively recover departure point from earliest fix in ring buffer
           _state = AutonomousDetectorState.activeDriving;
           _departureOdometer ??= odometerProvider?.call();
-          _activeTripPath.clear();
-          if (_ringBuffer.isNotEmpty) {
-            _activeTripPath.addAll(_ringBuffer);
-          } else {
-            _activeTripPath.add(fix);
-          }
-          _lastHopStopPosition = _activeTripPath.first;
+          _seedActivePathFromRingBuffer(
+            fix,
+            allowMockLocations: allowMockLocations,
+          );
+          _lastHopStopPosition =
+              _activeTripPath.isNotEmpty ? _activeTripPath.first : fix;
           _firstSpeedExceededTime = null;
         }
         break;
 
       case AutonomousDetectorState.activeDriving:
-        _activeTripPath.add(fix);
+        _appendFilteredFix(fix, allowMockLocations: allowMockLocations);
 
-        // Check if vehicle has become stationary (Speed < 3 km/h)
         if (speedKmh < 3.0) {
           _state = AutonomousDetectorState.ghostAnchorPending;
           _ghostAnchor = GhostAnchor(position: fix, stationarySince: now);
+          _ghostAnchorPathLength = _activeTripPath.length;
         }
         break;
 
       case AutonomousDetectorState.ghostAnchorPending:
-        _activeTripPath.add(fix);
+        _appendFilteredFix(fix, allowMockLocations: allowMockLocations);
 
-        // Scenario A: Vehicle moves again before timeout (Traffic Light / Congestion)
         if (speedKmh >= 15.0) {
           final hopDistMeters = _lastHopStopPosition != null
               ? Wgs84GeodesicEngine.calculateDistanceMeters(
@@ -196,7 +203,6 @@ class AutonomousTripDetector {
                 )
               : 0.0;
 
-          // Transit Detection: Check if hop was 150m - 450m (typical bus stop distance)
           if (hopDistMeters >= 150.0 && hopDistMeters <= 450.0) {
             _consecutiveShortHops++;
           } else if (hopDistMeters > 500.0) {
@@ -205,8 +211,11 @@ class AutonomousTripDetector {
 
           _lastHopStopPosition = _ghostAnchor!.position;
           _ghostAnchor = null;
+          _ghostAnchorPathLength = null;
+          _ghostAnchorPlaceName = null;
+          _lastStopClassification = null;
+          _walkingSince = null;
 
-          // Reject if 3 consecutive short bus stops detected
           if (_consecutiveShortHops >= 3) {
             debugPrint(
                 '[AutonomousDetector] Public Bus Pattern Detected. Trip discarded.');
@@ -214,28 +223,68 @@ class AutonomousTripDetector {
             return _state;
           }
 
-          // Resume normal active driving
           _state = AutonomousDetectorState.activeDriving;
         }
-        // Scenario B: Vehicle remains stationary past Ghost Anchor timeout (True Destination Reached)
-        // Dynamic Adaptive Timeout: If Car Bluetooth is still connected, vehicle is likely idling in traffic/red light -> extend to 10 mins
         final effectiveGhostAnchorTimeout = isBluetoothCarConnected
             ? const Duration(minutes: 10)
             : ghostAnchorTimeout;
 
-        if (_ghostAnchor != null &&
-            now.difference(_ghostAnchor!.stationarySince) >=
-                effectiveGhostAnchorTimeout) {
-          await _sealTripRetroactively(
-              _ghostAnchor!.position, _ghostAnchor!.stationarySince);
-          _state = _finalizedTrip != null
-              ? AutonomousDetectorState.finalized
-              : AutonomousDetectorState.idle;
+        if (_ghostAnchor != null) {
+          final walkingNow = isWalking ||
+              (!isBluetoothCarConnected &&
+                  speedKmh >= 3.0 &&
+                  speedKmh < 10.0);
+          if (walkingNow) {
+            _walkingSince ??= now;
+          } else {
+            _walkingSince = null;
+          }
+          final isWalkingAwayTimedOut = _walkingSince != null &&
+              now.difference(_walkingSince!) >= const Duration(minutes: 4);
+
+          final dwell = now.difference(_ghostAnchor!.stationarySince);
+          final shouldEvaluateStop =
+              dwell >= TripStopClassifier.minAnchorStopDwell ||
+                  dwell >= effectiveGhostAnchorTimeout ||
+                  isWalkingAwayTimedOut;
+
+          if (shouldEvaluateStop) {
+            _ghostAnchorPlaceName ??= await _resolveAddress(
+              _ghostAnchor!.position.latitude,
+              _ghostAnchor!.position.longitude,
+            );
+            final profile = userProfileProvider?.call();
+            final sites = jobSitesProvider?.call() ?? const <JobSite>[];
+            final stopResult = TripStopClassifier.classifyStop(
+              StopContextInput(
+                dwellDuration: dwell,
+                latitude: _ghostAnchor!.position.latitude,
+                longitude: _ghostAnchor!.position.longitude,
+                placeNameOrAddress: _ghostAnchorPlaceName,
+                userProfile: profile,
+                jobSites: sites,
+                tradePersona: profile?.tradePersona,
+              ),
+            );
+            _lastStopClassification = stopResult;
+
+            final shouldFinalize = stopResult.shouldSplitTrip ||
+                isWalkingAwayTimedOut ||
+                (!stopResult.isRecognizedPitStop &&
+                    dwell >= effectiveGhostAnchorTimeout);
+
+            if (shouldFinalize) {
+              await _sealTripRetroactively(
+                  _ghostAnchor!.position, _ghostAnchor!.stationarySince);
+              _state = _finalizedTrip != null
+                  ? AutonomousDetectorState.finalized
+                  : AutonomousDetectorState.idle;
+            }
+          }
         }
         break;
 
       case AutonomousDetectorState.finalized:
-        // Awaiting user pickup or reset
         break;
     }
 
@@ -243,14 +292,69 @@ class AutonomousTripDetector {
   }
 
   void _maintainRingBuffer(Position fix) {
+    if (fix.accuracy > SensorFusionTrackingEngine.maxAcceptableAccuracyMeters) {
+      return;
+    }
     if (_ringBuffer.length >= ringBufferSize) {
       _ringBuffer.removeFirst();
     }
     _ringBuffer.addLast(fix);
   }
 
+  void _seedActivePathFromRingBuffer(
+    Position fallbackFix, {
+    required bool allowMockLocations,
+  }) {
+    _activeTripPath.clear();
+    _fusionEngine.reset();
+    _ghostAnchorPathLength = null;
+
+    final source = _ringBuffer.isNotEmpty ? _ringBuffer : [fallbackFix];
+    for (final buffered in source) {
+      _appendFilteredFix(buffered, allowMockLocations: allowMockLocations);
+    }
+
+    if (_activeTripPath.isEmpty &&
+        fallbackFix.accuracy <=
+            SensorFusionTrackingEngine.maxAcceptableAccuracyMeters) {
+      _activeTripPath.add(fallbackFix);
+    }
+  }
+
+  void _appendFilteredFix(
+    Position fix, {
+    required bool allowMockLocations,
+  }) {
+    if (fix.accuracy > SensorFusionTrackingEngine.maxAcceptableAccuracyMeters) {
+      return;
+    }
+    final update = _fusionEngine.processFix(
+      fix,
+      allowMockLocations: allowMockLocations,
+    );
+    if (update.isAnomalousJumpDiscarded) {
+      return;
+    }
+    if (_activeTripPath.isEmpty || !update.isStationary) {
+      _activeTripPath.add(update.currentPosition);
+    }
+  }
+
   /// Seals the trip retroactively to the exact initial stationary moment
   Future<void> _sealTripRetroactively(Position endFix, DateTime endTime) async {
+    if (_activeTripPath.isEmpty) return;
+
+    // Slice off any stationary or drifted tail fixes collected during ghostAnchorPending.
+    if (_ghostAnchorPathLength != null &&
+        _activeTripPath.length > _ghostAnchorPathLength!) {
+      _activeTripPath.removeRange(
+        _ghostAnchorPathLength!,
+        _activeTripPath.length,
+      );
+    }
+    _activeTripPath.removeWhere((p) => p.timestamp.isAfter(endTime));
+    _ghostAnchorPathLength = null;
+
     if (_activeTripPath.isEmpty) return;
 
     final startFix = _activeTripPath.first;
@@ -264,9 +368,6 @@ class AutonomousTripDetector {
             endLon: endFix.longitude,
           );
 
-    // Ghost Micro-Trip Suppression (<500m on-site)
-    // Discards movements < 500m occurring on or within active job sites
-    // (e.g. ute repositioning, moving tools between gates, on-site parking maneuvers).
     final sites = jobSitesProvider?.call();
     if (sites != null && sites.isNotEmpty) {
       final isGhost = JobSiteGeofenceEngine.isGhostMicroTrip(
@@ -286,14 +387,15 @@ class AutonomousTripDetector {
       }
     }
 
-    final originName = await GeocodingService.reverseGeocode(
+    final originName = await _resolveAddress(
       startFix.latitude,
       startFix.longitude,
     );
-    final destName = await GeocodingService.reverseGeocode(
-      endFix.latitude,
-      endFix.longitude,
-    );
+    final destName = _ghostAnchorPlaceName ??
+        await _resolveAddress(
+          endFix.latitude,
+          endFix.longitude,
+        );
 
     final startOdo = _departureOdometer ?? (odometerProvider?.call() ?? 0.0);
     final endOdo = startOdo + routeResult.roadDistanceKm;
@@ -324,7 +426,6 @@ class AutonomousTripDetector {
           destLower.contains('home') || destLower.contains('residence');
     }
 
-    // Evaluate Trade POI Match at destination stop
     final poiMatch = TradePoiResolver.resolve(destName, persona: profile?.tradePersona);
     Map<String, dynamic>? detectedPoi;
     String initialPurpose = '';
@@ -339,14 +440,10 @@ class AutonomousTripDetector {
       };
       initialPurpose = poiMatch.suggestedPurpose;
 
-      // FLAW-2 GATE: ATO Taxation Ruling TR 2021/1 & ITAA 1997 s 8-1
-      // Trips originating from Home directly to a Trade Store (e.g. Home -> Bunnings)
-      // are ordinary commute/private unless substantiated by bulky trade equipment carriage.
       final allowsHomeToWorkClaim =
           profile?.tradePersona.defaultBulkyToolsCarried ?? false;
 
       if (_isOriginHome && !allowsHomeToWorkClaim) {
-        // Unsubstantiated home-start journey: must remain unclassified for user review
         initialClassification = TripClassification.unclassified;
       } else {
         initialClassification = TripClassification.business;
@@ -388,5 +485,13 @@ class AutonomousTripDetector {
         );
       }
     }
+  }
+
+  Future<String> _resolveAddress(double lat, double lng) {
+    final provider = reverseGeocodeProvider;
+    if (provider != null) {
+      return provider(lat, lng);
+    }
+    return GeocodingService.reverseGeocode(lat, lng);
   }
 }

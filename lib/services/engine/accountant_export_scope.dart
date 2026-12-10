@@ -25,7 +25,6 @@ class AccountantExportScope {
         rules[normalizeYear(rule.financialYear)] = rule;
       }
     } catch (_) {
-      // The active rule remains usable; missing historical rules are explicit.
     }
     final active = state.activeTaxRule;
     rules[normalizeYear(active.financialYear)] = active;

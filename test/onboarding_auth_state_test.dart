@@ -20,7 +20,7 @@ void main() {
         child: MaterialApp(home: Scaffold(body: child)),
       );
 
-  testWidgets('Welcome exposes returning sign-in and one direct start action',
+  testWidgets('Welcome enters local-first vehicle setup without login or permission gate',
       (tester) async {
     await tester.pumpWidget(wrap(const OnboardingFlowScreen()));
     expect(find.byType(OnboardingSlidesScreen), findsOneWidget);
@@ -29,16 +29,9 @@ void main() {
     await tester.ensureVisible(find.text('Get started'));
     await tester.tap(find.text('Get started'));
     await tester.pumpAndSettle();
-    expect(find.text('Already have an account?'), findsNothing);
-    expect(find.text('Continue without an account'), findsOneWidget);
-    await tester.tap(find.text('Continue without an account'));
-    await tester.pumpAndSettle();
-    expect(find.text('Start on this device'), findsOneWidget);
-    await tester.tap(find.text('Continue on this device'));
-    await tester.pumpAndSettle();
-    expect(find.byType(PermissionPrepromptScreen), findsOneWidget);
-    await tester.tap(find.text('I’ll log trips manually instead'));
-    await tester.pumpAndSettle();
+    expect(state.isGuestMode, isTrue);
+    expect(find.text('Continue without an account'), findsNothing);
+    expect(find.byType(PermissionPrepromptScreen), findsNothing);
     expect(find.byType(VehicleSetupFlow), findsOneWidget);
     expect(
         tester
@@ -65,7 +58,7 @@ void main() {
     expect(find.text('Car Bluetooth'), findsNothing);
   });
 
-  testWidgets('Guest chooses manual tracking before saving the first vehicle',
+  testWidgets('Local-first user saves first vehicle without account or permission gate',
       (tester) async {
     await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
       value: state,
@@ -76,17 +69,8 @@ void main() {
             : const OnboardingFlowScreen(initialStep: 1),
       )),
     ));
-    expect(find.text('Continue with Apple'), findsOneWidget);
-    expect(find.text('Continue with Google'), findsOneWidget);
-    await tester.tap(find.text('Continue without an account'));
-    await tester.pumpAndSettle();
-    expect(find.text('Start on this device'), findsOneWidget);
-    await tester.tap(find.text('Continue on this device'));
-    await tester.pumpAndSettle();
-    expect(state.isGuestMode, isTrue);
-    expect(find.byType(PermissionPrepromptScreen), findsOneWidget);
-    await tester.tap(find.text('I’ll log trips manually instead'));
-    await tester.pumpAndSettle();
+    expect(find.byType(VehicleSetupFlow), findsOneWidget);
+    expect(find.byType(PermissionPrepromptScreen), findsNothing);
     final setup =
         tester.widget<VehicleSetupFlow>(find.byType(VehicleSetupFlow));
     await setup
@@ -99,7 +83,7 @@ void main() {
     expect(find.byType(PermissionPrepromptScreen), findsNothing);
   });
 
-  testWidgets('Denied foreground access proceeds without a background request',
+  testWidgets('Home telemetry opens PermissionPreprompt just-in-time and denied foreground avoids background request',
       (tester) async {
     const location = MethodChannel('flutter.baseflow.com/geolocator');
     var requests = 0;
@@ -115,11 +99,16 @@ void main() {
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(location, null));
-    await tester.pumpWidget(wrap(const OnboardingFlowScreen(initialStep: 2)));
+    await state.addVehicle(
+        Vehicle(id: 'car', make: 'Toyota', model: 'HiLux'));
+    await tester.pumpWidget(wrap(HomeTelemetryCapsule(appState: state)));
+    await tester.tap(find.text('Turn on auto-tracking'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PermissionPrepromptScreen), findsOneWidget);
     await tester.tap(find.text('Enable automatic tracking'));
     await tester.pumpAndSettle();
     expect(requests, 1);
-    expect(find.byType(VehicleSetupFlow), findsOneWidget);
+    expect(find.byType(TrackingSetupScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

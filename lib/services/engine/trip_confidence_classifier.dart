@@ -22,6 +22,8 @@ enum ClassificationSignal {
   vehicleBluetoothMatched,
   homeCommuteGate,
   personalPoiDetected,
+  withinWorkHours,
+  namedPlaceRuleMatched,
 }
 
 /// Optional domain context linking a trip to the user's Evidence Graph
@@ -91,6 +93,10 @@ class TripConfidenceClassifier {
     'dan murphy',
   ];
 
+  static final List<RegExp> _personalPoiPatterns = _personalPoiKeywords
+      .map((kw) => RegExp(r'\b' + RegExp.escape(kw) + r'\b'))
+      .toList(growable: false);
+
   static ClassifiedTripAssessment assess(
     Trip trip, {
     TripClassificationContext? context,
@@ -129,7 +135,6 @@ class TripConfidenceClassifier {
       );
     }
 
-    // Without Evidence Graph context, never promote unresolved trips from names/time alone.
     if (context == null) {
       final String reason;
       if (touchesHome) {
@@ -161,11 +166,10 @@ class TripConfidenceClassifier {
       );
     }
 
-    // Evidence Graph Evaluation (with verified context)
     final signals = <ClassificationSignal>[];
 
-    final isPersonalPoi = _personalPoiKeywords
-        .any((kw) => destinationLower.contains(kw));
+    final isPersonalPoi = poi == null &&
+        _personalPoiPatterns.any((re) => re.hasMatch(destinationLower));
     if (isPersonalPoi) {
       signals.add(ClassificationSignal.personalPoiDetected);
       return ClassifiedTripAssessment(
@@ -199,11 +203,31 @@ class TripConfidenceClassifier {
       sites: context.jobSites,
     );
 
+    if (destSite != null && destSite.placeRuleType == PlaceRuleType.personal) {
+      signals.add(ClassificationSignal.personalPoiDetected);
+      signals.add(ClassificationSignal.namedPlaceRuleMatched);
+      return ClassifiedTripAssessment(
+        trip: trip,
+        tier: ConfidenceTier.requiresUserDecision,
+        suggestedPurpose: 'Personal (${destSite.name})',
+        suggestedBulkyTools: false,
+        decisionReason:
+            'Destination "${destSite.name}" is saved as a Personal place rule. Keep private travel out of claims.',
+        evidenceSignals: List.unmodifiable(signals),
+      );
+    }
+
+    final workSchedule = context.userProfile?.workSchedule;
+    final inWorkHours =
+        workSchedule != null && workSchedule.isWithinWorkHours(trip.date);
+    if (inWorkHours) {
+      signals.add(ClassificationSignal.withinWorkHours);
+    }
+
     final matchedReceipt = _findMatchingReceipt(trip, context.expenses);
     final hasReceiptEvidence =
         trip.linkedExpenseIds.isNotEmpty || matchedReceipt != null;
 
-    // ATO TR 2021/1 Home Commute Gate
     if (touchesHome) {
       signals.add(ClassificationSignal.homeCommuteGate);
       final targetSite = destSite ?? originSite;
@@ -234,7 +258,6 @@ class TripConfidenceClassifier {
       );
     }
 
-    // Rule 1: Receipt-Backed Non-Home Trip (Strongest ATO Evidence)
     if (hasReceiptEvidence) {
       signals.add(ClassificationSignal.receiptBacked);
       final merchantLabel = matchedReceipt?.supplier ??
@@ -254,7 +277,6 @@ class TripConfidenceClassifier {
       );
     }
 
-    // Rule 2: Saved JobSite -> Saved JobSite (Workplace-to-Workplace, 100% ATO Deductible)
     if (originSite != null && destSite != null && originSite.id != destSite.id) {
       signals.add(ClassificationSignal.jobSiteToJobSite);
       return ClassifiedTripAssessment(
@@ -268,7 +290,6 @@ class TripConfidenceClassifier {
       );
     }
 
-    // Rule 3: Saved JobSite <-> Trade Supplier (Non-Home)
     if ((originSite != null && poi != null) ||
         (destSite != null && originPoi != null)) {
       signals.add(ClassificationSignal.jobSiteToTradeSupplier);
@@ -285,7 +306,37 @@ class TripConfidenceClassifier {
       );
     }
 
-    // Fallback: Insufficient non-circumstantial evidence -> Individual Review
+    if (inWorkHours &&
+        (destSite != null && destSite.placeRuleType != PlaceRuleType.personal)) {
+      signals.add(ClassificationSignal.namedPlaceRuleMatched);
+      final labelPrefix = destSite.placeRuleType == PlaceRuleType.supplier
+          ? 'Supplies Run'
+          : (destSite.placeRuleType == PlaceRuleType.depot
+              ? 'Depot Run'
+              : 'Site Work');
+      return ClassifiedTripAssessment(
+        trip: trip,
+        tier: ConfidenceTier.highConfidenceWork,
+        suggestedPurpose: '$labelPrefix (${destSite.name})',
+        suggestedBulkyTools: false,
+        decisionReason:
+            'Drive during configured work hours to saved ${destSite.placeRuleType.name} "${destSite.name}". Ready for 1-tap sign-off.',
+        evidenceSignals: List.unmodifiable(signals),
+      );
+    }
+
+    if (inWorkHours && btMatched && poi != null) {
+      return ClassifiedTripAssessment(
+        trip: trip,
+        tier: ConfidenceTier.highConfidenceWork,
+        suggestedPurpose: 'Supplies Run (${poi.merchantName})',
+        suggestedBulkyTools: false,
+        decisionReason:
+            'Paired work vehicle trip to ${poi.merchantName} during configured work hours. Ready for 1-tap sign-off.',
+        evidenceSignals: List.unmodifiable(signals),
+      );
+    }
+
     return ClassifiedTripAssessment(
       trip: trip,
       tier: ConfidenceTier.requiresUserDecision,
@@ -365,8 +416,11 @@ class TripConfidenceClassifier {
   ) {
     final anchorTime = trip.stoppedAt ?? trip.date;
     for (final expense in expenses) {
-      if (expense.isDeleted) continue;
+      if (expense.isDeleted || expense.isVaultOnly) continue;
       if (expense.linkedTripId == trip.id) return expense;
+      if (expense.linkedTripId != null && expense.linkedTripId != trip.id) {
+        continue;
+      }
       if (expense.vehicleId != trip.vehicleId) continue;
 
       final minutesDiff = expense.date.difference(anchorTime).inMinutes.abs();

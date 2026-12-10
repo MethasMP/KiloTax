@@ -334,6 +334,8 @@ class VehicleExpense {
       vaultReason; // e.g. 'prior_tax_year', 'cents_per_km_running_cost'
   final String?
       sha256Hash; // Cryptographic SHA-256 hash of receipt image bytes (ATO TR 97/11)
+  final double? captureLatitude;
+  final double? captureLongitude;
 
   VehicleExpense({
     required this.id,
@@ -358,6 +360,8 @@ class VehicleExpense {
     this.isVaultOnly = false,
     this.vaultReason,
     String? sha256Hash,
+    this.captureLatitude,
+    this.captureLongitude,
   })  : allocations = List.unmodifiable(allocations),
         sha256Hash = sha256Hash ?? receiptAudit?.imageSha256,
         businessPercentage = (businessPercentage ??
@@ -443,7 +447,9 @@ class VehicleExpense {
           notes: line.description,
           receiptAudit: receiptAudit,
           linkedTripId: linkedTripId,
-          sha256Hash: sha256Hash);
+          sha256Hash: sha256Hash,
+          captureLatitude: captureLatitude,
+          captureLongitude: captureLongitude);
     }
   }
 
@@ -503,6 +509,8 @@ class VehicleExpense {
     String? vaultReason,
     bool clearVaultReason = false,
     String? sha256Hash,
+    double? captureLatitude,
+    double? captureLongitude,
   }) {
     return VehicleExpense(
       id: id ?? this.id,
@@ -536,6 +544,8 @@ class VehicleExpense {
       isVaultOnly: isVaultOnly ?? this.isVaultOnly,
       vaultReason: clearVaultReason ? null : (vaultReason ?? this.vaultReason),
       sha256Hash: sha256Hash ?? this.sha256Hash,
+      captureLatitude: captureLatitude ?? this.captureLatitude,
+      captureLongitude: captureLongitude ?? this.captureLongitude,
     );
   }
 
@@ -565,6 +575,8 @@ class VehicleExpense {
       'isVaultOnly': isVaultOnly,
       'vaultReason': vaultReason,
       'sha256Hash': sha256Hash ?? receiptAudit?.imageSha256,
+      'captureLatitude': captureLatitude,
+      'captureLongitude': captureLongitude,
     };
   }
 
@@ -622,6 +634,12 @@ class VehicleExpense {
       vaultReason:
           json['vaultReason'] as String? ?? json['vault_reason'] as String?,
       sha256Hash: extractedSha256,
+      captureLatitude:
+          ((json['captureLatitude'] ?? json['capture_latitude']) as num?)
+              ?.toDouble(),
+      captureLongitude:
+          ((json['captureLongitude'] ?? json['capture_longitude']) as num?)
+              ?.toDouble(),
     );
   }
 }

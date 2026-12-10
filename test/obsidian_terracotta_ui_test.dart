@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kiloclaim/core/constants/app_constants.dart';
 import 'package:kiloclaim/core/theme/app_color.dart';
 import 'package:kiloclaim/data/models/trip.dart';
 import 'package:kiloclaim/data/models/vehicle.dart';
@@ -59,9 +58,6 @@ void main() {
       expect(contrast(pair[0], pair[1]), greaterThanOrEqualTo(4.5),
           reason: '$pair');
     }
-    expect(AppColors.background, AppColor.canvas);
-    expect(AppColors.brandPrimary, AppColor.brand);
-    expect(AppColors.deepNavy, AppColor.surfaceNavy);
   });
 
   Future<AppState> seed(

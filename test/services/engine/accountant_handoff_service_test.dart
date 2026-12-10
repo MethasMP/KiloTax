@@ -238,10 +238,15 @@ void main() {
       expect(sheet1Content, contains('Closing Odometer (KM)'));
       expect(sheet1Content, contains('20000'));
       expect(sheet1Content, contains('20100'));
+      expect(sheet1Content, contains('Confirmed Deduction Links'));
+      expect(sheet1Content, contains('Auto-Matched Links (Pending Review)'));
+      expect(sheet1Content, contains('Corroborated Trips (Fuel &amp; Travel Proof)'));
 
       // Check sheet 3 content for updated columns, 2-way reverse verification fields and Supabase cloud receipt URLs
       final sheet3Xml = zip.files.firstWhere((f) => f.name == 'xl/worksheets/sheet3.xml');
       final sheet3Content = String.fromCharCodes(sheet3Xml.content as List<int>);
+      expect(sheet3Content, contains('Link_Provenance'));
+      expect(sheet3Content, contains('Confirmed'));
       expect(sheet3Content, contains('Merchant_Name'));
       expect(sheet3Content, contains('Merchant_ABN'));
       expect(sheet3Content, contains('Gross_Amount_AUD'));

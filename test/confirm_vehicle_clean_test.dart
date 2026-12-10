@@ -53,6 +53,6 @@ void main() {
     await tester.ensureVisible(find.text('Save & Continue'));
     await tester.tap(find.text('Save & Continue'));
     await tester.pumpAndSettle();
-    expect(find.text('How will you keep your records?'), findsOneWidget);
+    expect(find.text('Maximise your ATO claim'), findsOneWidget);
   });
 }

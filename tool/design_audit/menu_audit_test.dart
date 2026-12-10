@@ -27,7 +27,6 @@ import 'package:kiloclaim/ui/screens/expenses/expense_detail_screen.dart';
 import 'package:kiloclaim/ui/screens/expenses/scan_receipt_screen.dart';
 import 'package:kiloclaim/ui/screens/feedback/feedback_screen.dart';
 import 'package:kiloclaim/ui/screens/home/main_scaffold_screen.dart';
-import 'package:kiloclaim/ui/screens/home/widgets/quick_capture_bottom_sheet.dart';
 import 'package:kiloclaim/ui/screens/home/widgets/trips_ledger_tab.dart';
 import 'package:kiloclaim/ui/screens/logbook/logbook_progress_screen.dart';
 import 'package:kiloclaim/ui/screens/logbook/logbook_setup_screen.dart';
@@ -165,7 +164,7 @@ Widget screen(String name, AppState s) => switch (name) {
       'settings' => sheet((context) => AccountSettingsSheet.show(context, s)),
       'quick_capture_cpk' ||
       'quick_capture_logbook' =>
-        sheet((context) => QuickCaptureBottomSheet.show(context, s)),
+        sheet((context) => ScanReceiptScreen.show(context, s, openCamera: false)),
       'notifications_dropdown' => sheet((context) => NotificationsDropdown.show(
           context,
           notificationService: NotificationService.withPrefs(null))),

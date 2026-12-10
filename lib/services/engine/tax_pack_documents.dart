@@ -415,7 +415,8 @@ class TaxPackDocuments {
           'Project reference',
           'Confirmed at',
           'Allocation basis',
-          'Passenger unverified'
+          'Passenger unverified',
+          'Journey end date'
         ],
         for (final trip in report.trips)
           [
@@ -453,7 +454,8 @@ class TaxPackDocuments {
             trip.shareRoute
                 ? trip.review['allocationReason']
                 : '[Private details withheld]',
-            trip.isPassengerUnverified.toString()
+            trip.isPassengerUnverified.toString(),
+            trip.recordedEndDate?.toIso8601String().split('T').first
           ],
       ],
       'Expenses': [
@@ -988,7 +990,7 @@ Future<Uint8List> renderTaxPackPdf(
       pw.SizedBox(height: 10),
       table(rows('identity')),
       note(
-          'Saved record dates do not establish continuous tracking coverage. Trip end timestamps are not captured.'),
+          'Saved record dates do not establish continuous tracking coverage. Journey end dates are included in Details.xlsx when recorded.'),
       section('Driving recorded in this pack'),
       table(rows('distance')),
       if (data['isCpk'] != true || rows('annual').isNotEmpty) ...[

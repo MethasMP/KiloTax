@@ -77,7 +77,6 @@ class CpkExportService {
   }) {
     final buffer = StringBuffer();
 
-    // CSV Header (Standard ATO Audit Schedule with Bulky Tools Exemption)
     buffer.writeln(
       'Trip_ID,Trip_Date,Start_Time,Vehicle_Rego,Origin_Address,Destination_Address,Distance_KM,ATO_Purpose_Category,Business_Purpose_Detail,Bulky_Tools_Carried,Statutory_Rate,Uncapped_Trip_Value_AUD,Cumulative_KM_Year,Cap_Status',
     );
@@ -129,7 +128,6 @@ class CpkExportService {
       index++;
     }
 
-    // Statutory Compliance Footer (ITAA 1997 Division 28-C / Subdivision 28-H)
     buffer.writeln('# DISCLAIMER: $statutoryDisclaimer');
 
     return buffer.toString();
@@ -155,7 +153,6 @@ class CpkExportService {
     final claimAmount = cappedKm * taxRule.centsPerKmRate;
     final centsRate = (taxRule.centsPerKmRate * 100).toInt();
 
-    // Grouping for Section 3 (Reasonable Estimate & Exemption Breakdown)
     final clientVisits = trips
         .where((t) =>
             t.isBusiness &&

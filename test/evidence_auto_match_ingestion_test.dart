@@ -73,6 +73,13 @@ void main() {
 
       final storedTrip = appState.trips.firstWhere((t) => t.id == 'trip_site_visit_1');
       expect(storedTrip.linkedExpenseIds, contains('exp_bunnings_01'));
+      expect(
+        storedTrip.evidenceLinks.any((l) =>
+            l.expenseId == 'exp_bunnings_01' &&
+            l.linkKind == EvidenceLinkKind.deduction &&
+            l.provenance == EvidenceLinkProvenance.confirmed),
+        isTrue,
+      );
     });
 
     test('User can unlink expense or change linked trip seamlessly in AppState', () {
@@ -98,23 +105,96 @@ void main() {
       appState.recordExpense(expense);
 
       // Verify initial link
-      expect(appState.trips.firstWhere((t) => t.id == 'trip_site_visit_1').linkedExpenseIds,
-          contains('exp_fuel_01'));
+      final initialTrip1 = appState.trips.firstWhere((t) => t.id == 'trip_site_visit_1');
+      expect(initialTrip1.linkedExpenseIds, contains('exp_fuel_01'));
+      expect(
+        initialTrip1.evidenceLinks.any((l) =>
+            l.expenseId == 'exp_fuel_01' &&
+            l.linkKind == EvidenceLinkKind.deduction &&
+            l.provenance == EvidenceLinkProvenance.confirmed),
+        isTrue,
+      );
 
       // 1. Change linked trip to trip2
       appState.linkExpenseToTrip(expenseId: 'exp_fuel_01', tripId: 'trip_site_visit_2');
       expect(appState.expenses.firstWhere((e) => e.id == 'exp_fuel_01').linkedTripId,
           equals('trip_site_visit_2'));
-      expect(appState.trips.firstWhere((t) => t.id == 'trip_site_visit_1').linkedExpenseIds,
-          isNot(contains('exp_fuel_01')));
-      expect(appState.trips.firstWhere((t) => t.id == 'trip_site_visit_2').linkedExpenseIds,
-          contains('exp_fuel_01'));
+      final updatedTrip1 = appState.trips.firstWhere((t) => t.id == 'trip_site_visit_1');
+      final updatedTrip2 = appState.trips.firstWhere((t) => t.id == 'trip_site_visit_2');
+      expect(updatedTrip1.linkedExpenseIds, isNot(contains('exp_fuel_01')));
+      expect(updatedTrip1.evidenceLinks.where((l) => l.expenseId == 'exp_fuel_01'), isEmpty);
+      expect(updatedTrip2.linkedExpenseIds, contains('exp_fuel_01'));
+      expect(
+        updatedTrip2.evidenceLinks.where((l) =>
+            l.expenseId == 'exp_fuel_01' &&
+            l.linkKind == EvidenceLinkKind.deduction &&
+            l.provenance == EvidenceLinkProvenance.confirmed),
+        hasLength(1),
+      );
 
       // 2. Unlink expense
       appState.unlinkExpenseFromTrip(expenseId: 'exp_fuel_01');
       expect(appState.expenses.firstWhere((e) => e.id == 'exp_fuel_01').linkedTripId, isNull);
-      expect(appState.trips.firstWhere((t) => t.id == 'trip_site_visit_2').linkedExpenseIds,
-          isNot(contains('exp_fuel_01')));
+      final unlinkedTrip2 = appState.trips.firstWhere((t) => t.id == 'trip_site_visit_2');
+      expect(unlinkedTrip2.linkedExpenseIds, isNot(contains('exp_fuel_01')));
+      expect(unlinkedTrip2.evidenceLinks.where((l) => l.expenseId == 'exp_fuel_01'), isEmpty);
+    });
+
+    test('Corroboration linking and deleteExpense cascade maintain evidenceLinks invariants', () {
+      final fuelExpense = VehicleExpense(
+        id: 'exp_fuel_corr_01',
+        vehicleId: 'veh_hilux_01',
+        amount: 95.00,
+        category: ExpenseCategory.fuel,
+        date: tripTime.add(const Duration(minutes: 10)),
+      );
+      appState.recordExpense(fuelExpense);
+
+      appState.linkExpenseToTrip(
+        expenseId: 'exp_fuel_corr_01',
+        tripId: 'trip_site_visit_1',
+        linkKind: EvidenceLinkKind.corroboration,
+        provenance: EvidenceLinkProvenance.inferred,
+        confidenceScore: 0.91,
+      );
+
+      final storedFuel = appState.expenses.firstWhere((e) => e.id == 'exp_fuel_corr_01');
+      final tripWithCorr = appState.trips.firstWhere((t) => t.id == 'trip_site_visit_1');
+      expect(storedFuel.linkedTripId, isNull);
+      expect(tripWithCorr.linkedExpenseIds, isNot(contains('exp_fuel_corr_01')));
+      expect(
+        tripWithCorr.evidenceLinks.where((l) =>
+            l.expenseId == 'exp_fuel_corr_01' &&
+            l.linkKind == EvidenceLinkKind.corroboration &&
+            l.provenance == EvidenceLinkProvenance.inferred &&
+            l.confidenceScore == 0.91),
+        hasLength(1),
+      );
+
+      final materialsExpense = VehicleExpense(
+        id: 'exp_materials_del_01',
+        vehicleId: 'veh_hilux_01',
+        amount: 45.00,
+        category: ExpenseCategory.toolsMaterials,
+        date: tripTime.add(const Duration(minutes: 20)),
+      );
+      appState.recordExpense(materialsExpense);
+      appState.linkExpenseToTrip(
+        expenseId: 'exp_materials_del_01',
+        tripId: 'trip_site_visit_1',
+      );
+      expect(
+        appState.trips.firstWhere((t) => t.id == 'trip_site_visit_1').linkedExpenseIds,
+        contains('exp_materials_del_01'),
+      );
+
+      appState.deleteExpense('exp_materials_del_01');
+      appState.deleteExpense('exp_fuel_corr_01');
+
+      final cleanedTrip = appState.trips.firstWhere((t) => t.id == 'trip_site_visit_1');
+      expect(cleanedTrip.linkedExpenseIds, isNot(contains('exp_materials_del_01')));
+      expect(cleanedTrip.evidenceLinks.where((l) => l.expenseId == 'exp_materials_del_01'), isEmpty);
+      expect(cleanedTrip.evidenceLinks.where((l) => l.expenseId == 'exp_fuel_corr_01'), isEmpty);
     });
   });
 }

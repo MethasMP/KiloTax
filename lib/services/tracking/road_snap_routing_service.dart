@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'native_hardware_telemetry_bridge.dart';
+import 'on_device_route_engine.dart';
 import 'wgs84_geodesic_engine.dart';
 
 class RoadRouteResult {
@@ -26,14 +28,61 @@ class RoadRouteResult {
       : 1.0;
 }
 
-/// Australian Road-Snap Routing Service (Graph-Theory Dijkstra / OSRM Backend)
-/// Snaps start and end coordinates onto the official road graph (OpenStreetMap / OSRM)
-/// to calculate exact driving kilometres on asphalt instead of linear chords cutting through buildings.
+/// Hybrid Zero-Cost Australian Routing Service.
+///
+/// Production default ($0/month, zero external paid API calls):
+/// - GPS-recorded traces (`matchTrace`): evaluated 100% on-device via [OnDeviceRouteEngine]
+///   (accuracy gate + sensor fusion + Ramer-Douglas-Peucker + WGS-84 geodesic).
+/// - 0-trace A->B routes (`calculateRoadDistanceKm`): routed via native iOS Apple MapKit
+///   `MKDirections` ([NativeHardwareTelemetryBridge.calculateMapKitRoute]), falling back
+///   gracefully to WGS-84 geodesic straight-line when offline or non-iOS.
+///
+/// Optional self-hosted OSRM backend:
+/// Configure via `--dart-define=KILOCLAIM_ROUTING_BASE_URL=https://routing.kiloclaim.com.au`
+/// (and optional `KILOCLAIM_ROUTING_API_KEY`) or inject a custom [http.Client] in tests.
 class RoadSnapRoutingService {
-  final http.Client _client;
+  static const String defaultBaseUrl = String.fromEnvironment(
+    'KILOCLAIM_ROUTING_BASE_URL',
+    defaultValue: '',
+  );
+  static const String _defaultApiKey = String.fromEnvironment(
+    'KILOCLAIM_ROUTING_API_KEY',
+    defaultValue: '',
+  );
 
-  RoadSnapRoutingService({http.Client? client})
-      : _client = client ?? http.Client();
+  http.Client? _client;
+  final bool _hasCustomClient;
+  final String _baseUrl;
+  final String _apiKey;
+  final NativeHardwareTelemetryBridge _telemetryBridge;
+  final OnDeviceRouteEngine _onDeviceEngine;
+  final Map<String, RoadRouteResult> _routeCache = {};
+
+  RoadSnapRoutingService({
+    http.Client? client,
+    String? baseUrl,
+    String? apiKey,
+    NativeHardwareTelemetryBridge? telemetryBridge,
+    OnDeviceRouteEngine? onDeviceEngine,
+  })  : _client = client,
+        _hasCustomClient = client != null,
+        _baseUrl = (baseUrl ?? defaultBaseUrl).replaceAll(RegExp(r'/+$'), ''),
+        _apiKey = apiKey ?? _defaultApiKey,
+        _telemetryBridge = telemetryBridge ?? NativeHardwareTelemetryBridge(),
+        _onDeviceEngine = onDeviceEngine ?? OnDeviceRouteEngine();
+
+  http.Client get _httpClient => _client ??= http.Client();
+
+  bool get _useRemoteOsrm => _baseUrl.isNotEmpty || _hasCustomClient;
+
+  String get _effectiveOsrmBaseUrl =>
+      _baseUrl.isNotEmpty ? _baseUrl : 'https://router.project-osrm.org';
+
+  Map<String, String> get _headers => {
+        'User-Agent': 'KiloClaim-Australia-Logbook-Engine/1.0',
+        'Accept': 'application/json',
+        if (_apiKey.isNotEmpty) 'Authorization': 'Bearer $_apiKey',
+      };
 
   /// Calculates exact driving road distance between two coordinates.
   /// Falls back gracefully to WGS-84 Geodesic ellipsoidal straight-line if offline.
@@ -44,6 +93,11 @@ class RoadSnapRoutingService {
     required double endLon,
     bool includeGeometry = true,
   }) async {
+    final cacheKey =
+        '${startLat.toStringAsFixed(4)},${startLon.toStringAsFixed(4)}->${endLat.toStringAsFixed(4)},${endLon.toStringAsFixed(4)}:$includeGeometry';
+    final cached = _routeCache[cacheKey];
+    if (cached != null) return cached;
+
     final straightMeters = Wgs84GeodesicEngine.calculateDistanceMeters(
       lat1: startLat,
       lon1: startLon,
@@ -52,47 +106,74 @@ class RoadSnapRoutingService {
     );
     final straightKm = straightMeters / 1000.0;
 
-    try {
-      final overviewParam = includeGeometry ? 'full' : 'false';
-      final uri = Uri.parse(
-        'https://router.project-osrm.org/route/v1/driving/$startLon,$startLat;$endLon,$endLat?overview=$overviewParam&geometries=polyline',
-      );
+    if (_useRemoteOsrm) {
+      try {
+        final overviewParam = includeGeometry ? 'full' : 'false';
+        final uri = Uri.parse(
+          '$_effectiveOsrmBaseUrl/route/v1/driving/$startLon,$startLat;$endLon,$endLat?overview=$overviewParam&geometries=polyline',
+        );
 
-      final response = await _client.get(
-        uri,
-        headers: {
-          'User-Agent': 'KiloClaim-Australia-Logbook-Engine/1.0',
-          'Accept': 'application/json',
-        },
-      ).timeout(const Duration(seconds: 4));
+        final response = await _httpClient
+            .get(uri, headers: _headers)
+            .timeout(const Duration(seconds: 4));
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        if (data['code'] == 'Ok' && data['routes'] != null) {
-          final routes = data['routes'] as List<dynamic>;
-          if (routes.isNotEmpty) {
-            final bestRoute = routes.first as Map<String, dynamic>;
-            final roadMeters = (bestRoute['distance'] as num).toDouble();
-            final durationSec =
-                (bestRoute['duration'] as num?)?.toDouble() ?? 0.0;
-            final geometry = bestRoute['geometry'] as String?;
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body) as Map<String, dynamic>;
+          if (data['code'] == 'Ok' && data['routes'] != null) {
+            final routes = data['routes'] as List<dynamic>;
+            if (routes.isNotEmpty) {
+              final bestRoute = routes.first as Map<String, dynamic>;
+              final roadMeters = (bestRoute['distance'] as num).toDouble();
+              final durationSec =
+                  (bestRoute['duration'] as num?)?.toDouble() ?? 0.0;
+              final geometry = bestRoute['geometry'] as String?;
 
-            final roadKm =
-                double.parse((roadMeters / 1000.0).toStringAsFixed(2));
+              final roadKm =
+                  double.parse((roadMeters / 1000.0).toStringAsFixed(2));
 
-            return RoadRouteResult(
-              roadDistanceKm: roadKm,
-              straightLineDistanceKm:
-                  double.parse(straightKm.toStringAsFixed(2)),
-              isRoadSnapped: true,
-              durationSeconds: durationSec,
-              geometryPolyline: geometry,
-            );
+              final result = RoadRouteResult(
+                roadDistanceKm: roadKm,
+                straightLineDistanceKm:
+                    double.parse(straightKm.toStringAsFixed(2)),
+                isRoadSnapped: true,
+                durationSeconds: durationSec,
+                geometryPolyline: geometry,
+              );
+              _routeCache[cacheKey] = result;
+              return result;
+            }
           }
         }
+      } catch (e) {
+        debugPrint('[RoadSnapRoutingService] Offline fallback engaged: $e');
       }
-    } catch (e) {
-      debugPrint('[RoadSnapRoutingService] Offline fallback engaged: $e');
+    } else {
+      final mapKitRoute = await _telemetryBridge.calculateMapKitRoute(
+        startLat: startLat,
+        startLng: startLon,
+        endLat: endLat,
+        endLng: endLon,
+        includeGeometry: includeGeometry,
+      );
+      if (mapKitRoute != null) {
+        final roadMeters = (mapKitRoute['distanceMeters'] as num?)?.toDouble();
+        if (roadMeters != null && roadMeters > 0) {
+          final durationSec =
+              (mapKitRoute['durationSeconds'] as num?)?.toDouble() ?? 0.0;
+          final geometry = mapKitRoute['geometryPolyline'] as String?;
+          final result = RoadRouteResult(
+            roadDistanceKm:
+                double.parse((roadMeters / 1000.0).toStringAsFixed(2)),
+            straightLineDistanceKm:
+                double.parse(straightKm.toStringAsFixed(2)),
+            isRoadSnapped: true,
+            durationSeconds: durationSec,
+            geometryPolyline: geometry,
+          );
+          _routeCache[cacheKey] = result;
+          return result;
+        }
+      }
     }
 
     return RoadRouteResult(
@@ -118,6 +199,22 @@ class RoadSnapRoutingService {
         isRoadSnapped: false,
         durationSeconds: 0.0,
         geometryPolyline: null,
+      );
+    }
+
+    if (!_useRemoteOsrm) {
+      final eval = _onDeviceEngine.evaluateTrace(path);
+      final rawDuration = path.last.timestamp
+          .difference(path.first.timestamp)
+          .inSeconds
+          .toDouble();
+      final durationSeconds = rawDuration < 0.0 ? 0.0 : rawDuration;
+      return RoadRouteResult(
+        roadDistanceKm: eval.distanceKm,
+        straightLineDistanceKm: eval.straightLineKm,
+        isRoadSnapped: true,
+        durationSeconds: durationSeconds,
+        geometryPolyline: includeGeometry ? eval.polyline : null,
       );
     }
 
@@ -149,7 +246,6 @@ class RoadSnapRoutingService {
           .join(';');
       final overviewParam = includeGeometry ? 'full' : 'false';
 
-      // OSRM requires strictly non-decreasing timestamps if provided
       bool monotonicTimestamps = true;
       final timestamps = <int>[];
       for (final p in sampled) {
@@ -164,16 +260,12 @@ class RoadSnapRoutingService {
       final tsQuery =
           monotonicTimestamps ? '&timestamps=${timestamps.join(';')}' : '';
       final uri = Uri.parse(
-        'https://router.project-osrm.org/match/v1/driving/$coords?overview=$overviewParam&geometries=polyline&radiuses=$radiuses$tsQuery',
+        '$_effectiveOsrmBaseUrl/match/v1/driving/$coords?overview=$overviewParam&geometries=polyline&radiuses=$radiuses$tsQuery',
       );
 
-      final response = await _client.get(
-        uri,
-        headers: {
-          'User-Agent': 'KiloClaim-Australia-Logbook-Engine/1.0',
-          'Accept': 'application/json',
-        },
-      ).timeout(const Duration(seconds: 4));
+      final response = await _httpClient
+          .get(uri, headers: _headers)
+          .timeout(const Duration(seconds: 4));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -217,19 +309,23 @@ class RoadSnapRoutingService {
           '[RoadSnapRoutingService] OSRM matchTrace fallback to route: $e');
     }
 
-    // Fallback 1: 2-point OSRM /route/v1/driving/
-    final routeFallback = await calculateRoadDistanceKm(
-      startLat: sampled.first.latitude,
-      startLon: sampled.first.longitude,
-      endLat: sampled.last.latitude,
-      endLon: sampled.last.longitude,
-      includeGeometry: includeGeometry,
-    );
-    if (routeFallback.isRoadSnapped) {
-      return routeFallback;
+    final bool isDetourOrRoundTrip =
+        (straightKm < 0.5 && geodesicPathKm >= 0.5) ||
+            (straightKm > 0.0 && geodesicPathKm > straightKm * 1.4);
+
+    if (!isDetourOrRoundTrip) {
+      final routeFallback = await calculateRoadDistanceKm(
+        startLat: sampled.first.latitude,
+        startLon: sampled.first.longitude,
+        endLat: sampled.last.latitude,
+        endLon: sampled.last.longitude,
+        includeGeometry: includeGeometry,
+      );
+      if (routeFallback.isRoadSnapped) {
+        return routeFallback;
+      }
     }
 
-    // Fallback 2: Full-trace WGS-84 geodesic accumulation
     return RoadRouteResult(
       roadDistanceKm: double.parse(geodesicPathKm.toStringAsFixed(2)),
       straightLineDistanceKm: double.parse(straightKm.toStringAsFixed(2)),

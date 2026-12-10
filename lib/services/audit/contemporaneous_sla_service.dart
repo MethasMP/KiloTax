@@ -254,7 +254,6 @@ class ContemporaneousSlaService {
       asOfDate: evalNow,
     );
 
-    // Baseline business %: either certified percentage or computed from period trips.
     double? baselinePct = period.certifiedBusinessPercentage;
     if (baselinePct == null) {
       final periodTrips = vehicleTrips
@@ -271,7 +270,6 @@ class ContemporaneousSlaService {
       }
     }
 
-    // Recent rolling 12-week (84-day) window.
     final windowStart = evalNow.subtract(const Duration(days: 84));
     final recentTrips = vehicleTrips
         .where((t) => !t.date.isBefore(windowStart) && !t.date.isAfter(evalNow))

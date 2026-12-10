@@ -203,7 +203,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.widget<FilledButton>(primary).onPressed, isNotNull);
       }
-      await tester.drag(find.byType(ListView).first, const Offset(0, -450));
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -450));
       await tester.pumpAndSettle();
       expect(tester.getRect(primary), bounds,
           reason: 'Primary action remains fixed while content scrolls');

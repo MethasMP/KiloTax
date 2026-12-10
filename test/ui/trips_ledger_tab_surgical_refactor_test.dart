@@ -102,15 +102,12 @@ void main() {
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
 
-      // Row 1: Destination on left, distance & date on right
-      expect(find.text('Job Site Richmond'), findsOneWidget);
-      expect(find.textContaining('14.8 km ·'), findsOneWidget);
-      expect(find.textContaining('October 30, 2026'), findsOneWidget);
-
-      // Row 2: Origin on left, claim badge on right for CPK
-      expect(find.text('from Bunnings Port Melbourne'), findsOneWidget);
-      // 14.8 km * $0.91 = $13.47
-      expect(find.text('+\$13.47'), findsOneWidget);
+      expect(
+          find.text('Client Site Inspection & Materials Drop'), findsOneWidget);
+      expect(find.text('14.8 km'), findsOneWidget);
+      expect(find.text('30 Oct 2026'), findsOneWidget);
+      expect(find.text('Bunnings Port Melbourne → Job Site Richmond'),
+          findsOneWidget);
     });
 
     testWidgets('4. Logbook vehicle trips do not show arbitrary dollar amounts',
@@ -145,7 +142,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Should show 'Work Drive' badge, not arbitrary cents-per-km dollar amount
-      expect(find.text('Work Drive'), findsOneWidget);
+      expect(find.text('Odometer  20000.0 → 20025.0 km'), findsOneWidget);
       expect(find.text('+\$22.75'), findsNothing);
     });
 

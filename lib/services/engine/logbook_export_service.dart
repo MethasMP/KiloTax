@@ -9,6 +9,7 @@ import '../../data/models/vehicle_expense.dart';
 import '../../data/models/tax_config.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/csv_security.dart';
+import '../evidence/evidence_auto_match_engine.dart';
 import 'openxml_workbook_builder.dart';
 
 /// Logbook Method (TR 97/11) Dedicated Exporter
@@ -46,7 +47,6 @@ class LogbookExportService {
         ? closingOdometer
         : (trips.isNotEmpty ? trips.last.endOdometer : effectiveOpening);
 
-    // ── TAB 1: TAX SUMMARY ───────────────────────────────────────────────────
     final summarySheet = builder.addSheet('Tax Summary', tabular: true);
     summarySheet.addRow([
       'taxpayerName',
@@ -71,11 +71,42 @@ class LogbookExportService {
     summarySheet.addRow(['ABN', abn]);
     summarySheet.addRow(['Vehicle Rego', vehicle.regoPlate]);
     summarySheet.addRow(['Financial Year', 'FY${taxRule.financialYear}']);
+    final allLinks = trips.expand((t) => t.evidenceLinks).toList();
+    final confirmedDeductionLinks = allLinks
+        .where((l) =>
+            l.linkKind == EvidenceLinkKind.deduction &&
+            l.provenance == EvidenceLinkProvenance.confirmed)
+        .length;
+    final inferredLinks = allLinks
+        .where((l) => l.provenance == EvidenceLinkProvenance.inferred)
+        .length;
+    final expenseCoords = <String, ({double lat, double lng})>{
+      for (final exp in expenses)
+        if (exp.captureLatitude != null && exp.captureLongitude != null)
+          exp.id: (lat: exp.captureLatitude!, lng: exp.captureLongitude!),
+    };
+    final liveCorroborations = EvidenceAutoMatchEngine.findCorroboratingTrips(
+      expenses: expenses,
+      trips: trips,
+      expenseCoords: expenseCoords,
+    );
+    final corroboratedTripIds = <String>{
+      ...allLinks
+          .where((l) => l.linkKind == EvidenceLinkKind.corroboration)
+          .map((l) => l.tripId),
+      ...liveCorroborations.map((m) => m.trip.id),
+    };
+
     summarySheet.addRow(['Opening Odometer', effectiveOpening]);
     summarySheet.addRow(['Closing Odometer', effectiveClosing]);
     summarySheet.addRow(['Deductible Claim', summary.logbookClaim]);
+    summarySheet.addRow(['Confirmed Deduction Links', confirmedDeductionLinks]);
+    summarySheet.addRow(['Auto-Matched Links (Pending Review)', inferredLinks]);
+    summarySheet.addRow([
+      'Corroborated Trips (Fuel & Travel Proof)',
+      corroboratedTripIds.length,
+    ]);
 
-    // ── TAB 2: LOGBOOK TRIPS ──────────────────────────────────────────────────
     final tripsSheet = builder.addSheet('Logbook Trips', tabular: true);
     tripsSheet.addRow([
       'Trip_Number',
@@ -91,6 +122,7 @@ class LogbookExportService {
       'ATO_Business_Purpose',
       'Driver_Name',
       'Linked_Expense_IDs',
+      'End_Date',
     ]);
     var tripNum = 1;
     for (final t in trips) {
@@ -102,16 +134,16 @@ class LogbookExportService {
         t.startOdometer,
         t.endOdometer,
         t.distanceKm,
-        t.isBusiness ? 'BUSINESS' : 'PERSONAL',
-        t.originAddress ?? '[Origin]',
-        t.destinationAddress ?? '[Destination]',
+        t.isMixed ? 'MIXED' : t.classification.name.toUpperCase(),
+        t.shareRoute ? t.originAddress ?? '[Origin]' : '[Private Journey]',
+        t.shareRoute ? t.destinationAddress ?? '[Destination]' : '[Private Journey]',
         t.isBusiness ? t.purpose : '[Private Journey]',
         'Primary Driver',
         t.linkedExpenseIds.join('; '),
+        t.recordedEndDate?.toIso8601String().split('T').first ?? '',
       ]);
     }
 
-    // ── TAB 3: EXPENSES & RECEIPTS (10 Mandated Columns under INV-B05) ────────
     final expensesSheet = builder.addSheet('Expenses & Receipts', tabular: true);
     expensesSheet.addRow([
       'Merchant_Name',
@@ -127,13 +159,10 @@ class LogbookExportService {
     ]);
 
     for (final exp in expenses) {
-      // Find matching AuditEvidence:
-      // 1. Direct entity match
       AuditEvidence? matchedEvidence = auditEvidenceList
           .where((e) => e.entityId == exp.id || e.id == exp.receiptAudit?.batchId)
           .firstOrNull;
 
-      // 2. Link via trips' evidenceLinks
       if (matchedEvidence == null) {
         for (final t in trips) {
           for (final link in t.evidenceLinks) {
@@ -211,9 +240,8 @@ class LogbookExportService {
     String driverName = 'Primary Driver',
   }) {
     final buffer = StringBuffer();
-    // Header
     buffer.writeln(
-      'Trip_Number,Trip_Date,Start_Time,Vehicle_Rego,Odometer_Start_KM,Odometer_End_KM,Total_Distance_KM,Classification,Start_Address,End_Address,ATO_Business_Purpose,Driver_Name,In_Statutory_12W_Period,Cumulative_Business_KM,Cumulative_Total_KM,Running_Business_Percent',
+      'Trip_Number,Trip_Date,Start_Time,Vehicle_Rego,Odometer_Start_KM,Odometer_End_KM,Total_Distance_KM,Classification,Start_Address,End_Address,ATO_Business_Purpose,Driver_Name,In_Statutory_12W_Period,Cumulative_Business_KM,Cumulative_Total_KM,Running_Business_Percent,End_Date',
     );
 
     double cumBusinessKm = 0.0;
@@ -243,7 +271,6 @@ class LogbookExportService {
           : t.classification == TripClassification.unclassified
               ? 'UNCLASSIFIED'
               : 'PERSONAL';
-      // ATO & Privacy Best Practice: Mask addresses and purpose for private journeys
       final origin = sanitizeCsvCell(t.shareRoute
           ? (t.originAddress != null && t.originAddress!.trim().isNotEmpty
                   ? t.originAddress!
@@ -263,7 +290,6 @@ class LogbookExportService {
           : 'Personal Travel');
       final driver = sanitizeCsvCell(driverName);
 
-      // Strict evaluation against the statutory 84-day window
       final inPeriod =
           (t.date.isAfter(logbookStart.subtract(const Duration(seconds: 1))) &&
                   t.date.isBefore(logbookEnd.add(const Duration(days: 1))))
@@ -271,12 +297,11 @@ class LogbookExportService {
               : 'OUT_OF_PERIOD';
 
       buffer.writeln(
-        '$index,$dateStr,$startTime,"$rego",$odoStart,$odoEnd,$dist,$classification,"$origin","$dest","$purpose","$driver",$inPeriod,${cumBusinessKm.toStringAsFixed(2)},${cumTotalKm.toStringAsFixed(2)},${runningPct.toStringAsFixed(2)}',
+        '$index,$dateStr,$startTime,"$rego",$odoStart,$odoEnd,$dist,$classification,"$origin","$dest","$purpose","$driver",$inPeriod,${cumBusinessKm.toStringAsFixed(2)},${cumTotalKm.toStringAsFixed(2)},${runningPct.toStringAsFixed(2)},${t.recordedEndDate?.toIso8601String().split('T').first ?? ''}',
       );
       index++;
     }
 
-    // Statutory Compliance Footer (Subdivision 28-H / Section 900-165)
     buffer.writeln('# DISCLAIMER: $statutoryDisclaimer');
 
     return buffer.toString();
@@ -297,7 +322,6 @@ class LogbookExportService {
     final dateStr = '30/06/${_extract4DigitEndYear(taxRule.financialYear)}';
     final activeExpenses = expenses.expand((e) => e.claimComponents).toList();
 
-    // Separate GST-bearing running costs (Fuel, Servicing) from non-GST statutory costs (Rego, CTP)
     final gstRunningExpenses = activeExpenses
         .where((e) =>
             e.category == ExpenseCategory.fuel ||
@@ -321,7 +345,6 @@ class LogbookExportService {
         (actualGstRunning * (businessPct / 100.0)).toStringAsFixed(2));
     final deductibleNonGst = double.parse(
         (actualNonGstRunning * (businessPct / 100.0)).toStringAsFixed(2));
-    // Calculate private portion as exact plug to ensure journal sums to 0.00 without floating point drift
     final totalGross = double.parse(
         (actualGstRunning + actualNonGstRunning).toStringAsFixed(2));
     final privatePortion = double.parse(
@@ -419,19 +442,14 @@ class LogbookExportService {
 
     buffer.writeln(
         'JournalNumber,Date,Memo,AccountSource,AccountID,DebitAmount,CreditAmount,TaxCode,Job');
-    // Credit gross fuel & oil pool
     buffer.writeln(
         '$safeJrnNumber,$dateStr,"$memoGross",MYOB,$fuelAcc,0.00,${actualGstRunning.toStringAsFixed(2)},N-T,');
-    // Debit allowable fuel (GST code)
     buffer.writeln(
         '$safeJrnNumber,$dateStr,"$memoFuelAllowable",MYOB,$fuelAcc,${deductibleGst.toStringAsFixed(2)},0.00,GST,');
-    // Credit gross rego/insurance pool
     buffer.writeln(
         '$safeJrnNumber,$dateStr,"$memoRegoGross",MYOB,$regoAcc,0.00,${actualNonGstRunning.toStringAsFixed(2)},N-T,');
-    // Debit allowable rego/insurance (N-T or FRE)
     buffer.writeln(
         '$safeJrnNumber,$dateStr,"$memoRegoAllowable",MYOB,$regoAcc,${deductibleNonGst.toStringAsFixed(2)},0.00,N-T,');
-    // Debit owner drawings (N-T)
     buffer.writeln(
         '$safeJrnNumber,$dateStr,"$memoDrawings",MYOB,$drawingsAcc,${privatePortion.toStringAsFixed(2)},0.00,N-T,');
 
@@ -467,7 +485,6 @@ class LogbookExportService {
         .length;
     final receiptsNeedingReview = activeExpenses.length - savedOcrMatchCount;
 
-    // Check if the 84-day period crosses 30 June (ATO FY Boundary)
     final june30Current = DateTime(startDate.year, 6, 30, 23, 59, 59);
     final june30Next = DateTime(startDate.year + 1, 6, 30, 23, 59, 59);
     final straddlesFy =
@@ -605,7 +622,6 @@ to the Australian Taxation Office (ATO) or the Tax Practitioners Board (TPB).
     final businessPct = summary.businessPercentage;
     final activeExpenses = expenses.expand((e) => e.claimComponents).toList();
 
-    // Schedule 401: Fuel & Oil
     final fuelGross = _catTotal(activeExpenses, ExpenseCategory.fuel);
     final effectiveFuelGross = fuelGross > 0
         ? fuelGross
@@ -613,7 +629,6 @@ to the Australian Taxation Office (ATO) or the Tax Practitioners Board (TPB).
     final fuelClaim = double.parse(
         (effectiveFuelGross * (businessPct / 100.0)).toStringAsFixed(2));
 
-    // Schedule 402: Repairs & Servicing
     final repairsGross =
         _catTotal(activeExpenses, ExpenseCategory.maintenanceTyres);
     final effectiveRepairsGross = repairsGross > 0
@@ -622,7 +637,6 @@ to the Australian Taxation Office (ATO) or the Tax Practitioners Board (TPB).
     final repairsClaim = double.parse(
         (effectiveRepairsGross * (businessPct / 100.0)).toStringAsFixed(2));
 
-    // Schedule 403: Registration & Insurance
     final regoInsGross = _catTotal(activeExpenses, ExpenseCategory.rego) +
         _catTotal(activeExpenses, ExpenseCategory.insurance);
     final effectiveRegoInsGross = regoInsGross > 0
@@ -631,19 +645,16 @@ to the Australian Taxation Office (ATO) or the Tax Practitioners Board (TPB).
     final regoInsClaim = double.parse(
         (effectiveRegoInsGross * (businessPct / 100.0)).toStringAsFixed(2));
 
-    // Schedule 404: Depreciation Div 40 (Capital Allowance capped at s 40-230 car cost cap)
     final cappedCost = taxRule.carDepreciationLimit;
     final depreciationGross = customDepreciation ?? (cappedCost * 0.25);
     final depreciationClaim = double.parse(
         (depreciationGross * (businessPct / 100.0)).toStringAsFixed(2));
 
-    // Schedule 405: Interest on Car Finance (ITAA 1997 s 8-1)
     final interestGross =
         customInterest ?? _catTotal(activeExpenses, ExpenseCategory.interest);
     final interestClaim = double.parse(
         (interestGross * (businessPct / 100.0)).toStringAsFixed(2));
 
-    // Schedule 406: Direct Deductions (Work Tolls & Parking - 100% deductible)
     final directGross = summary.totalDirectDeductions > 0
         ? summary.totalDirectDeductions
         : _catTotal(activeExpenses, ExpenseCategory.tollsParking);
@@ -671,17 +682,14 @@ to the Australian Taxation Office (ATO) or the Tax Practitioners Board (TPB).
     final safeDesc = sanitizeCsvCell(vehicle.displayName);
     final pctStr = businessPct.toStringAsFixed(2);
 
-    // CSV Header
     buffer.writeln(
       'Tax_Year,Client_Name,ABN,Vehicle_Rego,Vehicle_Description,Item_Label,Schedule_Code,Schedule_Name,Gross_Amount,Business_Percentage,Allowable_Deduction,ATO_Legislative_Reference',
     );
 
-    // D1A: Method indicator
     buffer.writeln(
       '$fy,"$safeClientName","$safeAbn","$safeRego","$safeDesc",D1A,METHOD,"Logbook Method",0.00,$pctStr,0.00,"ITAA 1997 Subdiv 28-F (Code B)"',
     );
 
-    // D1B Schedules
     buffer.writeln(
       '$fy,"$safeClientName","$safeAbn","$safeRego","$safeDesc",D1B,401,"Fuel and Oil",${effectiveFuelGross.toStringAsFixed(2)},$pctStr,${fuelClaim.toStringAsFixed(2)},"TR 97/11 Par 18"',
     );
@@ -706,7 +714,6 @@ to the Australian Taxation Office (ATO) or the Tax Practitioners Board (TPB).
       '$fy,"$safeClientName","$safeAbn","$safeRego","$safeDesc",D1B,TOTAL,"Total Allowable Item D1 Claim",${totalGross.toStringAsFixed(2)},$pctStr,${totalClaim.toStringAsFixed(2)},"ITR Item D1 Allowable Claim"',
     );
 
-    // Statutory Compliance Footer
     buffer.writeln('# DISCLAIMER: $statutoryDisclaimer');
 
     return buffer.toString();

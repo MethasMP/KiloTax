@@ -208,7 +208,7 @@ void main() {
     expect(find.text('Wilson Parking'), findsOneWidget);
     expect(find.text('Other vehicle expense'), findsNothing);
     expect(find.text('Old year expense'), findsNothing);
-    expect(find.text('Recorded expenses in this filter'), findsOneWidget);
+    expect(find.text('Expense ledger'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

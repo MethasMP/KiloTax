@@ -61,15 +61,9 @@ class ThermalReceiptImagePreprocessor {
         );
       }
 
-      // Downsample to 256x256 for fast edge variance calculation
       final small = img.copyResize(original, width: 256, height: 256);
       final gray = img.grayscale(small);
 
-      // Compute discrete Laplacian convolution variance
-      // Kernel:
-      //  0  1  0
-      //  1 -4  1
-      //  0  1  0
       double sum = 0.0;
       double sumSq = 0.0;
       int count = 0;
@@ -100,9 +94,6 @@ class ThermalReceiptImagePreprocessor {
       final mean = sum / count;
       final variance = (sumSq / count) - (mean * mean);
 
-      // Variance thresholds:
-      // Sharp text with high contrast edges typically yields variance > 100
-      // Blurry / washed out images yield variance < 100
       final isBlurry = variance < 100.0;
       final status = variance >= 180.0
           ? ReceiptClarityStatus.sharp
@@ -159,7 +150,6 @@ class ThermalReceiptImagePreprocessor {
       final original = img.decodeImage(bytes);
       if (original == null) return inputPath;
 
-      // 1. Downscale if excessively massive to maintain ~100-200ms processing budget
       var processed = original;
       const maxDim = 1800;
       if (processed.width > maxDim || processed.height > maxDim) {
@@ -170,18 +160,14 @@ class ThermalReceiptImagePreprocessor {
         }
       }
 
-      // 2. Convert to grayscale to remove yellow/blue thermal paper staining
       processed = img.grayscale(processed);
 
-      // 3. Contrast & gamma adjustment to emphasize faded dot-matrix / thermal print
-      // Gamma > 1.0 darkens midtones, making faded gray print stand out
       processed = img.adjustColor(
         processed,
         contrast: 1.35,
         gamma: 0.85,
       );
 
-      // 4. Save enhanced JPEG
       final outputBytes = img.encodeJpg(processed, quality: 88);
       final outputFile = File(outputPath);
       await outputFile.parent.create(recursive: true);
@@ -189,7 +175,6 @@ class ThermalReceiptImagePreprocessor {
 
       return outputPath;
     } catch (_) {
-      // Fallback cleanly to original path if any decoding exception occurs
       return inputPath;
     }
   }

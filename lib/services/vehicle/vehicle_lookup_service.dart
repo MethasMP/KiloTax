@@ -59,7 +59,6 @@ class VehicleLookupResult {
     } else if (typeStr == 'truck') {
       vehicleType = VehicleType.truck;
     } else {
-      // 'passenger', 'ev', 'car'
       vehicleType = VehicleType.car;
     }
     final displayName = json['display_name'] ?? '$make $model $variant'.trim();
@@ -92,15 +91,12 @@ class VehicleLookupResult {
 /// Fetches normalized flat dataset (BITRE / CC BY 3.0 AU) hosted on jsDelivr Global Edge CDN.
 /// Zero-app-bloat, in-memory cached, and offline resilient.
 class VehicleLookupService {
-  // Primary: GitHub Raw (Always real-time, no stale CDN cache)
   static const String primaryUrl =
       'https://raw.githubusercontent.com/MethasMP/KiloClaim/main/australia_vehicles.json';
 
-  // Fallback: Global jsDelivr Edge CDN
   static const String cdnUrl =
       'https://cdn.jsdelivr.net/gh/MethasMP/KiloClaim@main/australia_vehicles.json';
 
-  // In-Memory Cache (fetched once per app session)
   static List<VehicleLookupResult>? _cachedVehicles;
   static bool _isLoading = false;
 
@@ -145,7 +141,6 @@ class VehicleLookupService {
       _isLoading = false;
     }
 
-    // Default top Australian work vehicles fallback when completely offline
     _cachedVehicles ??= [
       VehicleLookupResult(
         id: 'toyota-hilux-sr5',
@@ -202,7 +197,6 @@ class VehicleLookupService {
     return list.where((v) {
       final target =
           '${v.make} ${v.model} ${v.variant} ${v.engineCapacity}'.toLowerCase();
-      // All search tokens must match target string
       return tokens.every((token) => target.contains(token));
     }).toList();
   }
@@ -214,8 +208,6 @@ class VehicleLookupService {
     required String state,
     required String plate,
   }) async {
-    // Australia has no free national plate lookup API (requires paid state transport access).
-    // Gracefully return null to prompt 1-tap selection from Australian Vehicle Catalog.
     return null;
   }
 }

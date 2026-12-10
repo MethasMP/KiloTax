@@ -58,12 +58,14 @@ void main() {
     expect(saved.date.year, date.year);
     expect(saved.date.month, date.month);
     expect(saved.date.day, date.day);
+    expect(saved.recordedEndDate, DateUtils.dateOnly(saved.date));
     expect(saved.taxMethod, TaxMethod.logbook);
     expect(saved.evidenceSource, 'manual_retroactive');
     expect(saved.classification, TripClassification.personal);
     expect(saved.distanceKm, 12.5);
     expect(find.text('Open entry'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('review keeps original vehicle, source, job and receipt links',
@@ -97,6 +99,7 @@ void main() {
     expect(saved.clientDedupId, original.clientDedupId);
     expect(saved.classification, TripClassification.personal);
     expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets(
@@ -108,7 +111,8 @@ void main() {
     await tester.tap(find.text('Save trip'));
     await tester.pumpAndSettle();
     expect(state.trips, isEmpty);
-    expect(find.text('Choose a trip purpose before saving.'), findsOneWidget);
+    expect(find.byType(LogbookTripEntryScreen), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
   });
   testWidgets(
       'commute warning allows review and only changes classification with confirmation',
@@ -119,8 +123,11 @@ void main() {
     await tester.enterText(fields.at(0), '10');
     await tester.enterText(fields.at(1), 'Home');
     await tester.enterText(fields.at(2), 'Client site');
-    await tester.ensureVisible(find.text('Client Site'));
-    await tester.tap(find.text('Client Site'));
+    await tester.ensureVisible(find.text('Business'));
+    await tester.tap(find.text('Business'));
+    await tester.pump();
+    await tester.enterText(find.widgetWithText(TextField, 'Business purpose'),
+        'Inspect roof damage for Wilson');
     await tester.tap(find.text('Save trip'));
     await tester.pumpAndSettle();
     expect(state.trips, isEmpty);
@@ -134,5 +141,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.trips.single.classification, TripClassification.personal);
     expect(state.trips.single.purpose, 'Personal');
+    await tester.pump(const Duration(seconds: 5));
   });
 }

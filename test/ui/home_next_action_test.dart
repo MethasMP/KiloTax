@@ -98,7 +98,7 @@ void main() {
     addTearDown(state.dispose);
     var reviewed = false;
     await pump(tester, state, review: () => reviewed = true);
-    expect(find.text('Review your evidence'), findsOneWidget);
+    expect(find.text('Review pending items'), findsOneWidget);
     expect(find.text('Your records are up to date'), findsNothing);
     expect(find.byKey(const ValueKey('home-next-task')), findsOneWidget);
     await tester.tap(find.text('Review records'));
@@ -107,17 +107,17 @@ void main() {
   });
 
   testWidgets(
-      'reviewed records offer tax summary without claiming export readiness',
+      'reviewed records hide empty action strip and offer accountant pack',
       (tester) async {
     final state = await records(pending: false);
     addTearDown(state.dispose);
     var openedTax = false;
     await pump(tester, state, tax: () => openedTax = true);
-    expect(find.text('No outstanding record checks'), findsOneWidget);
-    expect(
-        find.text('No outstanding app checks in this scope'), findsOneWidget);
-    await tester.ensureVisible(find.text('Open accountant pack'));
-    await tester.tap(find.text('Open accountant pack'));
+    expect(find.byKey(const ValueKey('home-next-task')), findsNothing);
+    expect(find.text('ATO Ready'), findsOneWidget);
+    final summaryTap = find.byKey(const ValueKey('home-record-summary-tap'));
+    await tester.ensureVisible(summaryTap);
+    await tester.tap(summaryTap);
     expect(openedTax, isTrue);
     expect(tester.takeException(), isNull);
   });

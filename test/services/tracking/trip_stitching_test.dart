@@ -64,10 +64,8 @@ void main() {
         endOdometer: 10008.5,
       );
 
-      // Test AppState handleFinalizedAutonomousTrip
       appState.handleFinalizedAutonomousTrip(trip2);
 
-      // Assert stitched result
       expect(appState.trips.length, equals(1)); // Stitched into single trip, no fragmentation!
       expect(appState.trips.first.distanceKm, equals(8.5));
       expect(appState.trips.first.startOdometer, equals(10000.0));

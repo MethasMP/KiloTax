@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
@@ -45,10 +46,7 @@ class TaxPackShareHelper {
         trips: appState.trips,
         expenses: appState.expenses);
     if (!scoped.canExport) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text(
-            'Add a vehicle and records before preparing your accountant pack.'),
-      ));
+      AppToast.show(context, 'Add vehicle and records first', isError: true);
       return;
     }
     final vehicle = candidate!;
@@ -64,9 +62,7 @@ class TaxPackShareHelper {
         (await AccountantExportScope.loadRules(appState))[selectedYear];
     if (!context.mounted || !isCurrent()) return;
     if (rule == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text(
-              'Tax settings are unavailable for this year. Choose another year or try again later.')));
+      AppToast.show(context, 'Tax settings unavailable', isError: true);
       return;
     }
     final profile = appState.userProfile;
@@ -78,9 +74,7 @@ class TaxPackShareHelper {
     final resolver = ReceiptExportResolver(
         ownerId: owner, accessToken: token, isCurrent: isCurrent);
     HapticFeedback.mediumImpact();
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('Preparing your accountant pack and collecting receipts…'),
-    ));
+    AppToast.show(context, 'Preparing accountant pack…', isError: false);
     TaxPackArtifact? pack;
     try {
       final inbox =
@@ -254,9 +248,7 @@ class TaxPackShareHelper {
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text(
-                'Could not prepare your accountant pack. Your records are unchanged. Please try again.')));
+        AppToast.show(context, 'Could not prepare pack', isError: true);
       }
     } finally {
       resolver.close();

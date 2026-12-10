@@ -237,7 +237,6 @@ class NotificationService {
     final notifId =
         'eofy_${vehicle.id}_${financialYearLabel}_day${milestone.day}';
 
-    // Idempotency: prevent duplicate notification for the same milestone in this FY
     if (_notifications.any((n) => n.id == notifId)) {
       return null;
     }
@@ -293,21 +292,17 @@ class NotificationService {
     final generated = <KiloClaimNotification>[];
 
     for (final vehicle in vehicles) {
-      // 1. Must be active (not deleted) and logbook method
       if (vehicle.deletedAt != null || vehicle.taxMethod != TaxMethod.logbook) {
         continue;
       }
-      // 2. Must have active logbook start date
       if (vehicle.logbookStartDate == null) {
         continue;
       }
-      // 3. Must be within Years 1 to 5 of logbook window
       final yearsSinceStart =
           date.difference(vehicle.logbookStartDate!).inDays / 365.25;
       if (yearsSinceStart < 0 || yearsSinceStart > 5.0) {
         continue;
       }
-      // 4. Must be missing closing odometer for this FY
       if (!isMissingClosingOdometer(vehicle.id, fyLabel)) {
         continue;
       }
@@ -365,7 +360,6 @@ class NotificationService {
 
   Future<void> addNotification(KiloClaimNotification item) async {
     _notifications.insert(0, item);
-    // Keep max 50 recent notifications
     if (_notifications.length > 50) {
       _notifications.removeRange(50, _notifications.length);
     }

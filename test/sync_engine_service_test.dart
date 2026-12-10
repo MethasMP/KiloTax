@@ -987,5 +987,135 @@ void main() {
           appState.trips.firstWhere((t) => t.id == 'trip-cascade-02');
       expect(updatedTrip2.linkedExpenseIds, isNot(contains('exp-cascade-02')));
     });
+
+    test('syncToCloud skips POST /expenses when all eligible expenses fail validation',
+        () async {
+      final postedPaths = <String>[];
+      final service = SyncEngineService(
+        httpClient: MockClient((request) async {
+          if (request.method == 'POST') {
+            postedPaths.add(request.url.path);
+          }
+          return http.Response('[]', 201);
+        }),
+      );
+
+      final result = await service.syncToCloud(
+        vehicle: Vehicle(
+          id: 'car_1',
+          make: 'Toyota',
+          model: 'HiLux',
+          regoPlate: 'UT1234',
+          initialOdometer: 10000,
+        ),
+        trips: const [],
+        expenses: [
+          VehicleExpense(
+            id: 'exp_missing_file',
+            vehicleId: 'car_1',
+            amount: 55.0,
+            category: ExpenseCategory.fuel,
+            date: DateTime(2026, 11, 30),
+            receiptPath: '/nonexistent/path/missing_receipt.jpg',
+          ),
+        ],
+      );
+
+      expect(result.success, isFalse);
+      expect(result.syncedExpenses, equals(0));
+      expect(postedPaths.any((p) => p.endsWith('/expenses')), isFalse);
+    });
+
+    test('restoreFromCloud maps job_sites local_id back to JobSite.id', () async {
+      final cloudJobId = SyncEngineService.cloudId('site_local_42', 'owner');
+      final service = SyncEngineService(
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/job_sites')) {
+            return http.Response(
+              jsonEncode([
+                {
+                  'id': cloudJobId,
+                  'local_id': 'site_local_42',
+                  'name': 'Barangaroo Tower B',
+                  'address': 'Barangaroo NSW',
+                  'latitude': -33.8640,
+                  'longitude': 151.2010,
+                  'radius_meters': 200.0,
+                  'is_active': true,
+                  'tracking_enabled': true,
+                }
+              ]),
+              200,
+            );
+          }
+          return http.Response('[]', 200);
+        }),
+      );
+
+      final restored = await service.restoreFromCloud(userId: 'owner');
+      expect(restored.success, isTrue);
+      expect(restored.jobSites, hasLength(1));
+      expect(restored.jobSites.single.id, equals('site_local_42'));
+    });
+
+    test(
+        'syncToCloud surfaces GPS/BLE dropout and odometer anomaly warnings without blocking backup',
+        () async {
+      final vehicle = Vehicle(
+        id: 'veh-gap2',
+        make: 'Toyota',
+        model: 'Hilux',
+        regoPlate: 'GAP200',
+        initialOdometer: 10000.0,
+      );
+      final trips = [
+        Trip(
+          id: 'trip-dropout',
+          vehicleId: 'veh-gap2',
+          date: DateTime.utc(2026, 6, 1, 8, 0),
+          distanceKm: 0.0,
+          purpose: 'Site Visit',
+          startOdometer: 10000,
+          endOdometer: 10000,
+        ),
+        Trip(
+          id: 'trip-normal',
+          vehicleId: 'veh-gap2',
+          date: DateTime.utc(2026, 6, 1, 10, 0),
+          distanceKm: 30.0,
+          purpose: 'Hardware Run',
+          startOdometer: 10020,
+          endOdometer: 10050,
+        ),
+        Trip(
+          id: 'trip-regression',
+          vehicleId: 'veh-gap2',
+          date: DateTime.utc(2026, 6, 1, 12, 0),
+          distanceKm: 8.0,
+          purpose: 'Return',
+          startOdometer: 10010,
+          endOdometer: 10018,
+        ),
+      ];
+
+      final service = SyncEngineService(
+        httpClient: MockClient((request) async {
+          return http.Response('[]', 201);
+        }),
+      );
+
+      final result = await service.syncToCloud(
+        vehicle: vehicle,
+        trips: trips,
+        expenses: const [],
+        userId: 'owner',
+      );
+
+      expect(result.success, isTrue);
+      expect(result.syncedTrips, equals(3));
+      expect(result.warnings, hasLength(2));
+      expect(result.warnings[0], contains('trip-dropout'));
+      expect(result.warnings[1], contains('trip-regression'));
+    });
   });
 }

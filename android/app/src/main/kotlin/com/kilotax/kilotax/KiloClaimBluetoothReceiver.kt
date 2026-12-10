@@ -17,7 +17,8 @@ class KiloClaimBluetoothReceiver : BroadcastReceiver() {
         val action = intent?.action ?: return
 
         if (action == Intent.ACTION_BOOT_COMPLETED) {
-            // Keep GPS off after boot; receiver stays armed for next vehicle Bluetooth connect.
+            // Keep GPS off after boot; arm passive motion listener and stay ready for vehicle Bluetooth connect.
+            KiloClaimPassiveLocationReceiver.arm(ctx)
             return
         }
 
@@ -35,12 +36,16 @@ class KiloClaimBluetoothReceiver : BroadcastReceiver() {
         }
         device ?: return
 
-        if (!NativeTelemetryStore.matchesTargetDevice(ctx, device)) return
+        val matchedVehicleId = NativeTelemetryStore.resolveMatchedVehicleId(ctx, device)
+        if (matchedVehicleId == null && !NativeTelemetryStore.matchesTargetDevice(ctx, device)) return
 
         val serviceIntent = Intent(ctx, KiloClaimTelemetryService::class.java).apply {
             if (action == BluetoothDevice.ACTION_ACL_CONNECTED) {
                 this.action = KiloClaimTelemetryService.ACTION_START_DRIVE
                 putExtra(KiloClaimTelemetryService.EXTRA_BLUETOOTH_MATCHED, true)
+                if (!matchedVehicleId.isNullOrBlank()) {
+                    putExtra(KiloClaimTelemetryService.EXTRA_MATCHED_VEHICLE_ID, matchedVehicleId)
+                }
             } else {
                 this.action = KiloClaimTelemetryService.ACTION_SCHEDULE_STOP
             }
@@ -49,7 +54,7 @@ class KiloClaimBluetoothReceiver : BroadcastReceiver() {
         try {
             if (action == BluetoothDevice.ACTION_ACL_CONNECTED) {
                 ContextCompat.startForegroundService(ctx, serviceIntent)
-            } else {
+            } else if (KiloClaimTelemetryService.isRunning) {
                 ctx.startService(serviceIntent)
             }
         } catch (_: IllegalStateException) {

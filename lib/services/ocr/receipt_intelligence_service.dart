@@ -78,7 +78,6 @@ class ReceiptIntelligenceService {
         rawText.replaceAll('¥', '%').replaceAll('PREMOBA', 'PREM98');
     final normalized = _normalize(sanitizedRaw);
 
-    // If blocks are provided and spatialParsed is not, run SpatialReceiptParser
     final spatialHints = spatialParsed ??
         (blocks != null && blocks.isNotEmpty
             ? const SpatialReceiptParser().parse(blocks)
@@ -143,7 +142,6 @@ class ReceiptIntelligenceService {
       date = fallbackDate ?? now;
     }
 
-    // ABN Mod-89 Validation with Auto-Repair
     String? validAbn;
     String? rejectedAbnDigits;
     if (abnCandidate != null && abnCandidate.isNotEmpty) {
@@ -191,7 +189,6 @@ class ReceiptIntelligenceService {
 
     double calculatedConfidence;
     if (isGstClean && validAbn != null) {
-      // Both GST math invariant and ABN checksum validate cleanly
       calculatedConfidence = 0.95;
     } else {
       calculatedConfidence = _bounded(
@@ -296,7 +293,6 @@ class ReceiptIntelligenceService {
   /// Extracts statutory 11-digit Australian Business Number (ABN)
   /// e.g. "ABN: 12 345 678 901", "A.B.N 53004085616"
   ({String abn, bool wasRepaired})? _extractAbnWithStatus(String text) {
-    // 1. Crisp pattern with standard digits
     final abnPattern = RegExp(
       r'(?:a\.?b\.?n\.?|aust(?:ralian)?\s+bus(?:iness)?\s+no\.?)\s*[:# ]*\s*(\d{2}[\s.-]?\d{3}[\s.-]?\d{3}[\s.-]?\d{3})\b',
       caseSensitive: false,
@@ -310,7 +306,6 @@ class ReceiptIntelligenceService {
       }
     }
 
-    // 2. Optical degradation tolerant pattern (allows OCR confusions like O, I, l, B, S, Z)
     final degradedPattern = RegExp(
       r'(?:a\.?b\.?n\.?|aust(?:ralian)?\s+bus(?:iness)?\s+no\.?)\s*[:# ]*\s*([0-9a-zA-Z]{2}[\s.-]?[0-9a-zA-Z]{3}[\s.-]?[0-9a-zA-Z]{3}[\s.-]?[0-9a-zA-Z]{3})\b',
       caseSensitive: false,
@@ -392,7 +387,6 @@ class ReceiptIntelligenceService {
     final candidates = <_AmountCandidate>[];
     final evidence = <String>[];
 
-    // If spatial parsing found an explicit horizontal total, add it with high priority
     if (spatialTotal != null && spatialTotal > 0) {
       candidates.add(_AmountCandidate(spatialTotal, 7.0));
       evidence.add('spatial_consensus_match');
@@ -403,7 +397,6 @@ class ReceiptIntelligenceService {
       final line = reversedLines[i];
       final normLine = _normalize(line);
 
-      // Check for fuzzy match against settlement keywords
       final isSettlementLine = _isFuzzySettlementLine(normLine);
       final match =
           RegExp(r'\$?\s*(\d{1,4}(?:,\d{3})*(?:\.\d{2}))').firstMatch(line);
@@ -475,17 +468,13 @@ class ReceiptIntelligenceService {
       }
     }
 
-    // Auto-repair Total if GST is crisp and candidates are missing, 0, or mathematically inconsistent
-    // Only repair if no strong settlement line matched an explicit total
     if (gst != null && gst > 0 && !gstCrossValidated) {
       final deducedTotal = AustralianTaxValidator.deduceTotalFromGst(gst);
       if (deducedTotal != null) {
-        // If there are no candidates, or no candidate has strong settlement evidence
         final hasStrongSettlementCandidate = candidates.any((c) => c.score >= 5.0);
         final hasConsistentCandidate = candidates.any(
             (c) => (c.amount - deducedTotal).abs() <= 0.60);
         if (!hasConsistentCandidate && !hasStrongSettlementCandidate) {
-          // Add deduced total as high-scoring candidate
           candidates.add(_AmountCandidate(deducedTotal, 12.0));
           evidence.add('total_repaired_from_gst:${deducedTotal.toStringAsFixed(2)}');
           gstCrossValidated = true;
@@ -576,14 +565,12 @@ class ReceiptIntelligenceService {
 
     for (final line in lines) {
       final norm = line.toLowerCase();
-      // Skip pure statutory labels, date/time timestamps, or pure numeric lines
       if (RegExp(
               r'^(?:\d+[\s/:-]+\d+|tax\s+invoice|tax\s+receipt|customer\s+tax|receipt|a\.?b\.?n\.?|a\.?c\.?n\.?|ph:|tel:|welcome\s+to)',
               caseSensitive: false)
           .hasMatch(norm)) {
         continue;
       }
-      // If line is just a pure number or amount, skip
       if (RegExp(r'^\$?\d+(?:\.\d+)?$').hasMatch(norm)) {
         continue;
       }
@@ -632,7 +619,6 @@ class ReceiptIntelligenceService {
   }
 
   ({int hour, int minute, int second})? _extractTime(String text) {
-    // 1. Matches 12-hour format with AM/PM (e.g., "10:42 AM", "2:15pm", "08:30:15 PM")
     final amPmPattern = RegExp(
       r'\b([01]?\d):([0-5]\d)(?::([0-5]\d))?\s*([ap]\.?m\.?)\b',
       caseSensitive: false,
@@ -655,7 +641,6 @@ class ReceiptIntelligenceService {
       }
     }
 
-    // 2. Matches 24-hour military/POS format (e.g., "TIME 14:42", "14:42:10", "AT 09:15")
     final pos24Pattern = RegExp(
       r'(?:time|at|\s)\s*([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\b',
       caseSensitive: false,

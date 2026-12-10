@@ -17,6 +17,10 @@ enum TripClassification {
   }
 }
 
+enum EvidenceLinkKind { deduction, corroboration }
+
+enum EvidenceLinkProvenance { inferred, confirmed }
+
 /// Link entity in the Evidence Graph joining Trips to JobSites, Expenses, or AuditEvidence.
 class TripEvidenceLink {
   final String id;
@@ -26,6 +30,8 @@ class TripEvidenceLink {
   final String? evidenceId;
   final double confidenceScore;
   final String associationMethod;
+  final EvidenceLinkKind linkKind;
+  final EvidenceLinkProvenance provenance;
   final DateTime linkedAt;
 
   TripEvidenceLink({
@@ -36,8 +42,40 @@ class TripEvidenceLink {
     this.evidenceId,
     this.confidenceScore = 1.0,
     this.associationMethod = 'manual_user',
+    this.linkKind = EvidenceLinkKind.deduction,
+    EvidenceLinkProvenance? provenance,
     DateTime? linkedAt,
-  }) : linkedAt = linkedAt ?? DateTime.now();
+  })  : provenance = provenance ??
+            (associationMethod == 'manual_user'
+                ? EvidenceLinkProvenance.confirmed
+                : EvidenceLinkProvenance.inferred),
+        linkedAt = linkedAt ?? DateTime.now();
+
+  TripEvidenceLink copyWith({
+    String? id,
+    String? tripId,
+    String? jobSiteId,
+    String? expenseId,
+    String? evidenceId,
+    double? confidenceScore,
+    String? associationMethod,
+    EvidenceLinkKind? linkKind,
+    EvidenceLinkProvenance? provenance,
+    DateTime? linkedAt,
+  }) {
+    return TripEvidenceLink(
+      id: id ?? this.id,
+      tripId: tripId ?? this.tripId,
+      jobSiteId: jobSiteId ?? this.jobSiteId,
+      expenseId: expenseId ?? this.expenseId,
+      evidenceId: evidenceId ?? this.evidenceId,
+      confidenceScore: confidenceScore ?? this.confidenceScore,
+      associationMethod: associationMethod ?? this.associationMethod,
+      linkKind: linkKind ?? this.linkKind,
+      provenance: provenance ?? this.provenance,
+      linkedAt: linkedAt ?? this.linkedAt,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -47,32 +85,53 @@ class TripEvidenceLink {
         'evidenceId': evidenceId,
         'confidenceScore': confidenceScore,
         'associationMethod': associationMethod,
+        'linkKind': linkKind.name,
+        'provenance': provenance.name,
         'linkedAt': linkedAt.toIso8601String(),
       };
 
-  factory TripEvidenceLink.fromJson(Map<String, dynamic> json) =>
-      TripEvidenceLink(
-        id: json['id'] as String,
-        tripId: json['tripId'] as String? ?? json['trip_id'] as String? ?? '',
-        jobSiteId:
-            json['jobSiteId'] as String? ?? json['job_site_id'] as String?,
-        expenseId:
-            json['expenseId'] as String? ?? json['expense_id'] as String?,
-        evidenceId:
-            json['evidenceId'] as String? ?? json['evidence_id'] as String?,
-        confidenceScore:
-            ((json['confidenceScore'] ?? json['confidence_score']) as num?)
-                    ?.toDouble() ??
-                1.0,
-        associationMethod: (json['associationMethod'] ??
-            json['association_method'] ??
-            'manual_user') as String,
-        linkedAt: json['linkedAt'] != null
-            ? DateTime.tryParse(json['linkedAt'] as String)
-            : (json['linked_at'] != null
-                ? DateTime.tryParse(json['linked_at'] as String)
-                : null),
-      );
+  factory TripEvidenceLink.fromJson(Map<String, dynamic> json) {
+    final associationMethod = (json['associationMethod'] ??
+        json['association_method'] ??
+        'manual_user') as String;
+
+    final rawLinkKind = json['linkKind'] ?? json['link_kind'];
+    final linkKind = EvidenceLinkKind.values.firstWhere(
+      (k) => k.name == rawLinkKind,
+      orElse: () => EvidenceLinkKind.deduction,
+    );
+
+    final rawProvenance = json['provenance'];
+    final provenance = EvidenceLinkProvenance.values.firstWhere(
+      (p) => p.name == rawProvenance,
+      orElse: () => associationMethod == 'manual_user'
+          ? EvidenceLinkProvenance.confirmed
+          : EvidenceLinkProvenance.inferred,
+    );
+
+    return TripEvidenceLink(
+      id: json['id'] as String,
+      tripId: json['tripId'] as String? ?? json['trip_id'] as String? ?? '',
+      jobSiteId:
+          json['jobSiteId'] as String? ?? json['job_site_id'] as String?,
+      expenseId:
+          json['expenseId'] as String? ?? json['expense_id'] as String?,
+      evidenceId:
+          json['evidenceId'] as String? ?? json['evidence_id'] as String?,
+      confidenceScore:
+          ((json['confidenceScore'] ?? json['confidence_score']) as num?)
+                  ?.toDouble() ??
+              1.0,
+      associationMethod: associationMethod,
+      linkKind: linkKind,
+      provenance: provenance,
+      linkedAt: json['linkedAt'] != null
+          ? DateTime.tryParse(json['linkedAt'] as String)
+          : (json['linked_at'] != null
+              ? DateTime.tryParse(json['linked_at'] as String)
+              : null),
+    );
+  }
 }
 
 /// Core Trip Entity conforming to Layer 1 (TRIPS):
@@ -113,6 +172,8 @@ class Trip {
   final double? startLng;
   final double? endLat;
   final double? endLng;
+  final DateTime? enteredEndDate;
+  DateTime? get recordedEndDate => enteredEndDate ?? stoppedAt;
   final DateTime? stoppedAt;
   final int? stoppedDuration; // in seconds
   final List<TripEvidenceLink> evidenceLinks;
@@ -172,6 +233,7 @@ class Trip {
     double? originLng,
     double? destLat,
     double? destLng,
+    this.enteredEndDate,
     this.stoppedAt,
     this.stoppedDuration,
     List<TripEvidenceLink>? evidenceLinks,
@@ -219,6 +281,7 @@ class Trip {
     double? startLng,
     double? endLat,
     double? endLng,
+    DateTime? enteredEndDate,
     DateTime? stoppedAt,
     int? stoppedDuration,
     List<TripEvidenceLink>? evidenceLinks,
@@ -249,6 +312,7 @@ class Trip {
       startLng: startLng ?? this.startLng,
       endLat: endLat ?? this.endLat,
       endLng: endLng ?? this.endLng,
+      enteredEndDate: enteredEndDate ?? this.enteredEndDate,
       stoppedAt: stoppedAt ?? this.stoppedAt,
       stoppedDuration: stoppedDuration ?? this.stoppedDuration,
       evidenceLinks: evidenceLinks ?? this.evidenceLinks,
@@ -294,6 +358,7 @@ class Trip {
       'startLng': startLng,
       'endLat': endLat,
       'endLng': endLng,
+      'enteredEndDate': enteredEndDate?.toIso8601String(),
       'stoppedAt': stoppedAt?.toIso8601String(),
       'stoppedDuration': stoppedDuration,
       'evidenceLinks': evidenceLinks.map((e) => e.toJson()).toList(),
@@ -302,7 +367,6 @@ class Trip {
   }
 
   factory Trip.fromJson(Map<String, dynamic> json) {
-    // Parse TaxMethod with fallback
     TaxMethod resolvedTaxMethod = TaxMethod.centsPerKm;
     final rawMethod = json['taxMethod'] ?? json['tax_method'];
     if (rawMethod != null) {
@@ -324,6 +388,8 @@ class Trip {
         ((json['endOdometer'] ?? json['end_odometer']) as num?)?.toDouble() ??
             0.0;
 
+    final review = Map<String, dynamic>.from((json['review'] as Map?) ?? const {});
+    final syncedEndDate = review.remove('journeyEndDate');
     return Trip(
       id: json['id'] as String,
       vehicleId: (json['vehicleId'] ?? json['vehicle_id']) as String,
@@ -369,6 +435,7 @@ class Trip {
       startLng: ((json['startLng'] ?? json['start_lng'] ?? json['startLongitude'] ?? json['start_longitude']) as num?)?.toDouble(),
       endLat: ((json['endLat'] ?? json['end_lat'] ?? json['endLatitude'] ?? json['end_latitude']) as num?)?.toDouble(),
       endLng: ((json['endLng'] ?? json['end_lng'] ?? json['endLongitude'] ?? json['end_longitude']) as num?)?.toDouble(),
+      enteredEndDate: DateTime.tryParse((json['enteredEndDate'] ?? syncedEndDate)?.toString() ?? ''),
       stoppedAt: json['stoppedAt'] != null
           ? DateTime.tryParse(json['stoppedAt'] as String)
           : (json['stopped_at'] != null ? DateTime.tryParse(json['stopped_at'] as String) : null),
@@ -378,7 +445,7 @@ class Trip {
                   Map<String, dynamic>.from(e as Map)))
               .toList() ??
           const [],
-      review: Map<String, dynamic>.from((json['review'] as Map?) ?? const {}),
+      review: review,
     );
   }
 }

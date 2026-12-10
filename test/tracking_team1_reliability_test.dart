@@ -302,7 +302,7 @@ void main() {
       expect(pts.first.lng, closeTo(-120.2, 0.01));
     });
 
-    testWidgets('TripRoutePreviewWidget hides 100% Deductible claim',
+    testWidgets('Reconstructed route is identified without a deductibility claim',
         (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
@@ -311,12 +311,14 @@ void main() {
               origin: 'Site A',
               destination: 'Bunnings Hawthorn',
               distanceKm: 8.4,
+              isEstimated: true,
               routePolyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`@',
               detectedPoi: {'merchantName': 'Bunnings Warehouse'},
             ),
           ),
         ),
       );
+      expect(find.text('Reconstructed route'), findsOneWidget);
       expect(find.textContaining('100% Deductible'), findsNothing);
       expect(
         find.text('Recognised Trade Supplier · Review purpose before claiming'),

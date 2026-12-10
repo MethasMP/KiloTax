@@ -198,7 +198,8 @@ void main() {
                           taxMethod: state.primaryVehicle!.taxMethod,
                           onTabSelected: (_) {},
                           onCenterActionTap: () =>
-                              QuickCaptureBottomSheet.show(context, state),
+                              QuickCaptureBottomSheet.showTripCaptureModeSheet(
+                                  context, state),
                         ),
                         body: SafeArea(
                             child: TaskHomeBody(
@@ -219,19 +220,23 @@ void main() {
     await state.addVehicle(vehicle(start: DateTime.now()));
     final key = GlobalKey();
     await pumpHome(tester, state, key);
-    expect(find.text('Your evidence.'), findsOneWidget);
-    expect(find.text('Keep your evidence\ntogether.'), findsOneWidget);
+    expect(find.text(state.primaryVehicle!.displayName), findsOneWidget);
+    expect(find.byType(HomeRecordHero), findsOneWidget);
+    expect(find.text(r'$0'), findsOneWidget);
     expect(find.text('Estimated deduction'), findsNothing);
-    expect(find.text('Capture your first record'), findsOneWidget);
+    expect(find.text('Accountant pack'), findsNothing);
+    expect(find.text('Logbook details'), findsNothing);
+    expect(find.text('Or log a past trip manually'), findsOneWidget);
+    expect(find.text('Preview with sample data'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await capture(tester, key, 'first-day');
-    await tester.tap(find.text('Capture your first record'));
+    await tester.tap(find.text('Or log a past trip manually'));
     await tester.pumpAndSettle();
     expect(find.text('Add a past trip'), findsOneWidget);
   });
 
   testWidgets(
-      'recorded Home shows true ledger source and explains estimate basis',
+      'recorded Home shows claim hero and recent trips without odometer clutter',
       (tester) async {
     final state = AppState();
     addTearDown(state.dispose);
@@ -242,17 +247,16 @@ void main() {
         expense('checked-fuel', 200).copyWith(date: DateTime.now()));
     final key = GlobalKey();
     await pumpHome(tester, state, key);
-    expect(find.byType(HomeRecordHero), findsNothing);
-    expect(find.text('Recent records'), findsOneWidget);
-    await tester.scrollUntilVisible(find.textContaining(r'$200.00'), 160,
-        scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
-    expect(find.textContaining(r'$200.00'), findsOneWidget);
-    await tester.scrollUntilVisible(
-        find.textContaining('Trip ledger odometer'), 200,
-        scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Trip ledger odometer'), findsOneWidget);
+    expect(find.byType(HomeRecordHero), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-record-summary')), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('home-record-summary')),
+            matching: find.text(r'$200.00')),
+        findsOneWidget);
+    expect(find.text('Recent trips'), findsOneWidget);
+    expect(find.text('Install kitchen at client site'), findsOneWidget);
+    expect(find.text('Logbook details'), findsNothing);
     expect(find.textContaining('Last odometer photo'), findsNothing);
     expect(tester.takeException(), isNull);
     await capture(tester, key, 'daily-home');
@@ -265,9 +269,26 @@ void main() {
     addTearDown(state.dispose);
     await state.addVehicle(vehicle(method: TaxMethod.centsPerKm));
     await pumpHome(tester, state, GlobalKey());
-    expect(find.text('Build your record.\nReview what is missing.'),
-        findsOneWidget);
+    expect(find.text(state.primaryVehicle!.displayName), findsOneWidget);
+    expect(find.byType(HomeRecordHero), findsOneWidget);
+    expect(find.text(r'$0'), findsOneWidget);
+    expect(find.text('Accountant pack'), findsNothing);
     expect(find.textContaining('Scan receipts'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('preview with sample data loads claim hero and ghost trip card',
+      (tester) async {
+    final state = AppState();
+    addTearDown(state.dispose);
+    await state.addVehicle(vehicle(start: DateTime.now()));
+    await pumpHome(tester, state, GlobalKey());
+    await tester.ensureVisible(find.text('Preview with sample data'));
+    await tester.tap(find.text('Preview with sample data'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-record-summary')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-ghost-trip-card')), findsOneWidget);
+    expect(find.text('UNLOGGED DRIVE'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

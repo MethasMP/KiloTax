@@ -5,113 +5,115 @@
   "errors": [],
   "texts": [
     "Toyota HiLux (DEMO)",
+    "Scan your first receipt",
+    "Check the shop, date and total after scanning. Link a work trip when relevant, then save.",
+    "Receipt drafts",
+    "Manual entry",
+    "Expense ledger",
     "All",
     "Vehicle",
     "Business",
-    "$0.00",
-    "Recorded expenses in this filter",
-    "No expenses recorded yet",
-    "Add a receipt or enter an expense to start your records.",
-    "Scan",
-    "Add Expense",
+    "0 saved · 0 record only",
+    "Saved expenses will appear here.",
+    "Scan receipt",
     "Expenses · FY 2026-27"
   ],
   "targets": [
     {
-      "type": "GestureDetector",
-      "width": 119.33333333333333,
+      "type": "TextButton",
+      "width": 148.171875,
       "height": 48.0,
-      "x": 16.0,
-      "y": 151.0,
+      "x": 20.0,
+      "y": 243.0,
+      "labels": "Receipt drafts"
+    },
+    {
+      "type": "InkWell",
+      "width": 148.171875,
+      "height": 40.0,
+      "x": 20.0,
+      "y": 247.0,
+      "labels": "Receipt drafts"
+    },
+    {
+      "type": "GestureDetector",
+      "width": 148.171875,
+      "height": 40.0,
+      "x": 20.0,
+      "y": 247.0,
+      "labels": "Receipt drafts"
+    },
+    {
+      "type": "TextButton",
+      "width": 143.1201171875,
+      "height": 48.0,
+      "x": 176.171875,
+      "y": 243.0,
+      "labels": "Manual entry"
+    },
+    {
+      "type": "InkWell",
+      "width": 143.1201171875,
+      "height": 40.0,
+      "x": 176.171875,
+      "y": 247.0,
+      "labels": "Manual entry"
+    },
+    {
+      "type": "GestureDetector",
+      "width": 143.1201171875,
+      "height": 40.0,
+      "x": 176.171875,
+      "y": 247.0,
+      "labels": "Manual entry"
+    },
+    {
+      "type": "GestureDetector",
+      "width": 116.66666666666667,
+      "height": 48.0,
+      "x": 20.0,
+      "y": 325.0,
       "labels": "All"
     },
     {
       "type": "GestureDetector",
-      "width": 119.33333333333333,
+      "width": 116.66666666666667,
       "height": 48.0,
-      "x": 135.33333333333331,
-      "y": 151.0,
+      "x": 136.66666666666669,
+      "y": 325.0,
       "labels": "Vehicle"
     },
     {
       "type": "GestureDetector",
-      "width": 119.33333333333333,
+      "width": 116.66666666666667,
       "height": 48.0,
-      "x": 254.66666666666666,
-      "y": 151.0,
+      "x": 253.33333333333334,
+      "y": 325.0,
       "labels": "Business"
     },
     {
-      "type": "InkWell",
-      "width": 87.17324256896973,
-      "height": 48.0,
-      "x": 16.0,
-      "y": 658.0,
-      "labels": "Scan"
-    },
-    {
-      "type": "GestureDetector",
-      "width": 87.17324256896973,
-      "height": 48.0,
-      "x": 16.0,
-      "y": 658.0,
-      "labels": "Scan"
-    },
-    {
-      "type": "ElevatedButton",
-      "width": 260.8267574310303,
-      "height": 48.0,
-      "x": 113.17324256896973,
-      "y": 658.0,
-      "labels": "Add Expense"
+      "type": "FilledButton",
+      "width": 350.0,
+      "height": 54.0,
+      "x": 20.0,
+      "y": 740.0,
+      "labels": "Scan receipt"
     },
     {
       "type": "InkWell",
-      "width": 260.8267574310303,
-      "height": 48.0,
-      "x": 113.17324256896973,
-      "y": 658.0,
-      "labels": "Add Expense"
+      "width": 350.0,
+      "height": 54.0,
+      "x": 20.0,
+      "y": 740.0,
+      "labels": "Scan receipt"
     },
     {
       "type": "GestureDetector",
-      "width": 260.8267574310303,
-      "height": 48.0,
-      "x": 113.17324256896973,
-      "y": 658.0,
-      "labels": "Add Expense"
-    },
-    {
-      "type": "IconButton",
-      "width": 48.0,
-      "height": 48.0,
-      "x": 294.0,
-      "y": 51.0,
-      "labels": ""
-    },
-    {
-      "type": "_IconButtonM3",
-      "width": 48.0,
-      "height": 48.0,
-      "x": 294.0,
-      "y": 51.0,
-      "labels": ""
-    },
-    {
-      "type": "InkWell",
-      "width": 40.0,
-      "height": 40.0,
-      "x": 298.0,
-      "y": 55.0,
-      "labels": ""
-    },
-    {
-      "type": "GestureDetector",
-      "width": 40.0,
-      "height": 40.0,
-      "x": 298.0,
-      "y": 55.0,
-      "labels": ""
+      "width": 350.0,
+      "height": 54.0,
+      "x": 20.0,
+      "y": 740.0,
+      "labels": "Scan receipt"
     },
     {
       "type": "IconButton",

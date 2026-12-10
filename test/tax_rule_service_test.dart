@@ -146,6 +146,54 @@ void main() {
     });
 
     test(
+        'Tier 2: Falls back to secondary CDN when CDN returns baseline JSON List',
+        () async {
+      final prefs = await SharedPreferences.getInstance();
+      final storage = LocalStorageService(prefs);
+
+      final mockCdnList = [
+        {
+          'financialYear': '2027-28',
+          'startYear': 2027,
+          'centsPerKmRate': 0.95,
+          'centsPerKmMaxKm': 5000.0,
+          'carDepreciationLimit': 72000.0,
+          'isActive': true,
+        },
+        {
+          'financialYear': '2026-27',
+          'startYear': 2026,
+          'centsPerKmRate': 0.91,
+          'centsPerKmMaxKm': 5000.0,
+          'carDepreciationLimit': 69674.0,
+          'isActive': false,
+        },
+      ];
+
+      final client = MockClient((request) async {
+        if (request.url.host.contains('supabase.co')) {
+          return http.Response('Service Unavailable', 503);
+        }
+        if (request.url.host.contains('githubusercontent.com')) {
+          return http.Response(jsonEncode(mockCdnList), 200);
+        }
+        return http.Response('Not Found', 404);
+      });
+
+      final service = TaxRuleService(
+        storageService: storage,
+        httpClient: client,
+      );
+
+      final success = await service.syncLatestOfficialRates();
+      expect(success, isTrue);
+      expect(service.currentRule.financialYear, equals('2027-28'));
+      expect(service.currentRule.centsPerKmRate, equals(0.95));
+      expect(service.getRateCentsForDate(DateTime(2027, 8, 1)), equals(95));
+      expect(service.getRateCentsForDate(DateTime(2026, 8, 1)), equals(91));
+    });
+
+    test(
         'Tier 3 & 4: 100% Silent Offline Operation - Never crashes or throws exceptions',
         () async {
       final prefs = await SharedPreferences.getInstance();

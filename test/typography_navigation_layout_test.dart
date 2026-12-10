@@ -27,6 +27,7 @@ void main() {
             data: MediaQueryData(
                 size: Size(width, 844), textScaler: TextScaler.linear(scale)),
             child: Scaffold(
+              body: const SizedBox.expand(key: ValueKey('page-body')),
               bottomNavigationBar: ScaffoldBottomNavBar(
                 currentIndex: 0,
                 taxMethod: TaxMethod.logbook,
@@ -39,22 +40,28 @@ void main() {
         final semantics = t.ensureSemantics();
         try {
           expect(t.takeException(), isNull);
-          for (final label in ['Home', 'Review', 'Records', 'Pack']) {
+          for (final label in ['Home', 'Trips', 'Expenses', 'Tax']) {
             expect(find.text(label), findsOneWidget);
             final bounds = t.getRect(find.text(label));
             expect(bounds.left, greaterThanOrEqualTo(0));
             expect(bounds.right, lessThanOrEqualTo(width));
             expect(bounds.bottom, lessThanOrEqualTo(844));
           }
-          final centerAction = find.bySemanticsLabel('Capture');
+          final centerAction = find.bySemanticsLabel('Scan receipt');
           expect(centerAction, findsOneWidget);
           final centerBounds = t.getRect(centerAction);
+          expect(centerBounds.size, const Size(60, 60));
           expect(centerBounds.left, greaterThanOrEqualTo(0));
           expect(centerBounds.right, lessThanOrEqualTo(width));
-          expect(centerBounds.bottom, lessThanOrEqualTo(844));
-          await t.tap(find.text('Records'));
+          final barBounds = t.getRect(find.byType(ScaffoldBottomNavBar));
+          final bodyBounds = t.getRect(find.byKey(const ValueKey('page-body')));
+          expect(barBounds.bottom, 844);
+          expect(bodyBounds.height, greaterThan(844 * 0.8));
+          expect(bodyBounds.bottom, barBounds.top);
+          expect(barBounds.contains(centerBounds.center), isTrue);
+          await t.tap(find.text('Expenses'));
           expect(tapped, isTrue);
-          await t.tap(centerAction);
+          await t.tapAt(centerBounds.topCenter + const Offset(0, 4));
           expect(captured, isTrue);
         } finally {
           semantics.dispose();
@@ -62,8 +69,7 @@ void main() {
       });
     }
   }
-  testWidgets(
-      'CPK has five balanced slots and preserves Pack and Capture actions',
+  testWidgets('CPK has five balanced slots and preserves Tax and Scan actions',
       (t) async {
     t.view.physicalSize = const Size(320, 568);
     t.view.devicePixelRatio = 1;
@@ -79,16 +85,21 @@ void main() {
         ),
       ),
     ));
-    final labels = ['Home', 'Review', 'Capture', 'Records', 'Pack'];
-    final centers =
-        labels.map((label) => t.getCenter(find.text(label)).dx).toList();
+    final destinations = [
+      find.text('Home'),
+      find.text('Trips'),
+      find.bySemanticsLabel('Scan receipt'),
+      find.text('Expenses'),
+      find.text('Tax'),
+    ];
+    final centers = destinations.map((item) => t.getCenter(item).dx).toList();
     final spacing = centers[1] - centers[0];
     expect(centers[2] - centers[1], closeTo(spacing, 1));
     expect(centers[3] - centers[2], closeTo(spacing, 1));
     expect(centers[4] - centers[3], closeTo(spacing, 1));
-    await t.tap(find.text('Pack'));
+    await t.tap(find.text('Tax'));
     expect(selected, 3);
-    await t.tap(find.text('Capture'));
+    await t.tap(find.bySemanticsLabel('Scan receipt'));
     expect(added, 1);
     expect(t.takeException(), isNull);
   });

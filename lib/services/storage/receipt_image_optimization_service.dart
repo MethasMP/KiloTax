@@ -2,7 +2,8 @@ import 'dart:io';
 import 'dart:isolate';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 
 /// Target dimensions container for proportional downsampling.
@@ -54,13 +55,16 @@ typedef ImageCompressorDelegate = Future<File?> Function(
 /// 4. SHA-256 cryptographic audit trail generation
 /// 5. Graceful fallback on native errors
 class ReceiptImageOptimizationService {
+  static const MethodChannel _nativeChannel =
+      MethodChannel('kiloclaim/image_optimizer');
+
   final ImageCompressorDelegate? _compressorDelegate;
 
   ReceiptImageOptimizationService({
     ImageCompressorDelegate? compressorDelegate,
   }) : _compressorDelegate = compressorDelegate;
 
-  /// Optimizes a raw receipt photo into an audit-proof, ultra-lightweight WebP file.
+  /// Optimizes a raw receipt photo into an audit-proof, ultra-lightweight file.
   Future<OptimizedReceiptResult> optimizeReceipt(
     File rawFile, {
     int quality = 78,
@@ -77,11 +81,9 @@ class ReceiptImageOptimizationService {
     final originalBytes = await rawFile.readAsBytes();
     final originalSize = originalBytes.length;
 
-    // Save into evidence vault directory to ensure durable isolation and wipe support
     final vaultDir = targetDirectory ?? await getEvidenceVaultDirectory();
     final targetPath = generateWebpOutputPath(rawFile.path, targetDirectory: vaultDir.path);
 
-    // Compute dimensions (default fallback assumption if reading header fails)
     final targetDim = calculateTargetDimensions(
       1800,
       2400,
@@ -92,7 +94,6 @@ class ReceiptImageOptimizationService {
 
     try {
       if (_compressorDelegate != null) {
-        // Use injected delegate (for unit tests / mock environment)
         compressedFile = await _compressorDelegate(
           rawFile.path,
           targetPath,
@@ -101,21 +102,12 @@ class ReceiptImageOptimizationService {
           quality,
         );
       } else {
-        // Native off-thread libwebp compression
-        final xFileResult = await FlutterImageCompress.compressAndGetFile(
-          rawFile.path,
-          targetPath,
+        compressedFile = await _compressImage(
+          sourcePath: rawFile.path,
+          targetPath: targetPath,
+          maxDimension: maxDimension,
           quality: quality,
-          minWidth: targetDim.width,
-          minHeight: targetDim.height,
-          format: CompressFormat.webp,
-          keepExif: false, // Prunes 30-50 KB of camera bloat
-          autoCorrectionAngle: true,
         );
-
-        if (xFileResult != null) {
-          compressedFile = File(xFileResult.path);
-        }
       }
     } catch (e) {
       debugPrint(
@@ -123,7 +115,6 @@ class ReceiptImageOptimizationService {
       );
     }
 
-    // Fallback: If compression returned null or failed, persist copy inside vault
     File finalFile;
     if (compressedFile != null && await compressedFile.exists()) {
       finalFile = compressedFile;
@@ -202,5 +193,60 @@ class ReceiptImageOptimizationService {
   /// Computes a standard SHA-256 hex checksum in a background isolate for UI smoothness.
   Future<String> computeSha256Async(Uint8List bytes) {
     return Isolate.run(() => sha256.convert(bytes).toString());
+  }
+
+  Future<File?> _compressImage({
+    required String sourcePath,
+    required String targetPath,
+    required int maxDimension,
+    required int quality,
+  }) async {
+    if (Platform.isAndroid) {
+      try {
+        final nativePath = await _nativeChannel.invokeMethod<String>(
+          'compressToWebp',
+          <String, Object>{
+            'sourcePath': sourcePath,
+            'targetPath': targetPath,
+            'maxDimension': maxDimension,
+            'quality': quality,
+          },
+        );
+        if (nativePath != null && nativePath.isNotEmpty) {
+          return File(nativePath);
+        }
+      } on MissingPluginException {
+        // Headless test environment without Android engine; fall through to Dart isolate.
+      }
+    }
+
+    final encoded = await Isolate.run(() {
+      final bytes = File(sourcePath).readAsBytesSync();
+      final decoded = img.decodeImage(bytes);
+      if (decoded == null) return null;
+
+      final oriented = img.bakeOrientation(decoded);
+      final longest = oriented.width > oriented.height
+          ? oriented.width
+          : oriented.height;
+      final resized = longest > maxDimension
+          ? img.copyResize(
+              oriented,
+              width: oriented.width >= oriented.height ? maxDimension : null,
+              height: oriented.height > oriented.width ? maxDimension : null,
+              interpolation: img.Interpolation.linear,
+            )
+          : oriented;
+
+      return Uint8List.fromList(
+        img.encodeJpg(resized, quality: quality.clamp(1, 100)),
+      );
+    });
+
+    if (encoded == null) return null;
+    final outFile = File(targetPath);
+    await outFile.parent.create(recursive: true);
+    await outFile.writeAsBytes(encoded, flush: true);
+    return outFile;
   }
 }

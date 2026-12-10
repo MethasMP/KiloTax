@@ -5,7 +5,7 @@ import 'package:kiloclaim/data/models/vehicle.dart';
 import 'package:kiloclaim/state/app_state.dart';
 import 'package:kiloclaim/ui/screens/dashboard/evidence_home_screen.dart';
 import 'package:kiloclaim/ui/screens/home/widgets/trips_ledger_tab.dart';
-import 'package:kiloclaim/ui/screens/trips/widgets/cpk_batch_review_sheet.dart';
+import 'package:kiloclaim/ui/screens/workflow/workflow_trip_editor.dart';
 import 'package:provider/provider.dart';
 
 void main() {
@@ -57,46 +57,23 @@ void main() {
       }
     }
 
-    testWidgets(
-        'TripsLedgerTab shows standard review banner when pending trips <= 5',
-        (tester) async {
-      addPendingTrips(3);
-      await tester.pumpWidget(wrap(TripsLedgerTab(appState: appState)));
-      await tester.pumpAndSettle();
-
-      expect(find.text('3 trips to review'), findsOneWidget);
-      expect(find.text('Review next'), findsOneWidget);
-      expect(find.byKey(const ValueKey('prominent-batch-review-card')),
-          findsNothing);
-      expect(find.byKey(const ValueKey('btn-1tap-batch-review')), findsNothing);
-    });
-
-    testWidgets(
-        'TripsLedgerTab displays prominent 1-Tap Batch Review card when pending trips > 5',
-        (tester) async {
-      addPendingTrips(7);
-      await tester.pumpWidget(wrap(TripsLedgerTab(appState: appState)));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const ValueKey('prominent-batch-review-card')),
-          findsOneWidget);
-      expect(find.text('7 Trips Pending Review'), findsOneWidget);
-      expect(find.text('Approve high-confidence work drives with 1 tap.'),
-          findsOneWidget);
-
-      final batchBtn = find.byKey(const ValueKey('btn-1tap-batch-review'));
-      expect(batchBtn, findsOneWidget);
-      expect(find.text('1-Tap Batch Review'), findsOneWidget);
-      expect(find.text('One by one'), findsOneWidget);
-
-      // Tap 1-Tap Batch Review and verify CpkBatchReviewSheet opens
-      await tester.tap(batchBtn);
-      await tester.pumpAndSettle();
-
-      expect(find.byType(CpkBatchReviewSheet), findsOneWidget);
-      expect(find.text('Smart Trip Verification'), findsOneWidget);
-    });
-
+    for (final count in [3, 7]) {
+      testWidgets(
+          'Review queue keeps all $count reasons pending until the user confirms',
+          (tester) async {
+        addPendingTrips(count);
+        await tester.pumpWidget(wrap(TripsLedgerTab(appState: appState)));
+        await tester.pumpAndSettle();
+        final filter = find.text('Needs review  $count');
+        expect(filter, findsOneWidget);
+        await tester.tap(filter);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Review').first);
+        await tester.pumpAndSettle();
+        expect(find.byType(WorkflowTripEditor), findsOneWidget);
+        expect(appState.trips.every((t) => t.purpose.isEmpty), isTrue);
+      });
+    }
     testWidgets(
         'EvidenceHomeScreen shows unified Review records CTA when pending trips <= 5',
         (tester) async {

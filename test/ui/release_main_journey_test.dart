@@ -43,9 +43,6 @@ void main({bool nativeStorage = false}) {
     }
 
     await tap('Get started');
-    await tap('Continue without an account');
-    await tap('Continue on this device');
-    await tap('I’ll log trips manually instead');
     await tap('Ford Ranger');
     await tap('Save & Continue');
     await tap('Logbook Method');
@@ -55,19 +52,20 @@ void main({bool nativeStorage = false}) {
     expect(state.isAuthenticated, isFalse);
     expect(state.primaryVehicle!.taxMethod, TaxMethod.logbook);
 
-    await tap('Records');
+    await tap('Trips');
     await tester.tap(find.byTooltip('Add trip').hitTestable());
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(0), '12.5');
     await tester.enterText(find.byType(TextField).at(1), 'Parramatta');
     await tester.enterText(find.byType(TextField).at(2), 'Blacktown');
-    await tap('Client Site');
+    await tap('Business');
+    await tester.enterText(find.widgetWithText(TextField, 'Business purpose'), 'Inspect roof damage for Wilson');
     await tap('Save trip');
     final tripId = state.trips.single.id;
     expect(state.trips.single.distanceKm, 12.5);
     expect(state.trips.single.classification, TripClassification.business);
 
-    await tap('Records');
+    await tap('Trips');
     final capturedRoute = find.textContaining('Blacktown');
     expect(capturedRoute, findsWidgets);
     await tester.ensureVisible(capturedRoute.first);
@@ -86,18 +84,15 @@ void main({bool nativeStorage = false}) {
     await tester.pumpAndSettle();
 
     await tap('Expenses');
-    await tap('Add Expense');
-    await tap('Manual Entry');
+    await tap('Manual entry');
     await tester.enterText(
-        find.byKey(const ValueKey('expense-merchant')), 'Local hardware');
+        find.widgetWithText(TextField, 'e.g. Bunnings, BP, Repco'), 'Local hardware');
     await tester.enterText(
-        find.byKey(const ValueKey('expense-amount')), '55.00');
+        find.widgetWithText(TextField, '0.00').first, '55.00');
     FocusManager.instance.primaryFocus?.unfocus();
     await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Save Expense to Vault'), 350,
-        scrollable: find.byType(Scrollable).first);
-    await tap('Save Expense to Vault');
+    await tap('Save');
     expect(state.expenses.single.amount, 55);
     expect(state.expenses.single.receiptPath, isNull,
         reason: 'Manual entry must not manufacture receipt evidence.');

@@ -152,8 +152,6 @@ class ReceiptInboxService {
         database:
             await ReceiptDatabase.open('${root.path}/receipt_inbox.sqlite'));
     await service.initialize();
-    // Inspect every known vehicle key for this account; callers may open each vehicle
-    // over time, and all migrated documents share the account inbox.
     await service.migrateLegacy(_hash('$account/$vehicle'));
     return service;
   }
@@ -165,8 +163,6 @@ class ReceiptInboxService {
     for (final id in ids.skip(1)) {
       await store.migrateLegacy(_hash('$account/$id'));
     }
-    // Legacy payloads contain their vehicle ID even when the vehicle was removed.
-    // Match the owner-derived key before importing; never adopt another account's list.
     for (final key in store.preferences.getKeys().where(
         (k) => k.startsWith('receipt_inbox_v1_') && !k.endsWith('_migrated'))) {
       final raw = store.preferences.getString(key);
@@ -245,7 +241,6 @@ class ReceiptInboxService {
       await temp.writeAsString(jsonEncode(next.map((d) => d.toJson()).toList()),
           flush: true);
       await temp.rename(_journal.path);
-      // Keep compatibility preference readers, while the atomic journal is authoritative.
       if (!await preferences.setString(
           key, jsonEncode(next.map((d) => d.toJson()).toList()))) {
         throw StateError('Could not save receipt drafts.');
@@ -442,7 +437,6 @@ class ReceiptInboxService {
 
       copied.add(Map<String, dynamic>.from(rewrite(j) as Map));
     }
-    // Destination is durable first. A crash before clearing is safe to retry by ID.
     await destination.importAccount(copied);
     await save([]);
   }

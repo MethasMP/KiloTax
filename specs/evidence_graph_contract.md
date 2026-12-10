@@ -1,9 +1,20 @@
 # KiloClaim Evidence Graph Contract & Cryptographic Vault Specification
 
-> **Version:** 1.0.0 (Production Immutable)
+> **Version:** 1.1.0 (Local-First Consolidated Evidence Graph)
 > **Squad:** Alpha (Lead Data Architect & Cryptographic Vault)
 > **Regulatory Foundation:** Statutory compliance with ATO ITAA 1997 s 900-165, TR 97/11, TR 95/34, and Taxation Administration Act 1953 (TAA 1953) Schedule 1 s 284-75.
 > **Classification:** EDE (Evidence-Driven Engineering) Tier-A / Tier-B Invariant Standard.
+
+---
+
+## 0. Current Runtime Scope & Architecture Decisions
+
+1. **Single Matching Engine (`EvidenceAutoMatchEngine`):** `lib/services/evidence/evidence_auto_match_engine.dart` is the single source of truth for receipt-to-trip matching. Legacy duplicate matching helpers in `EvidenceEngine` (`Receipt`, `ReceiptMatch`, `autoLinkReceipts`) have been retired.
+2. **Deduction Links vs. Corroboration Signals (`EvidenceLinkKind`):**
+   - **Deduction Links (`deduction`):** Connect non-car direct expenses (`toolsMaterials`, `tollsParking`, `otherBusiness`) to a business `Trip` (`expense.linkedTripId`, `trip.linkedExpenseIds`, and `TripEvidenceLink` with `linkKind = deduction`). Car running pool expenses (`fuel`, `rego`, `insurance`, `maintenanceTyres`, `interest`) are strictly excluded from Deduction Links to preserve the ATO 2-Bucket Rule.
+   - **Corroboration Signals (`corroboration`):** Physical-travel receipts (`fuel`, `maintenanceTyres`, `tollsParking`, `toolsMaterials`) within 15 km / ±4h (INV-B01 / INV-B02) can corroborate a business `Trip` via `TripEvidenceLink` (`linkKind = corroboration`) without mutating `expense.linkedTripId`, `trip.linkedExpenseIds`, or 2-Bucket tax math.
+3. **Provenance (`EvidenceLinkProvenance`):** Every `TripEvidenceLink` explicitly distinguishes `inferred` (system auto-matched) from `confirmed` (user-verified).
+4. **Local-First Edge Persistence (Post-Pilot Sync Deferral):** `Trip.evidenceLinks` (persisted via `LocalStorageService` and kept synchronized with `linkedTripId`/`linkedExpenseIds` by `AppState`) is the active runtime graph edge store. Cloud sync to `public.trip_evidence_links` (schema in Section 5) is intentionally deferred until post-pilot accountant feedback validates edge-level query requirements.
 
 ---
 

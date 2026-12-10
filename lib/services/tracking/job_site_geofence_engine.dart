@@ -72,12 +72,10 @@ class JobSiteGeofenceEngine {
           )
         : null;
 
-    // Must be under maxDistanceMeters (500m) either by road or straight-line distance
-    final isUnderThreshold = (effectiveDistanceMeters < maxDistanceMeters) ||
-        (straightMeters != null && straightMeters < maxDistanceMeters);
+    final isUnderThreshold = (effectiveDistanceMeters < maxDistanceMeters) &&
+        (straightMeters == null || straightMeters < maxDistanceMeters);
     if (!isUnderThreshold) return false;
 
-    // Check if start or end coordinates fall within any active JobSite
     for (final site in activeSites) {
       final startInside = startLatitude != null &&
           startLongitude != null &&
@@ -86,12 +84,10 @@ class JobSiteGeofenceEngine {
           endLongitude != null &&
           site.containsCoordinate(lat: endLatitude, lng: endLongitude);
 
-      // Both endpoints inside site, or at least one endpoint inside with distance < 500m
       if (startInside || endInside) {
         return true;
       }
 
-      // Proximity check: vehicle moved within vicinity of site
       if (startLatitude != null && startLongitude != null) {
         final distStart =
             site.distanceTo(lat: startLatitude, lng: startLongitude);
@@ -197,7 +193,6 @@ class JobSiteGeofenceEngine {
     bool matchedDest = false;
     double shortestDistance = double.infinity;
 
-    // Check Destination first (tradie arriving at job site is most common case for purpose/jobRef tagging)
     if (endLatitude != null && endLongitude != null) {
       for (final site in activeSites) {
         if (site.containsCoordinate(lat: endLatitude, lng: endLongitude)) {
@@ -212,12 +207,10 @@ class JobSiteGeofenceEngine {
       }
     }
 
-    // Check Origin if no destination match or if origin is also/alternatively at a job site
     if (startLatitude != null && startLongitude != null) {
       for (final site in activeSites) {
         if (site.containsCoordinate(lat: startLatitude, lng: startLongitude)) {
           final dist = site.distanceTo(lat: startLatitude, lng: startLongitude);
-          // If destination didn't match, or this origin is even closer to a site
           if (bestMatch == null || (matchedDest && dist < shortestDistance)) {
             shortestDistance = dist;
             bestMatch = site;
@@ -266,7 +259,6 @@ class JobSiteGeofenceEngine {
     final site = match.jobSite;
     final siteLabel = '${site.name} (${site.clientName})';
 
-    // Auto-associate jobReference: e.g. "Barangaroo Tower - Lendlease Commercial"
     final newJobReference =
         (trip.jobReference != null && trip.jobReference!.trim().isNotEmpty)
             ? trip.jobReference
@@ -274,7 +266,6 @@ class JobSiteGeofenceEngine {
                 ? '$siteLabel [Ref: ${site.projectCode}]'
                 : siteLabel;
 
-    // Auto-associate purpose if empty or generic
     String newPurpose = trip.purpose;
     if (newPurpose.trim().isEmpty ||
         newPurpose == 'Work Travel' ||
@@ -282,7 +273,6 @@ class JobSiteGeofenceEngine {
       newPurpose = 'Client Visit: ${site.clientName} at ${site.name}';
     }
 
-    // Auto-fill origin/destination address if matched and currently empty/generic
     String? newOrigin = trip.originAddress;
     String? newDestination = trip.destinationAddress;
 

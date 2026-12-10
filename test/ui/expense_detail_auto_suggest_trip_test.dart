@@ -63,10 +63,9 @@ void main() {
       await tester.tap(suggestedCheckbox);
       await tester.pumpAndSettle();
 
-      // Upon accepting, the suggestion checkbox disappears and the linked trip banner appears
+      // Upon accepting, the suggestion checkbox disappears and the linked trip pill shows the trip
       expect(find.byKey(const ValueKey('accept-suggested-trip')), findsNothing);
-      expect(find.text('Linked trip'), findsOneWidget);
-      expect(find.textContaining('Matched trade supply stop'), findsOneWidget);
+      expect(find.textContaining('12.0 km'), findsOneWidget);
     });
 
     testWidgets(
@@ -152,7 +151,6 @@ void main() {
       // Card for suggestion should NOT be present since it is already linked
       expect(find.byKey(const ValueKey('accept-suggested-trip')), findsNothing);
       // Incompatible historical links remain visible only as legacy context
-      expect(find.text('Linked trip'), findsOneWidget);
       expect(find.text('Legacy link — unlink or review'), findsWidgets);
     });
   });

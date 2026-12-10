@@ -50,7 +50,6 @@ class SpatialReceiptParser {
     String? dateStr;
     String? invoiceStr;
 
-    // First check single blocks that may already have both anchor and value
     for (final block in blocks) {
       final upper = block.text.toUpperCase();
 
@@ -92,7 +91,6 @@ class SpatialReceiptParser {
       }
     }
 
-    // Now perform spatial horizontal pairing for any missing fields
     for (final anchor in blocks) {
       final upper = anchor.text.toUpperCase();
       final anchorPage = anchor.page;
@@ -101,7 +99,6 @@ class SpatialReceiptParser {
       final anchorBottom = anchor.bounds[3];
       final anchorHeight = (anchorBottom - anchorTop).abs();
 
-      // Find candidates to the right on the same visual line and page
       final rightCandidates = blocks.where((candidate) {
         if (identical(candidate, anchor)) return false;
         if (candidate.page != anchorPage) return false;
@@ -110,15 +107,11 @@ class SpatialReceiptParser {
         final candTop = candidate.bounds[1];
         final candBottom = candidate.bounds[3];
 
-        // Must be to the right of the anchor
         if (candLeft < anchorRight - 5.0) return false;
 
-        // Must be within max horizontal gap
         final gap = candLeft - anchorRight;
         if (gap > maxHorizontalGap) return false;
 
-        // Visual row alignment check:
-        // Candidate vertical center must align with anchor vertical center within tolerance
         final candCenter = (candTop + candBottom) / 2.0;
         final anchorCenter = (anchorTop + anchorBottom) / 2.0;
         final vTol = anchorHeight * verticalToleranceFactor;
@@ -126,7 +119,6 @@ class SpatialReceiptParser {
         return (candCenter - anchorCenter).abs() <= vTol;
       }).toList();
 
-      // Sort by horizontal proximity to the anchor, with vertical alignment tie-breaker
       rightCandidates.sort((a, b) {
         final distA = a.bounds[0];
         final distB = b.bounds[0];
@@ -204,7 +196,6 @@ class SpatialReceiptParser {
   }
 
   bool _isTotalAnchor(String text) {
-    // Avoid false positives like SUB TOTAL or TOTAL GST
     if (text.contains('SUBTOTAL') || text.contains('SUB TOTAL')) return false;
     if (text.contains('TOTAL GST') || text.contains('GST TOTAL')) return false;
     return RegExp(r'\b(TOTAL|BALANCE DUE|AMOUNT DUE|TOTAL DUE|TOTAL AUD|AUD TOTAL)\b')
@@ -283,7 +274,6 @@ class SpatialReceiptParser {
   }
 
   String? _extractEmbeddedInvoice(String text) {
-    // If text is like "TAX INVOICE NO: INV-123", extract the value part after the anchor
     final match = RegExp(
             r'(?:invoice|receipt)\s*(?:number|no\.?|#)?\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-_/]{2,})',
             caseSensitive: false)

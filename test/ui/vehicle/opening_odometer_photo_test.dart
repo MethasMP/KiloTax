@@ -95,9 +95,8 @@ void main() {
     await tester.tap(saveButton);
     await tester.pumpAndSettle();
 
-    // 6. Explicitly select the method before saving.
-    await tester.tap(find.text('Logbook Method'));
-    await tester.pumpAndSettle();
+    // 6. Track both & compare is pre-selected; tap Save vehicle.
+    expect(find.text('Logbook method'), findsOneWidget);
     final saveVehicleButton = find.text('Save vehicle');
     expect(saveVehicleButton, findsOneWidget);
     await tester.tap(saveVehicleButton);

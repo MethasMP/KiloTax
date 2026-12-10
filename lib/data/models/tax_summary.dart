@@ -1,11 +1,19 @@
+import '../../core/constants/app_constants.dart';
+
 enum RecommendedMethod {
   centsPerKm,
   logbook;
 
-  String get displayName {
+  String get displayName => displayNameFor(AppConstants.activeTaxRule);
+
+  String displayNameFor(AtoTaxRule rule) {
     switch (this) {
       case RecommendedMethod.centsPerKm:
-        return 'Cents per KM (Simpler, Capped at \$4,550)';
+        final maxClaim = rule.maxCentsPerKmClaim
+            .round()
+            .toString()
+            .replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+        return 'Cents per KM (Simpler, Capped at \$$maxClaim)';
       case RecommendedMethod.logbook:
         return 'ATO Logbook Method (Actual Expenses × Business %)';
     }
@@ -23,7 +31,6 @@ class TaxSummary {
   final double
       logbookClaim; // (totalRunningExpenses * businessPercentage) + direct
 
-  // Backing fields for optional override of derived calculations if explicitly provided
   final double? _businessPercentageOverride;
   final RecommendedMethod? _recommendedMethodOverride;
   final double? _taxSavingsDiffOverride;

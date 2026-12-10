@@ -22,7 +22,6 @@ import '../../core/utils/formatters.dart';
 ///
 /// Compliance: ITAA 1997 Subdivision 28-C (§ 28-25 to § 28-35)
 class PdfExportService {
-  // Color palette matching AppColors (slate 900 / emerald 600 / slate 200)
   static const _navy = PdfColor.fromInt(0xFF0F172A);
   static const _emerald = PdfColor.fromInt(0xFF059669);
   static const _emeraldLight = PdfColor.fromInt(0xFFECFDF5);
@@ -47,7 +46,6 @@ class PdfExportService {
     QuarantineCertificate? quarantineCertificate,
     List<VehicleExpense> expenses = const [],
   }) async {
-    // Load true Unicode font to avoid Helvetica Type 1 limitations
     pw.ThemeData? theme;
     if (regularFont != null && boldFont != null) {
       theme = pw.ThemeData.withFont(
@@ -87,7 +85,6 @@ class PdfExportService {
     final regoLabel = _sanitizeForPdf(rawRego);
     final rate = '${(taxRule.centsPerKmRate * 100).toInt()}c per km';
 
-    // Derive or use provided odometer readings
     final effectiveOpeningOdo = openingOdometer ??
         (trips.isNotEmpty && trips.first.startOdometer > 0
             ? trips.first.startOdometer
@@ -115,7 +112,6 @@ class PdfExportService {
           return pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
-              // ── Header bar ───────────────────────────────────────────────
               pw.Container(
                 padding:
                     const pw.EdgeInsets.symmetric(horizontal: 18, vertical: 12),
@@ -227,7 +223,6 @@ class PdfExportService {
 
               pw.SizedBox(height: 14),
 
-              // ── ATO Box D1 badge + subtitle ────────────────────────────
               pw.Row(
                 children: [
                   pw.Container(
@@ -260,7 +255,6 @@ class PdfExportService {
 
               pw.SizedBox(height: 12),
 
-              // ── Data rows card ─────────────────────────────────────────
               pw.Container(
                 decoration: pw.BoxDecoration(
                   border: pw.Border.all(color: _border),
@@ -322,7 +316,6 @@ class PdfExportService {
                       _sanitizeForPdf(Formatters.currency(claimAmount)),
                     ),
                     _buildDivider(),
-                    // Highlight row — total claimable
                     pw.Container(
                       padding: const pw.EdgeInsets.symmetric(
                           horizontal: 16, vertical: 12),
@@ -361,7 +354,6 @@ class PdfExportService {
 
               pw.SizedBox(height: 20),
 
-              // ── ATO compliance note ────────────────────────────────────
               pw.Container(
                 padding: const pw.EdgeInsets.all(12),
                 decoration: pw.BoxDecoration(
@@ -396,7 +388,6 @@ class PdfExportService {
 
               pw.Spacer(),
 
-              // ── Footer ─────────────────────────────────────────────────
               pw.Divider(color: _border, height: 1),
               pw.SizedBox(height: 6),
               pw.Row(
@@ -423,7 +414,6 @@ class PdfExportService {
       ),
     );
 
-    // ── PAGE 2: STATUTORY NON-BUSINESS QUARANTINE & EXCLUSION CERTIFICATE ────
     final totalCalcKm = (effectiveClosingOdo - effectiveOpeningOdo).abs();
     final cert = quarantineCertificate ??
         QuarantineCertificate(
@@ -454,7 +444,6 @@ class PdfExportService {
           return pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
-              // Header
               pw.Container(
                 padding:
                     const pw.EdgeInsets.symmetric(horizontal: 18, vertical: 12),
@@ -506,7 +495,6 @@ class PdfExportService {
               ),
               pw.SizedBox(height: 12),
 
-              // Certification Notice
               pw.Container(
                 padding: const pw.EdgeInsets.all(10),
                 decoration: pw.BoxDecoration(
@@ -522,7 +510,6 @@ class PdfExportService {
               ),
               pw.SizedBox(height: 12),
 
-              // Quarantine Table 1: Travel & Mileage Isolation
               pw.Text(
                 '1. TRAVEL & MILEAGE QUARANTINE SCHEDULE',
                 style: pw.TextStyle(
@@ -553,7 +540,6 @@ class PdfExportService {
               ),
               pw.SizedBox(height: 12),
 
-              // Quarantine Table 2: Financial Expenses Isolation
               pw.Text(
                 '2. OPERATING EXPENSES QUARANTINE SCHEDULE',
                 style: pw.TextStyle(
@@ -581,7 +567,6 @@ class PdfExportService {
               ),
               pw.SizedBox(height: 12),
 
-              // Taxpayer & System Attestation
               pw.Container(
                 padding: const pw.EdgeInsets.all(10),
                 decoration: pw.BoxDecoration(
@@ -610,7 +595,6 @@ class PdfExportService {
               ),
               pw.Spacer(),
 
-              // Digital Cryptographic Seal Box
               pw.Container(
                 padding:
                     const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 8),

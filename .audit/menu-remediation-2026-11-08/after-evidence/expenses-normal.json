@@ -5,150 +5,180 @@
   "errors": [],
   "texts": [
     "Toyota HiLux (DEMO)",
+    "2 to review",
+    "Next up · Wilson Parking\nAttach a receipt. Confirm the expense details",
+    "Review expense",
+    "Receipt drafts",
+    "Manual entry",
+    "Expense ledger",
     "All",
     "Vehicle",
     "Business",
-    "$120.85",
-    "Recorded expenses in this filter",
+    "Recorded spend · $120.85",
+    "2 saved · 0 record only",
     "Wilson Parking",
     "$24.50",
-    "Work Tolls & Parking • 8 Nov 2026",
-    "No photo",
+    "Work Tolls & Parking · 9 Dec 2026",
+    "No receipt attached",
+    "Attach a receipt. Confirm the expense details",
     "Ampol Alexandria",
     "$96.35",
-    "Fuel & Oil • 8 Nov 2026",
-    "Scan",
-    "Add Expense",
+    "Fuel & Oil · 9 Dec 2026",
+    "Scan receipt",
     "Expenses · FY 2026-27"
   ],
   "targets": [
     {
-      "type": "GestureDetector",
-      "width": 119.33333333333333,
+      "type": "TextButton",
+      "width": 133.6962890625,
       "height": 48.0,
-      "x": 16.0,
-      "y": 151.0,
+      "x": 36.0,
+      "y": 227.0,
+      "labels": "Review expense"
+    },
+    {
+      "type": "InkWell",
+      "width": 133.6962890625,
+      "height": 40.0,
+      "x": 36.0,
+      "y": 231.0,
+      "labels": "Review expense"
+    },
+    {
+      "type": "GestureDetector",
+      "width": 133.6962890625,
+      "height": 40.0,
+      "x": 36.0,
+      "y": 231.0,
+      "labels": "Review expense"
+    },
+    {
+      "type": "TextButton",
+      "width": 148.171875,
+      "height": 48.0,
+      "x": 20.0,
+      "y": 291.0,
+      "labels": "Receipt drafts"
+    },
+    {
+      "type": "InkWell",
+      "width": 148.171875,
+      "height": 40.0,
+      "x": 20.0,
+      "y": 295.0,
+      "labels": "Receipt drafts"
+    },
+    {
+      "type": "GestureDetector",
+      "width": 148.171875,
+      "height": 40.0,
+      "x": 20.0,
+      "y": 295.0,
+      "labels": "Receipt drafts"
+    },
+    {
+      "type": "TextButton",
+      "width": 143.1201171875,
+      "height": 48.0,
+      "x": 176.171875,
+      "y": 291.0,
+      "labels": "Manual entry"
+    },
+    {
+      "type": "InkWell",
+      "width": 143.1201171875,
+      "height": 40.0,
+      "x": 176.171875,
+      "y": 295.0,
+      "labels": "Manual entry"
+    },
+    {
+      "type": "GestureDetector",
+      "width": 143.1201171875,
+      "height": 40.0,
+      "x": 176.171875,
+      "y": 295.0,
+      "labels": "Manual entry"
+    },
+    {
+      "type": "GestureDetector",
+      "width": 116.66666666666667,
+      "height": 48.0,
+      "x": 20.0,
+      "y": 373.0,
       "labels": "All"
     },
     {
       "type": "GestureDetector",
-      "width": 119.33333333333333,
+      "width": 116.66666666666667,
       "height": 48.0,
-      "x": 135.33333333333331,
-      "y": 151.0,
+      "x": 136.66666666666669,
+      "y": 373.0,
       "labels": "Vehicle"
     },
     {
       "type": "GestureDetector",
-      "width": 119.33333333333333,
+      "width": 116.66666666666667,
       "height": 48.0,
-      "x": 254.66666666666666,
-      "y": 151.0,
+      "x": 253.33333333333334,
+      "y": 373.0,
       "labels": "Business"
     },
     {
       "type": "InkWell",
-      "width": 358.0,
-      "height": 76.0,
-      "x": 16.0,
-      "y": 313.0,
-      "labels": "Wilson Parking | $24.50 | Work Tolls & Parking • 8 Nov 2026 | No photo"
+      "width": 350.0,
+      "height": 126.0,
+      "x": 20.0,
+      "y": 483.0,
+      "labels": "Wilson Parking | $24.50 | Work Tolls & Parking · 9 Dec 2026 | No receipt attached | Attach a receipt. Confirm the expense details"
     },
     {
       "type": "GestureDetector",
-      "width": 358.0,
-      "height": 76.0,
-      "x": 16.0,
-      "y": 313.0,
-      "labels": "Wilson Parking | $24.50 | Work Tolls & Parking • 8 Nov 2026 | No photo"
+      "width": 350.0,
+      "height": 126.0,
+      "x": 20.0,
+      "y": 483.0,
+      "labels": "Wilson Parking | $24.50 | Work Tolls & Parking · 9 Dec 2026 | No receipt attached | Attach a receipt. Confirm the expense details"
     },
     {
       "type": "InkWell",
-      "width": 358.0,
-      "height": 76.0,
-      "x": 16.0,
-      "y": 399.0,
-      "labels": "Ampol Alexandria | $96.35 | Fuel & Oil • 8 Nov 2026 | No photo"
+      "width": 350.0,
+      "height": 126.0,
+      "x": 20.0,
+      "y": 619.0,
+      "labels": "Ampol Alexandria | $96.35 | Fuel & Oil · 9 Dec 2026 | No receipt attached | Attach a receipt. Confirm the expense details"
     },
     {
       "type": "GestureDetector",
-      "width": 358.0,
-      "height": 76.0,
-      "x": 16.0,
-      "y": 399.0,
-      "labels": "Ampol Alexandria | $96.35 | Fuel & Oil • 8 Nov 2026 | No photo"
+      "width": 350.0,
+      "height": 126.0,
+      "x": 20.0,
+      "y": 619.0,
+      "labels": "Ampol Alexandria | $96.35 | Fuel & Oil · 9 Dec 2026 | No receipt attached | Attach a receipt. Confirm the expense details"
+    },
+    {
+      "type": "FilledButton",
+      "width": 350.0,
+      "height": 54.0,
+      "x": 20.0,
+      "y": 740.0,
+      "labels": "Scan receipt"
     },
     {
       "type": "InkWell",
-      "width": 87.17324256896973,
-      "height": 48.0,
-      "x": 16.0,
-      "y": 658.0,
-      "labels": "Scan"
+      "width": 350.0,
+      "height": 54.0,
+      "x": 20.0,
+      "y": 740.0,
+      "labels": "Scan receipt"
     },
     {
       "type": "GestureDetector",
-      "width": 87.17324256896973,
-      "height": 48.0,
-      "x": 16.0,
-      "y": 658.0,
-      "labels": "Scan"
-    },
-    {
-      "type": "ElevatedButton",
-      "width": 260.8267574310303,
-      "height": 48.0,
-      "x": 113.17324256896973,
-      "y": 658.0,
-      "labels": "Add Expense"
-    },
-    {
-      "type": "InkWell",
-      "width": 260.8267574310303,
-      "height": 48.0,
-      "x": 113.17324256896973,
-      "y": 658.0,
-      "labels": "Add Expense"
-    },
-    {
-      "type": "GestureDetector",
-      "width": 260.8267574310303,
-      "height": 48.0,
-      "x": 113.17324256896973,
-      "y": 658.0,
-      "labels": "Add Expense"
-    },
-    {
-      "type": "IconButton",
-      "width": 48.0,
-      "height": 48.0,
-      "x": 294.0,
-      "y": 51.0,
-      "labels": ""
-    },
-    {
-      "type": "_IconButtonM3",
-      "width": 48.0,
-      "height": 48.0,
-      "x": 294.0,
-      "y": 51.0,
-      "labels": ""
-    },
-    {
-      "type": "InkWell",
-      "width": 40.0,
-      "height": 40.0,
-      "x": 298.0,
-      "y": 55.0,
-      "labels": ""
-    },
-    {
-      "type": "GestureDetector",
-      "width": 40.0,
-      "height": 40.0,
-      "x": 298.0,
-      "y": 55.0,
-      "labels": ""
+      "width": 350.0,
+      "height": 54.0,
+      "x": 20.0,
+      "y": 740.0,
+      "labels": "Scan receipt"
     },
     {
       "type": "IconButton",

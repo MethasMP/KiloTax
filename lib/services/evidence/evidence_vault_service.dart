@@ -45,7 +45,6 @@ class EvidenceVaultService {
         );
       }
 
-      // Check specifically between start and end odometer photos
       if (evidenceType == EvidenceType.odometerEnd) {
         final startOdo = existingEvidence.where(
           (e) =>

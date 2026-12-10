@@ -80,5 +80,12 @@ class AppTheme {
             labelStyle: AppType.body),
         dividerTheme:
             const DividerThemeData(color: AppColor.hairline, thickness: 1),
+        bottomSheetTheme: const BottomSheetThemeData(
+          backgroundColor: AppColor.surface,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+        ),
       );
 }

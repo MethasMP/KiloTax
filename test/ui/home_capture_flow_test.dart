@@ -7,7 +7,8 @@ import 'package:kiloclaim/state/app_state.dart';
 import 'package:kiloclaim/ui/screens/dashboard/widgets/driving_live_ticker.dart';
 import 'package:kiloclaim/ui/screens/expenses/expense_detail_screen.dart';
 import 'package:kiloclaim/ui/screens/expenses/scan_receipt_screen.dart';
-import 'package:kiloclaim/ui/screens/home/widgets/quick_capture_bottom_sheet.dart';
+import 'package:kiloclaim/ui/screens/home/main_scaffold_screen.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -77,29 +78,24 @@ void main() {
   });
 
   for (final method in TaxMethod.values) {
-    testWidgets('Capture routes receipt scanner only for $method', (t) async {
+    testWidgets(
+        'Scan opens the camera and offers gallery after cancel for $method',
+        (t) async {
       final app = await state(method: method);
-      await t.pumpWidget(MaterialApp(
-          home: Scaffold(
-              body: Builder(
-                  builder: (context) => TextButton(
-                      onPressed: () =>
-                          QuickCaptureBottomSheet.show(context, app),
-                      child: const Text('Capture'))))));
-      await t.tap(find.text('Capture'));
+      await t.pumpWidget(ChangeNotifierProvider.value(
+        value: app,
+        child: const MaterialApp(home: MainScaffoldScreen()),
+      ));
       await t.pumpAndSettle();
-      expect(find.text('Record with GPS'), findsOneWidget);
-      expect(find.text('Add a past trip'), findsOneWidget);
-      if (method == TaxMethod.logbook) {
-        await t.tap(find.text('Scan a receipt'));
-        await t.pumpAndSettle();
-        expect(scannerCalls, 1);
-        expect(find.byType(ScanReceiptScreen), findsNothing);
-        expect(find.text('Capture'), findsOneWidget);
-      } else {
-        expect(find.text('Scan a receipt'), findsNothing);
-        expect(find.text('Odometer'), findsNothing);
-      }
+      await t.tap(find.bySemanticsLabel('Scan receipt'));
+      await t.pumpAndSettle();
+      expect(scannerCalls, 1);
+      expect(find.byType(ScanReceiptScreen), findsOneWidget);
+      expect(find.text('Choose from gallery'), findsOneWidget);
+      expect(find.text('Add a past trip'), findsNothing);
+      Navigator.of(t.element(find.byType(ScanReceiptScreen))).pop();
+      await t.pumpAndSettle();
+      expect(find.bySemanticsLabel('Scan receipt'), findsOneWidget);
     });
   }
 

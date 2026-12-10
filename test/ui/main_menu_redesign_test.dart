@@ -74,7 +74,7 @@ void main() {
 
   for (final method in TaxMethod.values) {
     testWidgets(
-        '${method.name} menus render and Home navigates Review, Records, and Pack',
+        '${method.name} menus render and Home navigates Review, Trips, Expenses, and Tax',
         (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -88,32 +88,26 @@ void main() {
       expect(tester.takeException(), isNull);
       await capture(tester, key, '${method.name}-home');
 
-      await tester.tap(find.text('Review records').hitTestable());
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<ScaffoldBottomNavBar>(find.byType(ScaffoldBottomNavBar))
-            .currentIndex,
-        1,
-      );
-      expect(tester.takeException(), isNull);
-      await capture(tester, key, '${method.name}-review');
-
-      await tester.tap(find.text('Records').hitTestable());
+      await tester.tap(find.text('Trips').hitTestable());
       await tester.pumpAndSettle();
       expect(find.byType(TripsLedgerTab), findsOneWidget);
       expect(find.byType(ScaffoldBottomNavBar), findsOneWidget);
       expect(tester.takeException(), isNull);
       await capture(tester, key, '${method.name}-trips');
 
-      await tester.tap(find.text('Pack').hitTestable());
+      await tester.tap(find.text('Expenses').hitTestable());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await capture(tester, key, '${method.name}-expenses');
+
+      await tester.tap(find.text('Tax').hitTestable());
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await capture(tester, key, '${method.name}-tax');
 
       await tester.tap(find.text('Home').hitTestable());
       await tester.pumpAndSettle();
-      final summary = find.text('Open accountant pack');
+      final summary = find.byKey(const ValueKey('home-record-summary-tap'));
       await tester.scrollUntilVisible(summary, 280,
           scrollable: find
               .descendant(
@@ -140,7 +134,7 @@ void main() {
       await tester.pumpWidget(wrap(state, GlobalKey(), scale: 2));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'Home at 200% text size');
-      for (final label in ['Review', 'Records', 'Pack']) {
+      for (final label in ['Trips', 'Expenses', 'Tax']) {
         await tester.tap(find.text(label).hitTestable().last);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull,
@@ -162,7 +156,7 @@ void main() {
     state.selectVehicle('audit');
     await tester.pumpWidget(wrap(state, GlobalKey()));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Records').hitTestable());
+    await tester.tap(find.text('Trips').hitTestable());
     await tester.pumpAndSettle();
     state.selectVehicle('second');
     await tester.pumpAndSettle();

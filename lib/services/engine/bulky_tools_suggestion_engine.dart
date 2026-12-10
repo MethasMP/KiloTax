@@ -92,7 +92,6 @@ class BulkyToolsSuggestionEngine {
     final origLower = orig.toLowerCase();
     final destLower = dest.toLowerCase();
 
-    // 1. Trade POI lookup from catalog
     final poiDest = TradePoiResolver.resolve(dest);
     if (poiDest != null) {
       return BulkyToolsSuggestion(
@@ -117,7 +116,6 @@ class BulkyToolsSuggestionEngine {
       );
     }
 
-    // 2. Trade supplier keywords check
     for (final kw in _tradeSupplierKeywords) {
       if (origLower.contains(kw)) {
         return BulkyToolsSuggestion(
@@ -141,7 +139,6 @@ class BulkyToolsSuggestionEngine {
       }
     }
 
-    // 3. Construction site / Job keywords check
     for (final kw in _constructionSiteKeywords) {
       if (origLower.contains(kw)) {
         return BulkyToolsSuggestion(
@@ -165,7 +162,6 @@ class BulkyToolsSuggestionEngine {
       }
     }
 
-    // 4. Job reference context
     if (jobReference != null && jobReference.trim().isNotEmpty) {
       final jobLower = jobReference.toLowerCase();
       for (final kw in _tradeSupplierKeywords) {
@@ -194,7 +190,6 @@ class BulkyToolsSuggestionEngine {
       }
     }
 
-    // 5. Purpose keywords fallback
     if (purpose != null && purpose.trim().isNotEmpty) {
       final purpLower = purpose.toLowerCase();
       if (purpLower.contains('bunning') ||

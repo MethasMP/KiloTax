@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:flutter/services.dart';
+import 'package:kiloclaim/ui/screens/expenses/scan_receipt_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:kiloclaim/services/engine/evidence_review_service.dart';
@@ -191,11 +193,9 @@ void main() {
     await tester.tap(find.text('Retry receipt check'));
     service.calls.last.complete({});
     await tester.pumpAndSettle();
-    expect(
-        find.text('No outstanding app checks in this scope'), findsOneWidget);
-    await tester.ensureVisible(find.text('Review records'));
-    await tester.tap(find.text('Review records'));
-    expect(reviewed, isTrue);
+    expect(find.text('Receipt files could not be checked'), findsNothing);
+    expect(find.text('ATO Ready'), findsOneWidget);
+    expect(reviewed, isFalse);
   });
 
   testWidgets('Review ignores old inspection result after scope changes',
@@ -226,23 +226,29 @@ void main() {
 
   testWidgets('all destinations persist and capture keeps selected destination',
       (tester) async {
+    const scanner = MethodChannel('cunning_document_scanner');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(scanner, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(scanner, null));
     final state = AppState();
+    addTearDown(state.dispose);
     await state.addVehicle(
         Vehicle(id: 'v', make: 'Toyota', model: 'Hilux', initialOdometer: 100));
     await tester.pumpWidget(ChangeNotifierProvider.value(
         value: state, child: const MaterialApp(home: MainScaffoldScreen())));
     await tester.pumpAndSettle();
-    final nav = find.byType(ScaffoldBottomNavBar);
-    for (final label in ['Review', 'Records', 'Pack', 'Home']) {
+    final nav = find.byType(ScaffoldBottomNavBar, skipOffstage: false);
+    for (final label in ['Trips', 'Expenses', 'Tax', 'Home']) {
       await tester.tap(find.descendant(of: nav, matching: find.text(label)));
       await tester.pumpAndSettle();
       final before = tester.widget<ScaffoldBottomNavBar>(nav).currentIndex;
-      await tester
-          .tap(find.descendant(of: nav, matching: find.text('Capture')));
+      await tester.tap(find.descendant(
+          of: nav, matching: find.bySemanticsLabel('Scan receipt')));
       await tester.pumpAndSettle();
-      expect(find.text('Capture a record'), findsOneWidget);
+      expect(find.byType(ScanReceiptScreen), findsOneWidget);
       expect(tester.widget<ScaffoldBottomNavBar>(nav).currentIndex, before);
-      Navigator.of(tester.element(find.text('Capture a record'))).pop();
+      Navigator.of(tester.element(find.byType(ScanReceiptScreen))).pop();
       await tester.pumpAndSettle();
     }
     expect(find.byType(TaxSummaryScreen, skipOffstage: false), findsOneWidget);

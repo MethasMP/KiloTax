@@ -1,5 +1,7 @@
+import '../data/models/logbook_schedule.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:geolocator/geolocator.dart';
@@ -18,6 +20,7 @@ import '../services/notifications/notification_service.dart';
 import '../services/engine/evidence_engine.dart';
 import '../services/engine/evidence_review_service.dart';
 import '../services/engine/tax_calculator_service.dart';
+import '../services/evidence/evidence_auto_match_engine.dart';
 import '../services/evidence/evidence_vault_service.dart';
 import '../services/sync/sync_engine_service.dart';
 import '../services/storage/local_storage_service.dart';
@@ -70,7 +73,6 @@ class AppState extends ChangeNotifier {
   LocalStorageService? _storageService;
   bool _isInitialized = false;
 
-  // TELEMETRY & LIVE DRIVE STATE
   DriveTelemetryStatus _telemetryStatus = DriveTelemetryStatus.armed;
   double _activeDriveDistanceKm = 0.0;
   DateTime? _activeDriveStartedAt;
@@ -90,11 +92,11 @@ class AppState extends ChangeNotifier {
   );
   final LiveDriveController _liveDriveController = LiveDriveController();
   StreamSubscription<Position>? _autonomousPositionSub;
+  Future<void> _autonomousFixQueue = Future<void>.value();
   final RoadSnapRoutingService _roadSnapService = RoadSnapRoutingService();
   AppLocationPermissionStatus _locationPermissionStatus =
       AppLocationPermissionStatus.denied;
 
-  // In-Flight Crash/Kill Recovery State
   InFlightTrip? _orphanedInFlightTrip;
   InFlightTrip? get orphanedInFlightTrip => _orphanedInFlightTrip;
 
@@ -103,23 +105,27 @@ class AppState extends ChangeNotifier {
 
   Future<void> refreshLocationPermission() async {
     _locationPermissionStatus = await LocationPermissionService().checkStatus();
+    if (_locationPermissionStatus ==
+            AppLocationPermissionStatus.grantedBackground &&
+        _primaryVehicle != null) {
+      unawaited(NativeHardwareTelemetryBridge().armPassiveDriveDetection());
+    }
+    await _refreshWatchdogTelemetry();
+    if (_disposed) return;
     notifyListeners();
   }
 
-  // SUPABASE AUTH STATE
   final SupabaseAuthService _authService;
   AuthUser? _currentUser;
   StreamSubscription<AuthState>? _authSubscription;
   bool _isGuestMode = false;
 
-  // SYNC ENGINE STATE
   final SyncEngineService _syncEngine;
   SyncStatus _syncStatus = SyncStatus.idle;
   DateTime? _lastSyncedAt;
   String? _syncErrorMessage;
   SyncResult? _lastSyncResult;
 
-  // DYNAMIC ATO COMPLIANCE TAX RULE SERVICE
   final TaxRuleService _taxRuleService;
 
   AppState({
@@ -210,7 +216,6 @@ class AppState extends ChangeNotifier {
     _storageService?.saveLogbookPeriods(_logbookPeriods);
   }
 
-  // TELEMETRY GETTERS & ACTIONS
   DriveTelemetryStatus get telemetryStatus => _telemetryStatus;
   bool get isDriving => _telemetryStatus == DriveTelemetryStatus.driving;
   double get activeDriveDistanceKm => _activeDriveDistanceKm;
@@ -272,9 +277,9 @@ class AppState extends ChangeNotifier {
     _activeDriveLastPosition = startPosition;
     _activeDriveOriginAddress = originAddress;
     _activeDrivePurpose = purpose;
-    _lastTrackingHeartbeatAt = startPosition?.timestamp ?? _activeDriveStartedAt;
+    _lastTrackingHeartbeatAt =
+        startPosition?.timestamp ?? _activeDriveStartedAt;
 
-    // Immediately persist initial in-flight snapshot
     if (startPosition != null) {
       final tripId =
           'inflight_${_activeDriveStartedAt!.millisecondsSinceEpoch}';
@@ -312,7 +317,6 @@ class AppState extends ChangeNotifier {
         _activeDriveDistanceKm = distanceKm;
         notifyListeners();
 
-        // Persist snapshot to disk (Survives sudden iOS force-kill/Jetsam)
         if (_activeDriveStartPosition != null) {
           final lat = currentPosition?.latitude ??
               _activeDriveLastPosition?.latitude ??
@@ -436,7 +440,8 @@ class AppState extends ChangeNotifier {
     String? destinationAddressOverride,
   }) async {
     String? polyline = trip.routePolyline;
-    String? resolvedDest = destinationAddressOverride ?? trip.destinationAddress;
+    String? resolvedDest =
+        destinationAddressOverride ?? trip.destinationAddress;
 
     try {
       if (breadcrumbs.length >= 2) {
@@ -476,10 +481,11 @@ class AppState extends ChangeNotifier {
       final idx = _trips.indexWhere((t) => t.id == trip.id);
       if (idx != -1) {
         _trips[idx] = enriched;
+        _autoLinkCorroborationForTrip(enriched, persist: false);
         _storageService?.saveTrips(_trips);
         if (!_disposed) notifyListeners();
       }
-      return enriched;
+      return _trips.where((t) => t.id == trip.id).firstOrNull ?? enriched;
     }
     return trip;
   }
@@ -595,7 +601,6 @@ class AppState extends ChangeNotifier {
         }
       }
 
-      // Neither is connected: reflect disconnected state
       if (_isBluetoothLinked) {
         _isBluetoothLinked = false;
         notifyListeners();
@@ -663,8 +668,18 @@ class AppState extends ChangeNotifier {
     _autonomousPositionSub = null;
   }
 
-  /// Ingests a new continuous GPS fix into the AutonomousTripDetector
-  void ingestAutonomousFix(Position fix) async {
+  /// Ingests a new continuous GPS fix into the AutonomousTripDetector sequentially
+  /// to prevent async race conditions on state transitions and duplicate finalization.
+  Future<void> ingestAutonomousFix(Position fix) {
+    final next =
+        _autonomousFixQueue.then((_) => _processAutonomousFixSerial(fix));
+    _autonomousFixQueue = next.catchError((Object e, StackTrace st) {
+      debugPrint('[AppState] Autonomous fix processing warning: $e');
+    });
+    return next;
+  }
+
+  Future<void> _processAutonomousFixSerial(Position fix) async {
     if (!fix.isMocked) {
       _lastTrackingHeartbeatAt = fix.timestamp;
     }
@@ -674,8 +689,17 @@ class AppState extends ChangeNotifier {
     );
     if (newState == AutonomousDetectorState.activeDriving && !isDriving) {
       startLiveDrive(startPosition: fix);
+      if (_autonomousPositionSub != null) {
+        unawaited(
+          startOrResumeLiveTracking(initialPosition: fix)
+              .catchError((Object e) {
+            debugPrint('[AppState] Live tracking escalation note: $e');
+          }),
+        );
+      }
     } else if (newState == AutonomousDetectorState.finalized) {
       final trip = _autonomousTripDetector.finalizedTrip;
+      _autonomousTripDetector.reset();
       if (trip != null) {
         handleFinalizedAutonomousTrip(trip);
       }
@@ -685,9 +709,6 @@ class AppState extends ChangeNotifier {
 
   /// Handles finalized autonomous trip with 5-minute Trip Stitching & Passenger Verification
   void handleFinalizedAutonomousTrip(Trip trip) {
-    // Task 2: Trip Stitching Buffer (Anti-Fragmentation for 2-Minute Quick Stops)
-    // If the previous trip finalized within the last 5 minutes (300s) and is geographically adjacent (<= 500m),
-    // stitch them together instead of producing fragmented records.
     Trip? stitchedTrip;
     if (_trips.isNotEmpty) {
       final previousTrip = _trips.first;
@@ -724,9 +745,9 @@ class AppState extends ChangeNotifier {
           detectedPoi: trip.detectedPoi ?? previousTrip.detectedPoi,
           isPassengerUnverified: !_isBluetoothLinked,
         );
-        // Replace previous fragmented trip with the stitched continuous trip
         _trips.removeAt(0);
         _trips.insert(0, stitchedTrip);
+        _autoLinkCorroborationForTrip(stitchedTrip, persist: false);
         _storageService?.saveTrips(_trips);
         notifyListeners();
       }
@@ -765,13 +786,73 @@ class AppState extends ChangeNotifier {
     _isBluetoothLinked = false;
     checkRealBluetoothConnection();
 
-    // Push down to iOS/Android Native Bluetooth State Restoration
     unawaited(NativeHardwareTelemetryBridge().syncTargetBluetoothName(
       deviceName,
       bluetoothUuid: bluetoothUuid,
     ));
+    _syncAllVehicleBluetoothTargets();
 
     notifyListeners();
+  }
+
+  bool _isBatteryOptimizationExempt = true;
+  bool get isBatteryOptimizationExempt => _isBatteryOptimizationExempt;
+
+  bool _isLowPowerModeActive = false;
+  bool get isLowPowerModeActive => _isLowPowerModeActive;
+
+  bool _isPreciseLocationEnabled = true;
+  bool get isPreciseLocationEnabled => _isPreciseLocationEnabled;
+
+  bool _isMotionAuthorized = true;
+  bool get isMotionAuthorized => _isMotionAuthorized;
+
+  void _syncAllVehicleBluetoothTargets() {
+    final targets = _vehicles
+        .where((v) =>
+            v.bluetoothDeviceName != null &&
+            v.bluetoothDeviceName!.trim().isNotEmpty)
+        .map((v) => <String, String?>{
+              'vehicleId': v.id,
+              'name': v.bluetoothDeviceName,
+              'uuid': null,
+            })
+        .toList();
+    unawaited(
+      NativeHardwareTelemetryBridge().syncVehicleBluetoothTargets(targets),
+    );
+  }
+
+  Future<void> _refreshBatteryOptimizationStatus() async {
+    final exempt =
+        await NativeHardwareTelemetryBridge().isBatteryOptimizationExempt();
+    if (_disposed) return;
+    if (_isBatteryOptimizationExempt != exempt) {
+      _isBatteryOptimizationExempt = exempt;
+      notifyListeners();
+    }
+    await _refreshWatchdogTelemetry();
+  }
+
+  Future<void> _refreshWatchdogTelemetry() async {
+    try {
+      final telemetry =
+          await NativeHardwareTelemetryBridge().getWatchdogTelemetry();
+      if (_disposed) return;
+      final lowPower = telemetry['isLowPowerModeActive'] ?? false;
+      final precise = telemetry['isPreciseLocationEnabled'] ?? true;
+      final motion = telemetry['isMotionAuthorized'] ?? true;
+      if (_isLowPowerModeActive != lowPower ||
+          _isPreciseLocationEnabled != precise ||
+          _isMotionAuthorized != motion) {
+        _isLowPowerModeActive = lowPower;
+        _isPreciseLocationEnabled = precise;
+        _isMotionAuthorized = motion;
+        notifyListeners();
+      }
+    } catch (_) {
+      // Safe fallback: retain defaults if native telemetry is unavailable.
+    }
   }
 
   bool get hasVehicle => _primaryVehicle != null;
@@ -833,40 +914,7 @@ class AppState extends ChangeNotifier {
       _userProfile = _storageService!.loadUserProfile();
     }
 
-    // Restore or listen to Supabase Auth state
-    _currentUser = _authService.getCurrentUser();
-    await _authSubscription?.cancel();
-    _authSubscription = _authService.onAuthStateChange?.listen((data) async {
-      while (_backupRestoreGate != null || _workflowSaveGate != null) {
-        final backupGate = _backupRestoreGate;
-        final workflowGate = _workflowSaveGate;
-        if (backupGate != null) await backupGate.future;
-        if (workflowGate != null) await workflowGate.future;
-      }
-      final session = data.session;
-      if (session != null) {
-        final metadata = session.user.userMetadata ?? {};
-        final displayName =
-            (metadata['full_name'] ?? metadata['name']) as String?;
-        final avatarUrl =
-            (metadata['avatar_url'] ?? metadata['picture']) as String?;
-
-        _currentUser = AuthUser(
-          id: session.user.id,
-          email: session.user.email ?? '',
-          provider: session.user.appMetadata['provider'] ?? 'oauth',
-          displayName: displayName,
-          avatarUrl: avatarUrl,
-          accessToken: session.accessToken,
-        );
-        _isGuestMode = false;
-        unawaited(_storageService?.setGuestMode(false));
-        unawaited(restoreFromCloud());
-      } else {
-        _currentUser = null;
-      }
-      notifyListeners();
-    });
+    await attachSupabaseAuth();
 
     await _taxRuleService.init();
 
@@ -905,16 +953,82 @@ class AppState extends ChangeNotifier {
     }
 
     if (_primaryVehicle != null) {
-      unawaited(NativeHardwareTelemetryBridge()
-          .syncTargetBluetoothName(_primaryVehicle!.bluetoothDeviceName));
+      unawaited(NativeHardwareTelemetryBridge().syncTargetBluetoothName(
+        _primaryVehicle!.bluetoothDeviceName,
+      ));
+      _syncAllVehicleBluetoothTargets();
+      unawaited(NativeHardwareTelemetryBridge().armPassiveDriveDetection());
+      unawaited(_refreshBatteryOptimizationStatus());
       unawaited(ingestCompletedNativeTrips());
     }
 
     _isInitialized = true;
     if (_currentUser != null) {
+      _hasTriggeredInitialCloudRestore = true;
       unawaited(restoreFromCloud());
     }
     notifyListeners();
+  }
+
+  bool _hasTriggeredInitialCloudRestore = false;
+
+  /// Reads the active Supabase session and subscribes to auth state changes.
+  /// Safe to call both during [init] and again once background Supabase
+  /// initialization completes.
+  Future<void> attachSupabaseAuth() async {
+    final user = _authService.getCurrentUser();
+    final userChanged = user?.id != _currentUser?.id;
+    _currentUser = user;
+
+    await _authSubscription?.cancel();
+    _authSubscription = _authService.onAuthStateChange?.listen((data) async {
+      while (_backupRestoreGate != null || _workflowSaveGate != null) {
+        final backupGate = _backupRestoreGate;
+        final workflowGate = _workflowSaveGate;
+        if (backupGate != null) await backupGate.future;
+        if (workflowGate != null) await workflowGate.future;
+      }
+      final session = data.session;
+      if (session != null) {
+        final metadata = session.user.userMetadata ?? {};
+        final existing =
+            _currentUser?.id == session.user.id ? _currentUser : null;
+        final displayName =
+            (metadata['full_name'] ?? metadata['name']) as String? ??
+                existing?.displayName;
+        final avatarUrl =
+            (metadata['avatar_url'] ?? metadata['picture']) as String? ??
+                existing?.avatarUrl;
+
+        _currentUser = AuthUser(
+          id: session.user.id,
+          email: session.user.email ?? existing?.email ?? '',
+          provider: SupabaseAuthService.resolveProvider(
+            session.user,
+            fallback: existing?.provider,
+          ),
+          displayName: displayName,
+          avatarUrl: avatarUrl,
+          accessToken: session.accessToken,
+        );
+        _isGuestMode = false;
+        unawaited(_storageService?.setGuestMode(false));
+        unawaited(restoreFromCloud());
+      } else {
+        _currentUser = null;
+      }
+      notifyListeners();
+    });
+
+    if (_isInitialized &&
+        _currentUser != null &&
+        !_hasTriggeredInitialCloudRestore) {
+      _hasTriggeredInitialCloudRestore = true;
+      unawaited(restoreFromCloud());
+    }
+    if (_isInitialized && userChanged) {
+      notifyListeners();
+    }
   }
 
   /// Fetches and ingests any trips recorded by the native iOS/Android background daemon
@@ -930,8 +1044,8 @@ class AppState extends ChangeNotifier {
       for (final item in nativeTrips) {
         final dist = (item['distanceKm'] as num?)?.toDouble() ?? 0.0;
         if (dist > 0.1) {
-          final startMs =
-              item['startedAt'] as num? ?? DateTime.now().millisecondsSinceEpoch;
+          final startMs = item['startedAt'] as num? ??
+              DateTime.now().millisecondsSinceEpoch;
           final completedMs = item['completedAt'] as num?;
           final startLatRaw = (item['startLatitude'] as num?)?.toDouble();
           final startLngRaw = (item['startLongitude'] as num?)?.toDouble();
@@ -954,44 +1068,107 @@ class AppState extends ChangeNotifier {
             continue;
           }
 
-          final startedAt = DateTime.fromMillisecondsSinceEpoch(startMs.toInt());
+          final startedAt =
+              DateTime.fromMillisecondsSinceEpoch(startMs.toInt());
           final stoppedAt = completedMs != null
               ? DateTime.fromMillisecondsSinceEpoch(completedMs.toInt())
               : null;
 
-          final source =
-              item['source'] as String? ?? 'native_bluetooth_auto';
-          final btMatched = item['vehicleBluetoothMatched'] as bool? ??
-              (source == 'native_bluetooth_auto');
+          final matchedVehicleId =
+              (item['matchedVehicleId'] as String?)?.trim();
+          final targetVehicle =
+              (matchedVehicleId != null && matchedVehicleId.isNotEmpty)
+                  ? _vehicles.firstWhere(
+                      (v) => v.id == matchedVehicleId,
+                      orElse: () => vehicle,
+                    )
+                  : vehicle;
 
-          final trip = Trip(
-            id: tripId,
-            vehicleId: vehicle.id,
-            distanceKm: dist,
-            date: startedAt,
+          final vehicleOdo = _latestOdometerForVehicle(targetVehicle);
+
+          if (_hasOverlappingTrip(
+            vehicleId: targetVehicle.id,
+            startedAt: startedAt,
             stoppedAt: stoppedAt,
-            stoppedDuration: stoppedAt
-                ?.difference(startedAt)
-                .inSeconds
-                .clamp(0, 86400),
+            distanceKm: dist,
             startLat: startLat,
             startLng: startLng,
             endLat: endLat,
             endLng: endLng,
+          )) {
+            ingestedIds.add(tripId);
+            continue;
+          }
+
+          final source = item['source'] as String? ?? 'native_bluetooth_auto';
+          final btMatched = item['vehicleBluetoothMatched'] as bool? ??
+              (source == 'native_bluetooth_auto');
+          final rawPolyline = (item['routePolyline'] as String?)?.trim();
+          final routePolyline = (rawPolyline != null && rawPolyline.isNotEmpty)
+              ? rawPolyline
+              : null;
+
+          final rawClassification =
+              (item['classification'] as String?)?.trim().toLowerCase();
+          final TripClassification classification;
+          if (rawClassification == 'business') {
+            classification = TripClassification.business;
+          } else if (rawClassification == 'personal') {
+            classification = TripClassification.personal;
+          } else {
+            classification = TripClassification.unclassified;
+          }
+          final bool? requiresReview = item['requiresReview'] as bool?;
+
+          final vehicleTrips = _trips
+              .where((t) => t.vehicleId == targetVehicle.id && !t.isDeleted)
+              .toList();
+          final anchors = _buildOdometerAnchors(targetVehicle, vehicleTrips);
+          final calibration = OdometerCalibrationEngine.computeCalibration(
+            vehicle: targetVehicle,
+            anchors: anchors,
+            trips: vehicleTrips,
+          );
+          final bool isCalibrated = calibration.anchorCount >= 2 &&
+              calibration.calibrationFactor >= 0.85 &&
+              calibration.calibrationFactor <= 1.15;
+          final double recordedDistanceKm =
+              isCalibrated ? calibration.applyToGpsKm(dist) : dist;
+
+          final trip = Trip(
+            id: tripId,
+            vehicleId: targetVehicle.id,
+            distanceKm: recordedDistanceKm,
+            date: startedAt,
+            stoppedAt: stoppedAt,
+            stoppedDuration:
+                stoppedAt?.difference(startedAt).inSeconds.clamp(0, 86400),
+            startLat: startLat,
+            startLng: startLng,
+            endLat: endLat,
+            endLng: endLng,
+            routePolyline: routePolyline,
             purpose: '',
-            classification: TripClassification.unclassified,
-            taxMethod: vehicle.taxMethod,
-            startOdometer: currentOdometer,
-            endOdometer: currentOdometer + dist,
+            classification: classification,
+            taxMethod: targetVehicle.taxMethod,
+            startOdometer: vehicleOdo,
+            endOdometer: vehicleOdo + recordedDistanceKm,
             evidenceSource: source,
             review: {
               'vehicleBluetoothMatched': btMatched,
+              if (matchedVehicleId != null && matchedVehicleId.isNotEmpty)
+                'matchedVehicleId': matchedVehicleId,
+              if (requiresReview != null) 'requiresReview': requiresReview,
+              if (isCalibrated) 'rawGpsDistanceKm': dist,
+              if (isCalibrated)
+                'calibrationFactor': calibration.calibrationFactor,
             },
           );
           recordTrip(trip);
+          unawaited(_enrichNativeTripAsync(trip));
           ingestedIds.add(tripId);
           debugPrint(
-              '[AppState] Auto-ingested native trip: $dist km from native background daemon.');
+              '[AppState] Auto-ingested native trip: $recordedDistanceKm km for vehicle ${targetVehicle.id} from native background daemon.');
         }
       }
       if (ingestedIds.isNotEmpty) {
@@ -1003,6 +1180,163 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  double _latestOdometerForVehicle(Vehicle vehicle) {
+    final vehicleTrips = _trips
+        .where((t) =>
+            t.vehicleId == vehicle.id && !t.isDeleted && t.endOdometer > 0)
+        .toList();
+    if (vehicleTrips.isEmpty) return vehicle.initialOdometer;
+    double highest = vehicle.initialOdometer;
+    for (final t in vehicleTrips) {
+      if (t.endOdometer > highest) highest = t.endOdometer;
+    }
+    return highest;
+  }
+
+  /// Post-ingestion enrichment for native background trips:
+  /// Resolves missing origin/destination addresses (on-device geocoder first) and
+  /// fills missing routePolyline via road-snapping, then re-persists cleanly.
+  Future<void> _enrichNativeTripAsync(Trip trip) async {
+    if (_disposed) return;
+    final hasStart = trip.startLat != null && trip.startLng != null;
+    final hasEnd = trip.endLat != null && trip.endLng != null;
+    if (!hasStart && !hasEnd) return;
+
+    try {
+      String? originAddr = trip.originAddress;
+      String? destAddr = trip.destinationAddress;
+      String? polyline = trip.routePolyline;
+
+      if ((originAddr == null || originAddr.isEmpty) && hasStart) {
+        final resolved = await GeocodingService.reverseGeocode(
+          trip.startLat!,
+          trip.startLng!,
+        );
+        if (!resolved.startsWith('Location (')) {
+          originAddr = resolved;
+        }
+      }
+      if (_disposed) return;
+
+      if ((destAddr == null || destAddr.isEmpty) && hasEnd) {
+        final resolved = await GeocodingService.reverseGeocode(
+          trip.endLat!,
+          trip.endLng!,
+        );
+        if (!resolved.startsWith('Location (')) {
+          destAddr = resolved;
+        }
+      }
+      if (_disposed) return;
+
+      if ((polyline == null || polyline.isEmpty) && hasStart && hasEnd) {
+        final route = await RoadSnapRoutingService().calculateRoadDistanceKm(
+          startLat: trip.startLat!,
+          startLon: trip.startLng!,
+          endLat: trip.endLat!,
+          endLon: trip.endLng!,
+          includeGeometry: true,
+        );
+        if (route.geometryPolyline != null &&
+            route.geometryPolyline!.isNotEmpty) {
+          polyline = route.geometryPolyline;
+        }
+      }
+      if (_disposed) return;
+
+      final idx = _trips.indexWhere((t) => t.id == trip.id);
+      if (idx == -1) return;
+      final current = _trips[idx];
+
+      final changed =
+          (originAddr != null && originAddr != current.originAddress) ||
+              (destAddr != null && destAddr != current.destinationAddress) ||
+              (polyline != null && polyline != current.routePolyline);
+      if (!changed) return;
+
+      var enriched = current.copyWith(
+        originAddress: originAddr ?? current.originAddress,
+        destinationAddress: destAddr ?? current.destinationAddress,
+        routePolyline: polyline ?? current.routePolyline,
+      );
+
+      if (_jobSites.isNotEmpty) {
+        enriched = JobSiteGeofenceEngine.enrichTripWithJobSite(
+          trip: enriched,
+          jobSites: _jobSites,
+          startLatitude: enriched.startLat,
+          endLatitude: enriched.endLat,
+          startLongitude: enriched.startLng,
+          endLongitude: enriched.endLng,
+        );
+      }
+
+      _trips[idx] = enriched;
+      _storageService?.saveTrips(_trips);
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[AppState] Native trip enrichment skipped: $e');
+    }
+  }
+
+  bool _hasOverlappingTrip({
+    required String vehicleId,
+    required DateTime startedAt,
+    required DateTime? stoppedAt,
+    required double distanceKm,
+    required double? startLat,
+    required double? startLng,
+    required double? endLat,
+    required double? endLng,
+  }) {
+    const overlapBuffer = Duration(minutes: 3);
+    final candidateEnd = stoppedAt ?? startedAt;
+    for (final existing in _trips) {
+      if (existing.isDeleted || existing.vehicleId != vehicleId) continue;
+
+      final existingStart = existing.date;
+      final existingEnd = existing.stoppedAt ?? existingStart;
+      final timeOverlaps = !startedAt.isAfter(existingEnd.add(overlapBuffer)) &&
+          !candidateEnd.isBefore(existingStart.subtract(overlapBuffer));
+      if (!timeOverlaps) continue;
+
+      final distanceDiff = (existing.distanceKm - distanceKm).abs();
+      final distanceSimilar = distanceDiff <= math.max(0.5, distanceKm * 0.25);
+
+      var coordsClose = false;
+      if (startLat != null &&
+          startLng != null &&
+          existing.startLat != null &&
+          existing.startLng != null) {
+        final startGap = Wgs84GeodesicEngine.calculateDistanceMeters(
+          lat1: startLat,
+          lon1: startLng,
+          lat2: existing.startLat!,
+          lon2: existing.startLng!,
+        );
+        coordsClose = startGap <= 400.0;
+      }
+      if (!coordsClose &&
+          endLat != null &&
+          endLng != null &&
+          existing.endLat != null &&
+          existing.endLng != null) {
+        final endGap = Wgs84GeodesicEngine.calculateDistanceMeters(
+          lat1: endLat,
+          lon1: endLng,
+          lat2: existing.endLat!,
+          lon2: existing.endLng!,
+        );
+        coordsClose = endGap <= 400.0;
+      }
+
+      if (distanceSimilar || coordsClose) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   Future<void> addVehicle(Vehicle vehicle) async {
     _vehicles.add(vehicle);
     if (vehicle.isPrimary || _primaryVehicle == null) {
@@ -1012,6 +1346,11 @@ class AppState extends ChangeNotifier {
       checkRealBluetoothConnection();
     }
     _storageService?.saveVehicles(_vehicles);
+    if (_locationPermissionStatus ==
+            AppLocationPermissionStatus.grantedBackground &&
+        _primaryVehicle != null) {
+      unawaited(NativeHardwareTelemetryBridge().armPassiveDriveDetection());
+    }
     notifyListeners();
   }
 
@@ -1076,10 +1415,9 @@ class AppState extends ChangeNotifier {
 
   /// Odometer Integrity: Maximum allowed Starting Odometer
   /// If trips already exist for this vehicle, starting odometer CANNOT exceed the first trip's startOdometer
-  double? get maxAllowedStartingOdometer =>
-      _primaryVehicle == null
-          ? null
-          : maxAllowedStartingOdometerForVehicle(_primaryVehicle!.id);
+  double? get maxAllowedStartingOdometer => _primaryVehicle == null
+      ? null
+      : maxAllowedStartingOdometerForVehicle(_primaryVehicle!.id);
 
   double? maxAllowedStartingOdometerForVehicle(String vehicleId) {
     final readings = _trips.where((trip) =>
@@ -1088,8 +1426,9 @@ class AppState extends ChangeNotifier {
         trip.startOdometer.isFinite &&
         trip.startOdometer > 0);
     if (readings.isEmpty) return null;
-    return readings.map((trip) => trip.startOdometer).reduce(
-        (first, second) => first < second ? first : second);
+    return readings
+        .map((trip) => trip.startOdometer)
+        .reduce((first, second) => first < second ? first : second);
   }
 
   (bool isValid, String? errorMessage) validateStartingOdometer(double newOdo,
@@ -1112,8 +1451,7 @@ class AppState extends ChangeNotifier {
   }
 
   bool updateStartingOdometer(double newOdo, {String? vehicleId}) {
-    final (isValid, _) =
-        validateStartingOdometer(newOdo, vehicleId: vehicleId);
+    final (isValid, _) = validateStartingOdometer(newOdo, vehicleId: vehicleId);
     if (!isValid) return false;
     final targetId = vehicleId ?? _primaryVehicle?.id;
     final idx = _vehicles.indexWhere((v) => v.id == targetId);
@@ -1292,6 +1630,7 @@ class AppState extends ChangeNotifier {
         throw StateError('Could not save this trip. Please try again.');
       }
       _trips[index] = updated;
+      _autoLinkCorroborationForTrip(updated);
       notifyListeners();
       _autoSyncInBackground();
     } finally {
@@ -1301,8 +1640,14 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> assignWorkflowExpense(
-      {required String expenseId, String? tripId, String? jobId}) async {
+  Future<void> assignWorkflowExpense({
+    required String expenseId,
+    String? tripId,
+    String? jobId,
+    EvidenceLinkProvenance provenance = EvidenceLinkProvenance.confirmed,
+    String associationMethod = 'manual_user',
+    double confidenceScore = 1.0,
+  }) async {
     if (_backupRestoreGate != null || _accountTransitionInProgress) {
       throw StateError('Account or backup is changing. Try again shortly.');
     }
@@ -1338,7 +1683,12 @@ class AppState extends ChangeNotifier {
         throw StateError('Could not save this receipt link. Please try again.');
       }
       _expenses[index] = next[index];
-      _rebuildExpenseLinks();
+      _rebuildExpenseLinks(
+        touchedExpenseId: expenseId,
+        provenance: provenance,
+        associationMethod: associationMethod,
+        confidenceScore: confidenceScore,
+      );
       await _storageService?.saveTrips(_trips);
       notifyListeners();
       _autoSyncInBackground();
@@ -1349,22 +1699,74 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  // Expenses own the link, so interrupted saves can safely reconstruct the trip index.
-  void _rebuildExpenseLinks() {
+  void _rebuildExpenseLinks({
+    String? touchedExpenseId,
+    EvidenceLinkProvenance provenance = EvidenceLinkProvenance.confirmed,
+    String associationMethod = 'manual_user',
+    double confidenceScore = 1.0,
+  }) {
+    final now = DateTime.now();
     for (var i = 0; i < _trips.length; i++) {
       final trip = _trips[i];
+      final linkedExpenseIds = _expenses
+          .where((e) =>
+              !e.isDeleted &&
+              e.vehicleId == trip.vehicleId &&
+              e.linkedTripId == trip.id)
+          .map((e) => e.id)
+          .toList();
+
+      final preservedLinks = trip.evidenceLinks
+          .where((l) =>
+              l.expenseId == null || l.linkKind != EvidenceLinkKind.deduction)
+          .toList();
+
+      final existingDeductionByExpenseId = <String, TripEvidenceLink>{};
+      for (final link in trip.evidenceLinks) {
+        if (link.expenseId != null &&
+            link.linkKind == EvidenceLinkKind.deduction) {
+          existingDeductionByExpenseId.putIfAbsent(link.expenseId!, () => link);
+        }
+      }
+
+      final rebuiltDeductionLinks = <TripEvidenceLink>[];
+      for (final expId in linkedExpenseIds) {
+        final existing = existingDeductionByExpenseId[expId];
+        if (expId != touchedExpenseId && existing != null) {
+          rebuiltDeductionLinks.add(existing);
+        } else if (existing != null) {
+          rebuiltDeductionLinks.add(
+            existing.copyWith(
+              confidenceScore: confidenceScore,
+              associationMethod: associationMethod,
+              linkKind: EvidenceLinkKind.deduction,
+              provenance: provenance,
+              linkedAt: now,
+            ),
+          );
+        } else {
+          rebuiltDeductionLinks.add(
+            TripEvidenceLink(
+              id: '${trip.id}_${expId}_${EvidenceLinkKind.deduction.name}',
+              tripId: trip.id,
+              expenseId: expId,
+              confidenceScore: confidenceScore,
+              associationMethod: associationMethod,
+              linkKind: EvidenceLinkKind.deduction,
+              provenance: provenance,
+              linkedAt: now,
+            ),
+          );
+        }
+      }
+
       _trips[i] = trip.copyWith(
-          linkedExpenseIds: _expenses
-              .where((e) =>
-                  !e.isDeleted &&
-                  e.vehicleId == trip.vehicleId &&
-                  e.linkedTripId == trip.id)
-              .map((e) => e.id)
-              .toList());
+        linkedExpenseIds: linkedExpenseIds,
+        evidenceLinks: [...preservedLinks, ...rebuiltDeductionLinks],
+      );
     }
   }
 
-  // --- JOB SITES / POI ENGINE ---
   Future<void> addJobSite(JobSite site) async {
     final next = [..._jobSites];
     final idx = next.indexWhere((s) => s.id == site.id);
@@ -1504,7 +1906,6 @@ class AppState extends ChangeNotifier {
       return (false, 'No active vehicle selected.');
     }
 
-    // Anti-fraud guard: Ensure the user cannot reuse the exact same photo for start and end
     if (isStart) {
       if (_primaryVehicle!.endOdometerImageHash != null &&
           _primaryVehicle!.endOdometerImageHash == imageHash) {
@@ -1523,7 +1924,6 @@ class AppState extends ChangeNotifier {
       }
     }
 
-    // Vault-level cross-entity anti-fraud check
     final isDuplicateInVault =
         _evidenceList.any((e) => e.imageSha256 == imageHash);
     if (isDuplicateInVault) {
@@ -1552,7 +1952,6 @@ class AppState extends ChangeNotifier {
     }
     _storageService?.saveVehicles(_vehicles);
 
-    // Record into Unified Evidence Vault
     final evidence = AuditEvidence(
       id: 'ev_${DateTime.now().millisecondsSinceEpoch}_${isStart ? "start" : "end"}',
       vehicleId: _primaryVehicle!.id,
@@ -1622,12 +2021,9 @@ class AppState extends ChangeNotifier {
       return false;
     }
     final now = date ?? DateTime.now();
-    // Near EOFY check: month is June (6) or July (7)
     final isNearEofy = now.month == 6 || now.month == 7;
 
     final periodEngine = const AtoTaxPeriodEngine();
-    // In June, closing is for current FY ending June 30
-    // In July, closing is for the FY that just closed June 30
     final targetFy = now.month == 7
         ? AtoFinancialYear(now.year - 1)
         : periodEngine.forDate(now);
@@ -1636,12 +2032,10 @@ class AppState extends ChangeNotifier {
     final record = getAnnualOdometer(vehicle.id, fyLabel);
     final isMissingClosing = record == null || record.closingOdometer == null;
 
-    // Check if vehicle has an active logbook started
     if (vehicle.logbookStartDate == null) {
       return false;
     }
 
-    // Vehicle in years 1-5 of logbook
     final yearsSinceStart =
         now.difference(vehicle.logbookStartDate!).inDays / 365.25;
     if (yearsSinceStart > 5.0) {
@@ -1672,7 +2066,6 @@ class AppState extends ChangeNotifier {
     }
     _storageService?.saveVehicles(_vehicles);
 
-    // Record into Unified Evidence Vault
     final evidence = AuditEvidence(
       id: 'ev_${now.millisecondsSinceEpoch}_trade_gear',
       vehicleId: updated.id,
@@ -1732,7 +2125,6 @@ class AppState extends ChangeNotifier {
     return hasNewTrips || hasNewExpenses;
   }
 
-  // ODOMETER MONOTONICITY INTEGRITY (ATO Subdivision 28-F)
   bool _hasOdometerMonotonicityViolation = false;
   String? _lastOdometerAnomalyWarning;
 
@@ -1742,34 +2134,27 @@ class AppState extends ChangeNotifier {
 
   /// Record a new trip with offline-first persistence & invariant guards
   void recordTrip(Trip trip) {
-    // Guard against corrupted 0-distance or inverted odometer writes
     if (trip.distanceKm <= 0.0 || trip.endOdometer < trip.startOdometer) {
       debugPrint(
           '[KiloClaim Integrity Guard] Ignored invalid zero/negative drive record.');
       return;
     }
 
-    // Auto-enrich trip with known JobSite POI geofence if available
     final effectiveTrip = _jobSites.isNotEmpty
         ? JobSiteGeofenceEngine.enrichTripWithJobSite(
             trip: trip,
             jobSites: _jobSites,
-            startLatitude: _activeDriveStartPosition?.latitude,
-            endLatitude: _activeDriveLastPosition?.latitude,
-            startLongitude: _activeDriveStartPosition?.longitude,
-            endLongitude: _activeDriveLastPosition?.longitude,
+            startLatitude: trip.startLat ?? _activeDriveStartPosition?.latitude,
+            endLatitude: trip.endLat ?? _activeDriveLastPosition?.latitude,
+            startLongitude:
+                trip.startLng ?? _activeDriveStartPosition?.longitude,
+            endLongitude: trip.endLng ?? _activeDriveLastPosition?.longitude,
           )
         : trip;
 
-    // Check if trip already exists by ID (Idempotent write)
     final existingIdx = _trips.indexWhere((t) => t.id == effectiveTrip.id);
     final isNewTrip = existingIdx == -1;
 
-    // Missing spans are derived from observed readings. Never manufacture a trip
-    // or classify unobserved travel while ingesting another record.
-
-    // Inter-Trip Odometer Monotonicity Invariant (ATO Subdivision 28-F):
-    // For Logbook method vehicles, trips must advance monotonically (trip.startOdometer >= previousTrip.endOdometer)
     final vehicle = _vehicles.firstWhere(
       (v) => v.id == trip.vehicleId,
       orElse: () =>
@@ -1815,9 +2200,6 @@ class AppState extends ChangeNotifier {
       _trips.add(effectiveTrip);
     }
 
-    // Automated First Odometer Snapshot Latch:
-    // When a vehicle is in active logbook mode and this is its first trip in the period,
-    // automatically latch starting odometer to trip.startOdometer without manual guesswork.
     if (isNewTrip &&
         vehicle.taxMethod == TaxMethod.logbook &&
         vehicle.logbookStartDate != null) {
@@ -1848,7 +2230,8 @@ class AppState extends ChangeNotifier {
         _storageService?.saveVehicles(_vehicles);
 
         if (_activeLogbookPeriod != null &&
-            _activeLogbookPeriod!.vehicleId == vehicle.id) {
+            _activeLogbookPeriod!.vehicleId == vehicle.id &&
+            _activeLogbookPeriod!.status == LogbookStatus.inProgress) {
           _activeLogbookPeriod =
               _activeLogbookPeriod!.copyWith(startOdometer: trip.startOdometer);
           _upsertLogbookPeriod(_activeLogbookPeriod!);
@@ -1856,9 +2239,9 @@ class AppState extends ChangeNotifier {
       }
     }
 
+    _autoLinkCorroborationForTrip(effectiveTrip, persist: false);
     _storageService?.saveTrips(_trips);
     notifyListeners();
-    // Silent Background Sync
     _autoSyncInBackground();
   }
 
@@ -1867,6 +2250,7 @@ class AppState extends ChangeNotifier {
     final idx = _trips.indexWhere((t) => t.id == trip.id);
     if (idx != -1) {
       _trips[idx] = trip;
+      _autoLinkCorroborationForTrip(trip, persist: false);
       _storageService?.saveTrips(_trips);
       notifyListeners();
       _autoSyncInBackground();
@@ -1876,7 +2260,6 @@ class AppState extends ChangeNotifier {
   /// EVIDENCE GRAPH CASCADE: Delete a trip and unlink all associated expenses.
   /// Sets `clearLinkedTripId: true` on any expense pointing to this trip.
   void deleteTrip(String tripId) {
-    // 1. Unlink all expenses linked to this trip
     bool expensesChanged = false;
     for (int i = 0; i < _expenses.length; i++) {
       if (_expenses[i].linkedTripId == tripId) {
@@ -1888,7 +2271,6 @@ class AppState extends ChangeNotifier {
       _storageService?.saveExpenses(_expenses);
     }
 
-    // 2. Remove or mark trip as deleted
     final tripIdx = _trips.indexWhere((t) => t.id == tripId);
     if (tripIdx != -1) {
       _trips.removeAt(tripIdx);
@@ -1899,14 +2281,124 @@ class AppState extends ChangeNotifier {
     _autoSyncInBackground();
   }
 
+  LogbookPeriod? get selectedLogbook {
+    final v = primaryVehicle;
+    final start = v?.logbookStartDate;
+    if (v == null || start == null || v.taxMethod != TaxMethod.logbook) {
+      return null;
+    }
+    final match = _logbookPeriods.where((p) =>
+        p.vehicleId == v.id &&
+        LogbookSchedule.between(p.startDate, start) == 0);
+    if (match.isNotEmpty) return match.last;
+    const engine = AtoTaxPeriodEngine();
+    return LogbookPeriod(
+        id: 'logbook_${v.id}_${start.millisecondsSinceEpoch}',
+        vehicleId: v.id,
+        startDate: start,
+        endDate: LogbookSchedule.day(start, 84),
+        startOdometer: v.initialOdometer,
+        status: LogbookStatus.inProgress,
+        establishedFinancialYear: engine.forDate(start).shortLabel,
+        validUntilFinancialYear: engine
+            .forDate(DateTime(start.year + 5, start.month, start.day))
+            .shortLabel);
+  }
+
+  double? savedWorkUseFor(String? vehicleId, String fy) {
+    final p = selectedLogbook;
+    if (p == null ||
+        p.vehicleId != vehicleId ||
+        ![LogbookStatus.completedPendingReview, LogbookStatus.certifiedValid]
+            .contains(p.status)) {
+      return null;
+    }
+    int year(String s) =>
+        int.tryParse(s
+            .replaceAll(RegExp(r'[^0-9]'), '')
+            .padRight(4, '0')
+            .substring(0, 4)) ??
+        0;
+    if (year(fy) < year(p.establishedFinancialYear) ||
+        year(fy) > year(p.validUntilFinancialYear)) {
+      return null;
+    }
+    return p.certifiedBusinessPercentage;
+  }
+
+  void _storeSelectedPeriod(LogbookPeriod p) {
+    _activeLogbookPeriod = p;
+    _upsertLogbookPeriod(p);
+    notifyListeners();
+    _autoSyncInBackground();
+  }
+
+  bool extendOpenLogbook(String id, {DateTime? now}) {
+    final p = selectedLogbook;
+    if (p == null ||
+        p.id != id ||
+        p.status != LogbookStatus.inProgress ||
+        !LogbookSchedule(p, now ?? DateTime.now()).due) {
+      return false;
+    }
+    _storeSelectedPeriod(
+        p.copyWith(endDate: LogbookSchedule.day(p.endDate, 7)));
+    return true;
+  }
+
+  String? finishReviewedLogbook(String id, double closing, {DateTime? now}) {
+    final p = selectedLogbook;
+    if (p == null || p.id != id || p.status != LogbookStatus.inProgress) {
+      return 'This period is no longer open.';
+    }
+    final clock = now ?? DateTime.now(), schedule = LogbookSchedule(p, clock);
+    if (!schedule.due || LogbookSchedule.between(p.startDate, p.endDate) < 84) {
+      return 'Keep recording until the end of the period.';
+    }
+    final distance = closing - p.startOdometer;
+    if (!closing.isFinite || distance <= 0) {
+      return 'Enter a closing reading above the opening reading.';
+    }
+    final entries = _trips.where((t) =>
+        !t.isDeleted &&
+        t.vehicleId == p.vehicleId &&
+        !t.date.isBefore(LogbookSchedule.day(p.startDate)) &&
+        t.date.isBefore(LogbookSchedule.day(p.endDate)));
+    double work = 0, logged = 0;
+    for (final t in entries) {
+      if (t.classification == TripClassification.unclassified) {
+        return 'Review unclassified trips before saving.';
+      }
+      if (t.endOdometer > closing ||
+          (t.startOdometer > 0 && t.startOdometer < p.startOdometer)) {
+        return 'Check the odometer readings against your trips.';
+      }
+      work += t.businessDistanceKm;
+      logged += t.distanceKm;
+    }
+    if (logged > distance + 0.01 || work > distance) {
+      return 'Recorded travel exceeds the odometer distance.';
+    }
+    _storeSelectedPeriod(p.copyWith(
+        endDate: schedule.lastDay,
+        endOdometer: closing,
+        certifiedBusinessPercentage: 100 * work / distance,
+        certifiedAt: clock,
+        status: LogbookStatus.completedPendingReview));
+    return null;
+  }
+
   /// Spec #4 & #5: Activate 12-Week Logbook Period for Primary Vehicle
   /// Automatically latches starting odometer to first trip's startOdometer if trips exist.
   void startLogbookPeriod(
       {required DateTime startDate, double? startingOdometer}) {
     if (_primaryVehicle == null) return;
     final old = _primaryVehicle!;
+    if (_logbookPeriods.any(
+        (p) => p.vehicleId == old.id && p.status == LogbookStatus.inProgress)) {
+      return;
+    }
 
-    // Find any existing trips for this vehicle on or after the startDate to auto-latch start odometer
     final relevantTrips = _trips
         .where((t) =>
             t.vehicleId == old.id &&
@@ -1915,11 +2407,10 @@ class AppState extends ChangeNotifier {
         .toList()
       ..sort((a, b) => a.date.compareTo(b.date));
 
-    // Automated First Odometer Snapshot Latch
-    final latchedStartOdo =
-        (relevantTrips.isNotEmpty && relevantTrips.first.startOdometer > 0)
+    final latchedStartOdo = startingOdometer ??
+        ((relevantTrips.isNotEmpty && relevantTrips.first.startOdometer > 0)
             ? relevantTrips.first.startOdometer
-            : (startingOdometer ?? old.initialOdometer);
+            : old.initialOdometer);
 
     _primaryVehicle = old.copyWith(
       initialOdometer: latchedStartOdo,
@@ -1943,7 +2434,7 @@ class AppState extends ChangeNotifier {
       id: 'logbook_${old.id}_${startDate.millisecondsSinceEpoch}',
       vehicleId: old.id,
       startDate: startDate,
-      endDate: startDate.add(const Duration(days: 84)),
+      endDate: LogbookSchedule.day(startDate, 84),
       startOdometer: latchedStartOdo,
       status: LogbookStatus.inProgress,
       establishedFinancialYear: establishedFy,
@@ -1951,7 +2442,6 @@ class AppState extends ChangeNotifier {
     );
     _upsertLogbookPeriod(_activeLogbookPeriod!);
 
-    // Unvault fuel/running expenses that were safely held during CPK mode
     unvaultCpkFuelExpenses();
 
     notifyListeners();
@@ -1969,6 +2459,12 @@ class AppState extends ChangeNotifier {
   }) {
     final vId = vehicleId ?? _primaryVehicle?.id;
     if (vId == null) return null;
+    final existing = selectedLogbook;
+    if (existing?.vehicleId == vId &&
+        existing?.endOdometer != null &&
+        existing?.certifiedBusinessPercentage != null) {
+      return existing;
+    }
     final vehicle = _vehicles.firstWhere(
       (v) => v.id == vId,
       orElse: () => _primaryVehicle!,
@@ -1988,7 +2484,6 @@ class AppState extends ChangeNotifier {
         .toList()
       ..sort((a, b) => a.date.compareTo(b.date));
 
-    // Automated First/Last Odometer Snapshot Latch
     final latchedStartOdo =
         (periodTrips.isNotEmpty && periodTrips.first.startOdometer > 0)
             ? periodTrips.first.startOdometer
@@ -1997,7 +2492,6 @@ class AppState extends ChangeNotifier {
         ? periodTrips.last.endOdometer
         : getVehicleCurrentOdometer(vId);
 
-    // Calculate certified statutory business percentage
     final totalKm = periodTrips.fold(0.0, (sum, t) => sum + t.distanceKm);
     final businessKm = periodTrips
         .where((t) => t.isBusiness)
@@ -2027,7 +2521,6 @@ class AppState extends ChangeNotifier {
     _activeLogbookPeriod = completedPeriod;
     _upsertLogbookPeriod(completedPeriod);
 
-    // Latch closing odometer into AnnualVehicleOdometer for this financial year
     final targetFy = periodEngine.forDate(end).shortLabel;
     final existingAnnual = getAnnualOdometer(vId, targetFy);
     final updatedAnnual = (existingAnnual != null)
@@ -2071,7 +2564,14 @@ class AppState extends ChangeNotifier {
   }
 
   /// EVIDENCE GRAPH: Connect an expense (e.g. Bunnings/Fuel receipt) to a specific Trip
-  void linkExpenseToTrip({required String expenseId, required String tripId}) {
+  void linkExpenseToTrip({
+    required String expenseId,
+    required String tripId,
+    EvidenceLinkProvenance provenance = EvidenceLinkProvenance.confirmed,
+    EvidenceLinkKind linkKind = EvidenceLinkKind.deduction,
+    String? associationMethod,
+    double confidenceScore = 1.0,
+  }) {
     final target = _trips.where((t) => t.id == tripId && !t.isDeleted);
     final source = _expenses.where((e) => e.id == expenseId && !e.isDeleted);
     if (target.isEmpty ||
@@ -2080,64 +2580,118 @@ class AppState extends ChangeNotifier {
       return;
     }
     final expIndex = _expenses.indexWhere((e) => e.id == expenseId);
-    if (expIndex != -1) {
-      final oldExp = _expenses[expIndex];
-      // If previously linked to another trip, unlink from it first
+    final tripIndex = _trips.indexWhere((t) => t.id == tripId);
+    if (expIndex == -1 || tripIndex == -1) return;
+
+    final oldExp = _expenses[expIndex];
+
+    if (linkKind == EvidenceLinkKind.deduction) {
       if (oldExp.linkedTripId != null && oldExp.linkedTripId != tripId) {
         final prevTripIndex =
             _trips.indexWhere((t) => t.id == oldExp.linkedTripId);
         if (prevTripIndex != -1) {
-          final prevTrip = _trips[prevTripIndex];
-          _trips[prevTripIndex] = prevTrip.copyWith(
-            linkedExpenseIds: prevTrip.linkedExpenseIds
-                .where((id) => id != expenseId)
-                .toList(),
-          );
+          _trips[prevTripIndex] = EvidenceAutoMatchEngine.unlinkBidirectionally(
+            expense: oldExp,
+            trip: _trips[prevTripIndex],
+            linkKind: EvidenceLinkKind.deduction,
+          ).updatedTrip;
         }
       }
 
-      _expenses[expIndex] = oldExp.copyWith(linkedTripId: tripId);
+      final linked = EvidenceAutoMatchEngine.linkBidirectionally(
+        expense: oldExp,
+        trip: _trips[tripIndex],
+        provenance: provenance,
+        linkKind: EvidenceLinkKind.deduction,
+        associationMethod: associationMethod,
+        confidenceScore: confidenceScore,
+      );
+      _expenses[expIndex] = linked.updatedExpense;
+      _trips[tripIndex] = linked.updatedTrip;
       _storageService?.saveExpenses(_expenses);
+      _storageService?.saveTrips(_trips);
+    } else {
+      final linked = EvidenceAutoMatchEngine.linkBidirectionally(
+        expense: oldExp,
+        trip: _trips[tripIndex],
+        provenance: provenance,
+        linkKind: EvidenceLinkKind.corroboration,
+        associationMethod: associationMethod,
+        confidenceScore: confidenceScore,
+      );
+      _trips[tripIndex] = linked.updatedTrip;
+      _storageService?.saveTrips(_trips);
     }
 
-    final tripIndex = _trips.indexWhere((t) => t.id == tripId);
-    if (tripIndex != -1) {
-      final oldTrip = _trips[tripIndex];
-      if (!oldTrip.linkedExpenseIds.contains(expenseId)) {
-        _trips[tripIndex] = oldTrip.copyWith(
-          linkedExpenseIds: [...oldTrip.linkedExpenseIds, expenseId],
-        );
-        _storageService?.saveTrips(_trips);
-      }
-    }
     notifyListeners();
     _autoSyncInBackground();
   }
 
   /// EVIDENCE GRAPH: Disconnect an expense from a trip
-  void unlinkExpenseFromTrip({required String expenseId}) {
+  void unlinkExpenseFromTrip({
+    required String expenseId,
+    EvidenceLinkKind? linkKind,
+  }) {
     final expIndex = _expenses.indexWhere((e) => e.id == expenseId);
-    if (expIndex != -1) {
-      final oldExp = _expenses[expIndex];
-      final currentTripId = oldExp.linkedTripId;
-      _expenses[expIndex] = oldExp.copyWith(clearLinkedTripId: true);
-      _storageService?.saveExpenses(_expenses);
+    if (expIndex == -1) return;
 
+    final oldExp = _expenses[expIndex];
+    final shouldClearDeduction =
+        linkKind == null || linkKind == EvidenceLinkKind.deduction;
+    bool expensesChanged = false;
+    bool tripsChanged = false;
+
+    if (shouldClearDeduction) {
+      final currentTripId = oldExp.linkedTripId;
       if (currentTripId != null) {
         final tripIndex = _trips.indexWhere((t) => t.id == currentTripId);
         if (tripIndex != -1) {
-          final oldTrip = _trips[tripIndex];
-          _trips[tripIndex] = oldTrip.copyWith(
-            linkedExpenseIds: oldTrip.linkedExpenseIds
-                .where((id) => id != expenseId)
-                .toList(),
+          final unlinked = EvidenceAutoMatchEngine.unlinkBidirectionally(
+            expense: oldExp,
+            trip: _trips[tripIndex],
+            linkKind: linkKind,
           );
-          _storageService?.saveTrips(_trips);
+          _expenses[expIndex] = unlinked.updatedExpense;
+          _trips[tripIndex] = unlinked.updatedTrip;
+          expensesChanged = true;
+          tripsChanged = true;
+        } else {
+          _expenses[expIndex] = oldExp.copyWith(clearLinkedTripId: true);
+          expensesChanged = true;
+        }
+      } else {
+        _expenses[expIndex] = oldExp.copyWith(clearLinkedTripId: true);
+        expensesChanged = true;
+      }
+    }
+
+    if (linkKind == null || linkKind == EvidenceLinkKind.corroboration) {
+      for (var i = 0; i < _trips.length; i++) {
+        final trip = _trips[i];
+        final hasMatchingLink = trip.evidenceLinks.any((l) =>
+            l.expenseId == expenseId &&
+            (linkKind == null || l.linkKind == linkKind));
+        final hasStaleExpenseId =
+            linkKind == null && trip.linkedExpenseIds.contains(expenseId);
+        if (hasMatchingLink || hasStaleExpenseId) {
+          _trips[i] = EvidenceAutoMatchEngine.unlinkBidirectionally(
+            expense: _expenses[expIndex],
+            trip: trip,
+            linkKind: linkKind,
+          ).updatedTrip;
+          tripsChanged = true;
         }
       }
-      notifyListeners();
-      _autoSyncInBackground();
     }
+
+    if (expensesChanged) {
+      _storageService?.saveExpenses(_expenses);
+    }
+    if (tripsChanged) {
+      _storageService?.saveTrips(_trips);
+    }
+    notifyListeners();
+    _autoSyncInBackground();
   }
 
   Future<void> _adoptGuestReceipts(String account) async {
@@ -2179,7 +2733,6 @@ class AppState extends ChangeNotifier {
       List<Map<String, dynamic>> merge(
           List<Map<String, dynamic>> old, List<Map<String, dynamic>> incoming) {
         final byId = {for (final item in incoming) item['id'] as String: item};
-        // Existing records take precedence. Restoring the same archive is idempotent.
         for (final item in old) {
           byId[item['id'] as String] = item;
         }
@@ -2347,6 +2900,7 @@ class AppState extends ChangeNotifier {
         ..clear()
         ..addAll(next);
       _rebuildExpenseLinks();
+      _autoLinkCorroborationForExpense(expense, persist: false);
       await _storageService?.saveTrips(_trips);
       notifyListeners();
       _autoSyncInBackground();
@@ -2354,6 +2908,88 @@ class AppState extends ChangeNotifier {
       _savingWorkflow = false;
       _workflowSaveGate = null;
       workflowGate.complete();
+    }
+  }
+
+  void _autoLinkCorroborationForExpense(
+    VehicleExpense expense, {
+    bool persist = true,
+  }) {
+    if (expense.isDeleted || expense.isVaultOnly) return;
+    final match = EvidenceAutoMatchEngine.findBestCorroboratingTrip(
+      expense: expense,
+      candidateTrips: _trips,
+      receiptLatitude: expense.captureLatitude,
+      receiptLongitude: expense.captureLongitude,
+    );
+    if (match == null) return;
+    final tripIndex = _trips.indexWhere((t) => t.id == match.trip.id);
+    if (tripIndex == -1) return;
+    final targetTrip = _trips[tripIndex];
+    final hasConfirmed = targetTrip.evidenceLinks.any((l) =>
+        l.expenseId == expense.id &&
+        l.linkKind == EvidenceLinkKind.corroboration &&
+        l.provenance == EvidenceLinkProvenance.confirmed);
+    if (hasConfirmed) return;
+
+    final linked = EvidenceAutoMatchEngine.linkBidirectionally(
+      expense: expense,
+      trip: targetTrip,
+      linkKind: EvidenceLinkKind.corroboration,
+      provenance: EvidenceLinkProvenance.inferred,
+      associationMethod: match.associationMethod,
+      confidenceScore: match.confidenceScore,
+    );
+    _trips[tripIndex] = linked.updatedTrip;
+    if (persist) {
+      _storageService?.saveTrips(_trips);
+    }
+  }
+
+  void _autoLinkCorroborationForTrip(
+    Trip trip, {
+    bool persist = true,
+  }) {
+    if (trip.isDeleted || trip.classification == TripClassification.personal) {
+      return;
+    }
+    final tripIndex = _trips.indexWhere((t) => t.id == trip.id);
+    if (tripIndex == -1) return;
+
+    var updatedTrip = _trips[tripIndex];
+    var changed = false;
+    for (final e in _expenses) {
+      if (e.isDeleted || e.isVaultOnly) continue;
+      final hasConfirmed = updatedTrip.evidenceLinks.any((l) =>
+          l.expenseId == e.id &&
+          l.linkKind == EvidenceLinkKind.corroboration &&
+          l.provenance == EvidenceLinkProvenance.confirmed);
+      if (hasConfirmed) continue;
+
+      final match = EvidenceAutoMatchEngine.findBestCorroboratingTrip(
+        expense: e,
+        candidateTrips: [updatedTrip],
+        receiptLatitude: e.captureLatitude,
+        receiptLongitude: e.captureLongitude,
+      );
+      if (match == null) continue;
+
+      updatedTrip = EvidenceAutoMatchEngine.linkBidirectionally(
+        expense: e,
+        trip: updatedTrip,
+        linkKind: EvidenceLinkKind.corroboration,
+        provenance: EvidenceLinkProvenance.inferred,
+        associationMethod: match.associationMethod,
+        confidenceScore: match.confidenceScore,
+      ).updatedTrip;
+      changed = true;
+    }
+
+    if (changed) {
+      _trips[tripIndex] = updatedTrip;
+      if (persist) {
+        _storageService?.saveTrips(_trips);
+      }
     }
   }
 
@@ -2366,20 +3002,20 @@ class AppState extends ChangeNotifier {
     _expenses.add(expense);
     _storageService?.saveExpenses(_expenses);
 
-    // If expense was created with a linkedTripId, update that trip's linkedExpenseIds
     if (expense.linkedTripId != null) {
       final tripIndex = _trips.indexWhere((t) => t.id == expense.linkedTripId);
       if (tripIndex != -1) {
-        final trip = _trips[tripIndex];
-        if (!trip.linkedExpenseIds.contains(expense.id)) {
-          _trips[tripIndex] = trip.copyWith(
-            linkedExpenseIds: [...trip.linkedExpenseIds, expense.id],
-          );
-          _storageService?.saveTrips(_trips);
-        }
+        final linked = EvidenceAutoMatchEngine.linkBidirectionally(
+          expense: expense,
+          trip: _trips[tripIndex],
+          provenance: EvidenceLinkProvenance.confirmed,
+        );
+        _trips[tripIndex] = linked.updatedTrip;
+        _storageService?.saveTrips(_trips);
       }
     }
 
+    _autoLinkCorroborationForExpense(expense);
     notifyListeners();
     _autoSyncInBackground();
   }
@@ -2388,53 +3024,62 @@ class AppState extends ChangeNotifier {
     final idx = _expenses.indexWhere((e) => e.id == expense.id);
     if (idx != -1) {
       final oldExp = _expenses[idx];
-      // If linkedTripId changed, clean up previous trip link and add to new
       if (oldExp.linkedTripId != expense.linkedTripId) {
+        bool tripsChanged = false;
         if (oldExp.linkedTripId != null) {
           final prevTripIndex =
               _trips.indexWhere((t) => t.id == oldExp.linkedTripId);
           if (prevTripIndex != -1) {
-            final prevTrip = _trips[prevTripIndex];
-            _trips[prevTripIndex] = prevTrip.copyWith(
-              linkedExpenseIds: prevTrip.linkedExpenseIds
-                  .where((id) => id != expense.id)
-                  .toList(),
-            );
-            _storageService?.saveTrips(_trips);
+            _trips[prevTripIndex] =
+                EvidenceAutoMatchEngine.unlinkBidirectionally(
+              expense: oldExp,
+              trip: _trips[prevTripIndex],
+              linkKind: EvidenceLinkKind.deduction,
+            ).updatedTrip;
+            tripsChanged = true;
           }
         }
         if (expense.linkedTripId != null) {
           final nextTripIndex =
               _trips.indexWhere((t) => t.id == expense.linkedTripId);
           if (nextTripIndex != -1) {
-            final nextTrip = _trips[nextTripIndex];
-            if (!nextTrip.linkedExpenseIds.contains(expense.id)) {
-              _trips[nextTripIndex] = nextTrip.copyWith(
-                linkedExpenseIds: [...nextTrip.linkedExpenseIds, expense.id],
-              );
-              _storageService?.saveTrips(_trips);
-            }
+            _trips[nextTripIndex] = EvidenceAutoMatchEngine.linkBidirectionally(
+              expense: expense,
+              trip: _trips[nextTripIndex],
+              provenance: EvidenceLinkProvenance.confirmed,
+            ).updatedTrip;
+            tripsChanged = true;
           }
+        }
+        if (tripsChanged) {
+          _storageService?.saveTrips(_trips);
         }
       }
 
       _expenses[idx] = expense;
       _storageService?.saveExpenses(_expenses);
+      _autoLinkCorroborationForExpense(expense);
       notifyListeners();
       _autoSyncInBackground();
     }
   }
 
-  /// EVIDENCE GRAPH CASCADE: Delete an expense and remove it from any trip's `linkedExpenseIds`.
+  /// EVIDENCE GRAPH CASCADE: Delete an expense and remove it from any trip's `linkedExpenseIds` and `evidenceLinks`.
   void deleteExpense(String expenseId) {
-    // 1. Remove expenseId from any trip's linkedExpenseIds
     bool tripsChanged = false;
     for (int i = 0; i < _trips.length; i++) {
-      if (_trips[i].linkedExpenseIds.contains(expenseId)) {
+      final hasLinkedId = _trips[i].linkedExpenseIds.contains(expenseId);
+      final hasEvidenceLink =
+          _trips[i].evidenceLinks.any((l) => l.expenseId == expenseId);
+      if (hasLinkedId || hasEvidenceLink) {
         _trips[i] = _trips[i].copyWith(
           linkedExpenseIds: _trips[i]
               .linkedExpenseIds
               .where((id) => id != expenseId)
+              .toList(),
+          evidenceLinks: _trips[i]
+              .evidenceLinks
+              .where((l) => l.expenseId != expenseId)
               .toList(),
         );
         tripsChanged = true;
@@ -2444,7 +3089,6 @@ class AppState extends ChangeNotifier {
       _storageService?.saveTrips(_trips);
     }
 
-    // 2. Remove expense from _expenses
     final expIdx = _expenses.indexWhere((e) => e.id == expenseId);
     if (expIdx != -1) {
       _expenses.removeAt(expIdx);
@@ -2524,7 +3168,6 @@ class AppState extends ChangeNotifier {
     final start = _primaryVehicle?.logbookStartDate;
     if (start == null) return false;
     final end = start.add(const Duration(days: 84));
-    // Check if 30 June falls strictly between start and end
     final june30Current = DateTime(start.year, 6, 30, 23, 59, 59);
     final june30Next = DateTime(start.year + 1, 6, 30, 23, 59, 59);
 
@@ -2647,6 +3290,7 @@ class AppState extends ChangeNotifier {
         purpose: newPurpose,
         classification: TripClassification.business,
       );
+      _autoLinkCorroborationForTrip(_trips[idx], persist: false);
       _storageService?.saveTrips(_trips);
       notifyListeners();
       _autoSyncInBackground();
@@ -2658,9 +3302,12 @@ class AppState extends ChangeNotifier {
     required List<String> tripIds,
     String? defaultPurpose,
     String? jobReference,
+    bool? bulkyToolsCarried,
+    Map<String, dynamic>? reviewMetadata,
   }) {
     if (tripIds.isEmpty) return;
     bool changed = false;
+    final confirmedAt = DateTime.now().toIso8601String();
 
     for (int i = 0; i < _trips.length; i++) {
       final t = _trips[i];
@@ -2672,11 +3319,20 @@ class AppState extends ChangeNotifier {
                     ? t.purpose
                     : 'Client Site Visit');
 
+        final mergedReview = <String, dynamic>{
+          ...t.review,
+          'userConfirmedAt': confirmedAt,
+          if (bulkyToolsCarried != null) 'bulkyToolsCarried': bulkyToolsCarried,
+          if (reviewMetadata != null) ...reviewMetadata,
+        };
+
         _trips[i] = t.copyWith(
           classification: TripClassification.business,
           purpose: assignedPurpose,
           jobReference: jobReference ?? t.jobReference,
+          review: mergedReview,
         );
+        _autoLinkCorroborationForTrip(_trips[i], persist: false);
         changed = true;
       }
     }
@@ -2693,6 +3349,7 @@ class AppState extends ChangeNotifier {
     final idx = _trips.indexWhere((t) => t.id == tripId);
     if (idx != -1) {
       _trips[idx] = _trips[idx].copyWith(jobReference: jobReference);
+      _autoLinkCorroborationForTrip(_trips[idx], persist: false);
       _storageService?.saveTrips(_trips);
       notifyListeners();
       _autoSyncInBackground();
@@ -2739,6 +3396,7 @@ class AppState extends ChangeNotifier {
     return TaxCalculatorService.evaluateSummary(
       trips: scopedTrips,
       expenses: scopedExpenses,
+      logbookWorkUse: savedWorkUseFor(vehicleId, targetFy),
       taxRule: activeTaxRule,
     );
   }
@@ -2763,30 +3421,15 @@ class AppState extends ChangeNotifier {
             (e.receiptPath?.trim().isNotEmpty ?? false) &&
             e.receiptAudit?.reviewStatus == ReceiptReviewStatus.confirmed);
 
-    // =========================================================================
-    // DETERMINISTIC AUDIT READINESS FORMULA (4 Pillars = 100% Exact)
-    // Pillar 1: Vehicle Configuration (25%)
-    // Pillar 2: ATO Strategy Selected (25%)
-    // Pillar 3: Contemporary Travel Basis Established (25%)
-    // Pillar 4: Records Substantiated & Verified (25%)
-    // =========================================================================
     int score = 0;
 
-    // Pillar 1: Vehicle Profile Configured
     if (hasVeh) score += 25;
 
-    // Pillar 2: ATO Tax Method Assigned
     if (hasTaxMethod) score += 25;
 
-    // Pillar 3: Contemporary Travel Basis Established
-    // CPK requires actual recorded drive logs (totalTrips > 0)
-    // Logbook requires valid opening odometer reading (hasOdo)
     final bool hasBasis = isLogbook ? hasOdo : (totalTrips > 0);
     if (hasBasis) score += 25;
 
-    // Pillar 4: Substantiation & Compliance Verification
-    // CPK: All logged trips must be classified as business with valid purpose
-    // Logbook: All logged trips classified AND receipts backed up with verified review
     if (totalTrips > 0) {
       if (isLogbook) {
         if (missingTrips.isEmpty && receiptsBackedUp) {
@@ -2796,7 +3439,6 @@ class AppState extends ChangeNotifier {
           score += (tripRatio * (receiptsBackedUp ? 25 : 12.5)).round();
         }
       } else {
-        // CPK Method
         if (missingTrips.isEmpty) {
           score += 25;
         } else {
@@ -2841,7 +3483,6 @@ class AppState extends ChangeNotifier {
     int streak = 0;
     DateTime checkDate = todayDate;
 
-    // If no activity today, check if streak holds from yesterday
     if (!activityDates.contains(checkDate)) {
       checkDate = checkDate.subtract(const Duration(days: 1));
       if (!activityDates.contains(checkDate)) return 0;
@@ -2860,7 +3501,6 @@ class AppState extends ChangeNotifier {
 
   /// Trigger Zero-Knowledge Cloud Sync to Supabase
   Future<SyncResult> triggerSyncToCloud() async {
-    // Strictly gate on authentication to prevent unauthenticated hits to Supabase REST endpoints
     if (!isAuthenticated || currentUser == null) {
       final res = SyncResult(
         success: false,
@@ -2915,6 +3555,14 @@ class AppState extends ChangeNotifier {
           requireAuth: true,
         ));
       }
+      if (_trips.any((t) => !t.isDeleted && t.evidenceLinks.isNotEmpty)) {
+        results.add(await _syncEngine.syncEvidenceLinksToCloud(
+          trips: _trips,
+          userToken: currentAccessToken,
+          userId: _currentUser?.id,
+          requireAuth: true,
+        ));
+      }
       final failures = results.where((r) => !r.success).toList();
       final res = SyncResult(
           success: failures.isEmpty,
@@ -2951,6 +3599,33 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  List<TripEvidenceLink> _mergeEvidenceLinks({
+    required List<TripEvidenceLink> localLinks,
+    required List<TripEvidenceLink> cloudLinks,
+  }) {
+    final merged = <String, TripEvidenceLink>{};
+    String linkKey(TripEvidenceLink l) =>
+        '${l.tripId}:${l.expenseId ?? ''}:${l.linkKind.name}';
+
+    for (final link in cloudLinks) {
+      merged[linkKey(link)] = link;
+    }
+    for (final local in localLinks) {
+      final key = linkKey(local);
+      final existing = merged[key];
+      if (existing == null) {
+        merged[key] = local;
+      } else if (local.provenance == EvidenceLinkProvenance.confirmed &&
+          existing.provenance != EvidenceLinkProvenance.confirmed) {
+        merged[key] = local;
+      } else if (local.provenance == existing.provenance &&
+          local.linkedAt.isAfter(existing.linkedAt)) {
+        merged[key] = local;
+      }
+    }
+    return merged.values.toList();
+  }
+
   /// RESTORE FROM CLOUD: Pulls vehicles, trips, and expenses back into state and local storage
   /// Essential for disaster recovery / app reinstall.
   Future<CloudRestoreResult> restoreFromCloud() async {
@@ -2970,7 +3645,6 @@ class AppState extends ChangeNotifier {
         expenses: [],
         errorMessage: 'Restore cancelled because the session changed.');
     if (!isCurrent()) return superseded();
-    // Strictly gate on authentication to prevent unauthenticated hits to Supabase REST endpoints
     if (!isAuthenticated || currentUser == null) {
       final res = CloudRestoreResult(
         success: false,
@@ -3013,7 +3687,6 @@ class AppState extends ChangeNotifier {
           result.expenses.isNotEmpty ||
           result.jobSites.isNotEmpty) {
         if (result.vehicles.isNotEmpty) {
-          // Non-destructive merge: preserve local vehicles while merging cloud updates
           for (final cloudVehicle in result.vehicles) {
             final idx = _vehicles.indexWhere((v) => v.id == cloudVehicle.id);
             if (idx != -1) {
@@ -3034,11 +3707,15 @@ class AppState extends ChangeNotifier {
           _storageService?.savePrimaryVehicleId(_primaryVehicle!.id);
         }
         if (result.trips.isNotEmpty) {
-          // Non-destructive merge: preserve un-synced offline trips created locally
           for (final cloudTrip in result.trips) {
             final idx = _trips.indexWhere((t) => t.id == cloudTrip.id);
             if (idx != -1) {
-              _trips[idx] = cloudTrip;
+              _trips[idx] = cloudTrip.copyWith(
+                evidenceLinks: _mergeEvidenceLinks(
+                  localLinks: _trips[idx].evidenceLinks,
+                  cloudLinks: cloudTrip.evidenceLinks,
+                ),
+              );
             } else {
               _trips.add(cloudTrip);
             }
@@ -3047,7 +3724,6 @@ class AppState extends ChangeNotifier {
           _storageService?.saveTrips(_trips);
         }
         if (result.expenses.isNotEmpty) {
-          // Non-destructive merge: preserve un-synced offline receipts
           for (final cloudExp in result.expenses) {
             final idx = _expenses.indexWhere((e) => e.id == cloudExp.id);
             if (idx != -1) {
@@ -3063,7 +3739,6 @@ class AppState extends ChangeNotifier {
         await _storageService?.saveTrips(_trips);
         if (!isCurrent()) return superseded();
         if (result.jobSites.isNotEmpty) {
-          // Non-destructive merge: preserve locally created JobSites
           for (final cloudSite in result.jobSites) {
             final idx = _jobSites.indexWhere((s) => s.id == cloudSite.id);
             if (idx != -1) {
@@ -3129,7 +3804,6 @@ class AppState extends ChangeNotifier {
         _isGuestMode = false;
         unawaited(_storageService?.setGuestMode(false));
         notifyListeners();
-        // Non-destructive adoption: immediately upload local guest data to cloud
         if (_primaryVehicle != null) {
           triggerSyncToCloud().catchError((e) {
             debugPrint('[AppState] Auto-sync on Apple sign-in warning: $e');
@@ -3175,7 +3849,6 @@ class AppState extends ChangeNotifier {
         _isGuestMode = false;
         unawaited(_storageService?.setGuestMode(false));
         notifyListeners();
-        // Non-destructive adoption: immediately upload local guest data to cloud
         if (_primaryVehicle != null) {
           triggerSyncToCloud().catchError((e) {
             debugPrint('[AppState] Auto-sync on Google sign-in warning: $e');
@@ -3212,7 +3885,6 @@ class AppState extends ChangeNotifier {
     await _backupRestoreGate?.future;
     await _workflowSaveGate?.future;
     try {
-      // Pre-flight: If user chose full wipe, attempt a cloud push first to ensure zero data loss
       if (wipeLocalData && _primaryVehicle != null && hasUnsyncedChanges) {
         try {
           await triggerSyncToCloud();
@@ -3250,12 +3922,10 @@ class AppState extends ChangeNotifier {
         }
         _isGuestMode = false;
       } else {
-        // If data kept on device storage, switch to clean guest mode
         _isGuestMode = true;
         await _storageService?.setGuestMode(true);
       }
 
-      // Zero out in-memory local data on sign out to prevent cross-session persistence
       _primaryVehicle = null;
       _vehicles.clear();
       _trips.clear();
@@ -3310,7 +3980,6 @@ class AppState extends ChangeNotifier {
             '[KiloClaim Security] Error clearing evidence vault during account deletion: $e');
       }
 
-      // Zero out in-memory local data
       _primaryVehicle = null;
       _vehicles.clear();
       _trips.clear();
@@ -3326,10 +3995,8 @@ class AppState extends ChangeNotifier {
       _lastTrackingHeartbeatAt = null;
       _isGuestMode = false;
 
-      // In-Memory Auth Zeroization
       _currentUser = null;
 
-      // Instant Reactive Navigation Trigger to reset to clean onboarding state
       notifyListeners();
       return true;
     } finally {
@@ -3362,7 +4029,6 @@ class AppState extends ChangeNotifier {
           '[KiloClaim Security] Error clearing evidence vault during data reset: $e');
     }
 
-    // Zero out in-memory local data
     _primaryVehicle = null;
     _vehicles.clear();
     _trips.clear();
@@ -3377,10 +4043,8 @@ class AppState extends ChangeNotifier {
     _lastSyncedAt = null;
     _lastTrackingHeartbeatAt = null;
 
-    // In-Memory Auth Zeroization
     _currentUser = null;
 
-    // Instant Reactive Navigation Trigger to reset to clean onboarding state
     _accountTransitionInProgress = false;
     notifyListeners();
   }
@@ -3395,6 +4059,8 @@ class AppState extends ChangeNotifier {
       _trips.insert(0, result.primaryTrip);
     }
     _trips.insert(idx != -1 ? idx + 1 : 1, result.secondaryTrip);
+    _autoLinkCorroborationForTrip(result.primaryTrip, persist: false);
+    _autoLinkCorroborationForTrip(result.secondaryTrip, persist: false);
     _storageService?.saveTrips(_trips);
     notifyListeners();
   }
@@ -3418,9 +4084,11 @@ class AppState extends ChangeNotifier {
     final ids = chain.map((t) => t.id).toSet();
     _trips.removeWhere((t) => ids.contains(t.id));
     _trips.insert(0, combined);
+    _autoLinkCorroborationForTrip(combined, persist: false);
     _storageService?.saveTrips(_trips);
     notifyListeners();
-    return combined;
+    return _trips.firstWhere((t) => t.id == combined.id,
+        orElse: () => combined);
   }
 
   /// Returns privacy-redacted trips (Stealth Personal Mode) for safe sharing/export.
@@ -3478,8 +4146,7 @@ class AppState extends ChangeNotifier {
   ) {
     final sortedTrips = List<Trip>.from(vehicleTrips)
       ..sort((a, b) => a.date.compareTo(b.date));
-    final tripsWithOdo =
-        sortedTrips.where((t) => t.endOdometer > 0.0).toList();
+    final tripsWithOdo = sortedTrips.where((t) => t.endOdometer > 0.0).toList();
     final vehicleAnnuals =
         _annualOdometers.where((a) => a.vehicleId == vehicle.id).toList();
     final vehiclePeriods =
@@ -3626,7 +4293,9 @@ class AppState extends ChangeNotifier {
         );
     final vehicleTrips = _primaryVehicle == null
         ? const <Trip>[]
-        : _trips.where((t) => t.vehicleId == vehicle.id && !t.isDeleted).toList();
+        : _trips
+            .where((t) => t.vehicleId == vehicle.id && !t.isDeleted)
+            .toList();
     final vehicleExpenses = _primaryVehicle == null
         ? const <VehicleExpense>[]
         : _expenses
@@ -3664,9 +4333,12 @@ class AppState extends ChangeNotifier {
       now: effectiveNow,
       lastHeartbeatAt: lastTrackingHeartbeatAt,
       platform: resolveWatchdogPlatform(),
-      hasBackgroundPermission:
-          _locationPermissionStatus == AppLocationPermissionStatus.grantedBackground,
-      isBatteryOptimizationExempt: true,
+      hasBackgroundPermission: _locationPermissionStatus ==
+          AppLocationPermissionStatus.grantedBackground,
+      isBatteryOptimizationExempt: _isBatteryOptimizationExempt,
+      isLowPowerModeActive: _isLowPowerModeActive,
+      isPreciseLocationEnabled: _isPreciseLocationEnabled,
+      isMotionAuthorized: _isMotionAuthorized,
       recentTrips: vehicleTrips,
     );
 

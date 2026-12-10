@@ -26,7 +26,6 @@ class AustralianTaxValidator {
       return false;
     }
 
-    // Strip any non-digit characters (spaces, hyphens, prefixes like "ABN")
     final digitsOnly = rawAbn.replaceAll(RegExp(r'\D'), '');
 
     if (digitsOnly.length != 11) {
@@ -35,7 +34,6 @@ class AustralianTaxValidator {
 
     final digits = digitsOnly.split('').map(int.parse).toList();
 
-    // Subtract 1 from the first digit
     digits[0] -= 1;
 
     var sum = 0;
@@ -60,10 +58,8 @@ class AustralianTaxValidator {
 
     if (cleaned.length != 11) return null;
 
-    // Check if already valid
     if (isValidAbn(cleaned)) return cleaned;
 
-    // Direct character substitution map for high-frequency OCR confusions
     final substitutions = <int, List<String>>{};
     for (var i = 0; i < 11; i++) {
       final ch = cleaned[i].toUpperCase();
@@ -109,14 +105,12 @@ class AustralianTaxValidator {
     }
 
     if (substitutions.isEmpty) {
-      // If all are digits but mod89 failed, check single-digit error (Hamming distance 1)
       if (RegExp(r'^\d{11}$').hasMatch(cleaned)) {
         return _searchSingleDigitCorrection(cleaned);
       }
       return null;
     }
 
-    // Replace characters with top candidate digits
     final chars = cleaned.toUpperCase().split('');
     for (final entry in substitutions.entries) {
       chars[entry.key] = entry.value.first;
@@ -126,7 +120,6 @@ class AustralianTaxValidator {
       return candidate;
     }
 
-    // If still failing, check single-digit error on candidate
     if (RegExp(r'^\d{11}$').hasMatch(candidate)) {
       return _searchSingleDigitCorrection(candidate);
     }
@@ -135,7 +128,6 @@ class AustralianTaxValidator {
   }
 
   static String? _searchSingleDigitCorrection(String elevenDigits) {
-    // If only 1 digit was corrupted (e.g. 3 vs 8, 5 vs 6, 0 vs 8)
     const confusionPairs = {
       '0': ['8', '6', '9'],
       '1': ['7'],

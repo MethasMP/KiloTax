@@ -69,3 +69,6 @@ app.*.map.json
 # Local agent audit and brainstorm artifacts
 .audit/
 .superpowers/
+
+# Local MCP config (contains personal access tokens)
+.mcp.json

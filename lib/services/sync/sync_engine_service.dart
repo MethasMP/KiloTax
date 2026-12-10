@@ -17,6 +17,7 @@ class SyncResult {
   final int syncedExpenses;
   final int rejectedOrIgnored;
   final String? errorMessage;
+  final List<String> warnings;
 
   SyncResult({
     required this.success,
@@ -24,6 +25,7 @@ class SyncResult {
     required this.syncedExpenses,
     required this.rejectedOrIgnored,
     this.errorMessage,
+    this.warnings = const [],
   });
 }
 
@@ -117,8 +119,6 @@ class SyncEngineService {
 
     try {
       final headers = _buildHeaders(effectiveUserToken);
-      // The deployed vehicles FK references profiles, not auth.users directly.
-      // Ignore duplicates so syncing never overwrites a user's existing profile.
       if (effectiveUserId != null) {
         final profileRes = await _httpClient.post(
             Uri.parse('$supabaseUrl/rest/v1/profiles?on_conflict=id'),
@@ -142,12 +142,11 @@ class SyncEngineService {
                   'profiles sync failed (HTTP ${profileRes.statusCode}).');
         }
       }
-      // Sync ALL non-deleted trips (both business and personal) so continuous odometer
-      // and statutory business use percentage are strictly preserved on cloud restore.
       final eligibleTrips = trips
           .where((t) => !t.isDeleted && t.vehicleId == vehicle.id)
           .toList();
       final ignoredCount = trips.length - eligibleTrips.length;
+      final telemetryWarnings = _detectTripTelemetryWarnings(eligibleTrips);
       final eligibleExpenses = expenses
           .where((e) => !e.isDeleted && e.vehicleId == vehicle.id)
           .toList();
@@ -190,7 +189,6 @@ class SyncEngineService {
         }
       }
 
-      // Ensure Vehicle exists in Cloud (FK Dependency)
       final vehicleUri =
           Uri.parse('$supabaseUrl/rest/v1/vehicles?on_conflict=id');
       final vehicleDedupId =
@@ -250,14 +248,13 @@ class SyncEngineService {
             'vehicle_id': cloudId(vehicle.id, effectiveUserId),
             'date': t.date.toIso8601String(),
             'distance_km': t.distanceKm,
-            // Mask personal details for privacy while preserving statutory odometer
             'purpose': isBiz ? t.purpose : 'Personal',
             'start_odometer': t.startOdometer,
             'end_odometer': t.endOdometer,
             'classification': t.classification.name,
             'job_id': t.jobId,
             'job_reference': isBiz ? t.jobReference : null,
-            'review': t.review,
+            'review': {...t.review, if (t.recordedEndDate != null) 'journeyEndDate': t.recordedEndDate!.toIso8601String().split('T').first},
             'origin_address': isBiz
                 ? t.originAddress
                 : (t.originAddress != null && t.originAddress!.isNotEmpty
@@ -303,7 +300,6 @@ class SyncEngineService {
           String? cloudReceiptPath = e.receiptPath;
           String? computedSha256 = e.sha256Hash;
 
-          // If local receipt file exists on disk, upload binary to Supabase Storage and compute SHA-256
           if (cloudReceiptPath != null && cloudReceiptPath.isNotEmpty) {
             final localFile = File(cloudReceiptPath);
             if (localFile.existsSync()) {
@@ -405,18 +401,20 @@ class SyncEngineService {
           });
         }
 
-        final expUri =
-            Uri.parse('$supabaseUrl/rest/v1/expenses?on_conflict=id');
-        final expRes = await _httpClient.post(
-          expUri,
-          headers: headers,
-          body: jsonEncode(expensePayloads),
-        );
+        if (expensePayloads.isNotEmpty) {
+          final expUri =
+              Uri.parse('$supabaseUrl/rest/v1/expenses?on_conflict=id');
+          final expRes = await _httpClient.post(
+            expUri,
+            headers: headers,
+            body: jsonEncode(expensePayloads),
+          );
 
-        if (expRes.statusCode >= 200 && expRes.statusCode < 300) {
-          syncedExpenseCount = expensePayloads.length;
-        } else {
-          failures.add('expenses sync failed (HTTP ${expRes.statusCode}).');
+          if (expRes.statusCode >= 200 && expRes.statusCode < 300) {
+            syncedExpenseCount = expensePayloads.length;
+          } else {
+            failures.add('expenses sync failed (HTTP ${expRes.statusCode}).');
+          }
         }
       }
 
@@ -426,6 +424,7 @@ class SyncEngineService {
         syncedTrips: syncedTripCount,
         syncedExpenses: syncedExpenseCount,
         rejectedOrIgnored: ignoredCount,
+        warnings: telemetryWarnings,
       );
     } catch (e) {
       return SyncResult(
@@ -436,6 +435,37 @@ class SyncEngineService {
         errorMessage: e.toString(),
       );
     }
+  }
+
+  /// Detects GPS/BLE telemetry dropouts and odometer/continuity anomalies
+  /// in [trips] without blocking offline-to-cloud backup.
+  List<String> _detectTripTelemetryWarnings(List<Trip> trips) {
+    if (trips.isEmpty) return const [];
+    final warnings = <String>[];
+    final sorted = [...trips]..sort((a, b) => a.date.compareTo(b.date));
+
+    for (var i = 0; i < sorted.length; i++) {
+      final t = sorted[i];
+      if (t.distanceKm <= 0) {
+        warnings.add(
+          'Trip ${t.id} has zero or negative distance (${t.distanceKm} km); possible GPS/BLE dropout.',
+        );
+      }
+      if (t.endOdometer < t.startOdometer) {
+        warnings.add(
+          'Trip ${t.id} has inverted odometer readings (${t.startOdometer} -> ${t.endOdometer}).',
+        );
+      }
+      if (i > 0) {
+        final prev = sorted[i - 1];
+        if (t.startOdometer < prev.endOdometer) {
+          warnings.add(
+            'Trip ${t.id} has odometer continuity regression (${t.startOdometer} < ${prev.endOdometer} from trip ${prev.id}).',
+          );
+        }
+      }
+    }
+    return warnings;
   }
 
   /// EVIDENCE GRAPH: Sync JobSites (POIs) to Supabase Cloud
@@ -519,6 +549,144 @@ class SyncEngineService {
         rejectedOrIgnored: jobSites.length,
         errorMessage: e.toString(),
       );
+    }
+  }
+
+  /// EVIDENCE GRAPH: Sync TripEvidenceLinks to Supabase Cloud
+  /// Conforms to `public.trip_evidence_links` table with non-blocking failure handling.
+  Future<SyncResult> syncEvidenceLinksToCloud({
+    required List<Trip> trips,
+    String? userToken,
+    String? userId,
+    bool requireAuth = false,
+  }) async {
+    final effectiveUserId = userId ?? currentUser?.id;
+    final effectiveUserToken = userToken ?? currentAccessToken;
+
+    if (requireAuth &&
+        (!isAuthenticated ||
+            (currentUser == null && currentAccessToken == null)) &&
+        effectiveUserId == null) {
+      return SyncResult(
+        success: false,
+        syncedTrips: 0,
+        syncedExpenses: 0,
+        rejectedOrIgnored: 0,
+        errorMessage: 'User is not authenticated. Evidence links sync aborted.',
+      );
+    }
+
+    final payloads = <Map<String, dynamic>>[];
+    for (final trip in trips) {
+      if (trip.isDeleted) continue;
+      for (final link in trip.evidenceLinks) {
+        final rawTripId = link.tripId.isNotEmpty ? link.tripId : trip.id;
+        payloads.add({
+          'id': cloudId(link.id, effectiveUserId),
+          if (effectiveUserId != null) 'user_id': effectiveUserId,
+          'trip_id': cloudId(rawTripId, effectiveUserId),
+          'job_site_id':
+              link.jobSiteId != null && link.jobSiteId!.isNotEmpty
+                  ? cloudId(link.jobSiteId!, effectiveUserId)
+                  : null,
+          'expense_id':
+              link.expenseId != null && link.expenseId!.isNotEmpty
+                  ? cloudId(link.expenseId!, effectiveUserId)
+                  : null,
+          'evidence_id':
+              link.evidenceId != null && link.evidenceId!.isNotEmpty
+                  ? cloudId(link.evidenceId!, effectiveUserId)
+                  : null,
+          'confidence_score': link.confidenceScore,
+          'association_method': link.associationMethod,
+          'linked_at': link.linkedAt.toIso8601String(),
+        });
+      }
+    }
+
+    if (payloads.isEmpty) {
+      return SyncResult(
+        success: true,
+        syncedTrips: 0,
+        syncedExpenses: 0,
+        rejectedOrIgnored: 0,
+      );
+    }
+
+    try {
+      final headers = _buildHeaders(effectiveUserToken);
+      final uri = Uri.parse(
+          '$supabaseUrl/rest/v1/trip_evidence_links?on_conflict=id');
+      final res = await _httpClient.post(
+        uri,
+        headers: headers,
+        body: jsonEncode(payloads),
+      );
+
+      final isSuccess = res.statusCode >= 200 && res.statusCode < 300;
+      return SyncResult(
+        success: isSuccess,
+        syncedTrips: 0,
+        syncedExpenses: isSuccess ? payloads.length : 0,
+        rejectedOrIgnored: isSuccess ? 0 : payloads.length,
+        errorMessage: isSuccess
+            ? null
+            : 'Supabase returned HTTP ${res.statusCode}: ${res.body}',
+      );
+    } catch (e, stack) {
+      debugPrint(
+          '[SyncEngine] Non-blocking error syncing evidence links: $e\n$stack');
+      return SyncResult(
+        success: false,
+        syncedTrips: 0,
+        syncedExpenses: 0,
+        rejectedOrIgnored: payloads.length,
+        errorMessage: e.toString(),
+      );
+    }
+  }
+
+  /// EVIDENCE GRAPH: Pull TripEvidenceLinks from Supabase Cloud
+  /// Queries `public.trip_evidence_links` and returns an empty list on error.
+  Future<List<TripEvidenceLink>> pullEvidenceLinksFromCloud({
+    String? userToken,
+    String? userId,
+  }) async {
+    final effectiveUserId = userId ?? currentUser?.id;
+    final effectiveUserToken = userToken ?? currentAccessToken;
+
+    try {
+      final headers = _buildHeaders(effectiveUserToken);
+      final userFilter =
+          effectiveUserId != null ? '&user_id=eq.$effectiveUserId' : '';
+      final uri = Uri.parse(
+          '$supabaseUrl/rest/v1/trip_evidence_links?select=*$userFilter&order=linked_at.asc');
+      final res = await _httpClient.get(uri, headers: headers);
+
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        debugPrint(
+            '[SyncEngine] Non-blocking error pulling evidence links: HTTP ${res.statusCode}');
+        return [];
+      }
+
+      final decoded = jsonDecode(res.body);
+      if (decoded is! List) return [];
+
+      final links = <TripEvidenceLink>[];
+      for (final item in decoded) {
+        try {
+          final row = Map<String, dynamic>.from(item as Map);
+          links.add(TripEvidenceLink.fromJson(row));
+        } catch (e, stack) {
+          debugPrint(
+              '[SyncEngine] Warning parsing evidence link record: $e\n$stack');
+        }
+      }
+      return links;
+    } catch (e, stack) {
+      debugPrint(
+          '[SyncEngine] Non-blocking error pulling evidence links: $e\n$stack');
+      return [];
     }
   }
 
@@ -617,12 +785,18 @@ class SyncEngineService {
       final expRes = await _httpClient.get(expUri, headers: headers);
 
       final List<VehicleExpense> restoredExpenses = [];
+      final expenseIds = <String, String>{};
       if (expRes.statusCode >= 200 && expRes.statusCode < 300) {
         final List<dynamic> data = jsonDecode(expRes.body);
         for (final item in data) {
           try {
             final row = Map<String, dynamic>.from(item as Map);
-            row['id'] = row['local_id'] ?? row['id'];
+            final cloudExpId = row['id'] as String?;
+            final localExpId = (row['local_id'] ?? row['id']) as String;
+            if (cloudExpId != null) {
+              expenseIds[cloudExpId] = localExpId;
+            }
+            row['id'] = localExpId;
             row['vehicle_id'] =
                 vehicleIds[row['vehicle_id']] ?? row['vehicle_id'];
             row['linked_trip_id'] =
@@ -651,18 +825,90 @@ class SyncEngineService {
       final jobSiteRes = await _httpClient.get(jobSiteUri, headers: headers);
 
       final List<JobSite> restoredJobSites = [];
+      final jobSiteIds = <String, String>{};
       if (jobSiteRes.statusCode >= 200 && jobSiteRes.statusCode < 300) {
         final List<dynamic> data = jsonDecode(jobSiteRes.body);
         for (final item in data) {
           try {
-            restoredJobSites
-                .add(JobSite.fromJson(item as Map<String, dynamic>));
+            final row = Map<String, dynamic>.from(item as Map);
+            final cloudSiteId = row['id'] as String?;
+            final localSiteId = (row['local_id'] ?? row['id']) as String;
+            if (cloudSiteId != null) {
+              jobSiteIds[cloudSiteId] = localSiteId;
+            }
+            row['id'] = localSiteId;
+            restoredJobSites.add(JobSite.fromJson(row));
           } catch (e, stack) {
             failedRecords++;
             debugPrint(
                 '[SyncEngine] Warning parsing job site record: $e\n$stack');
           }
         }
+      }
+
+      final pulledLinks = await pullEvidenceLinksFromCloud(
+        userToken: effectiveUserToken,
+        userId: effectiveUserId,
+      );
+      final expenseById = <String, VehicleExpense>{
+        for (final e in restoredExpenses) e.id: e,
+      };
+      final tripIndexById = <String, int>{
+        for (var i = 0; i < restoredTrips.length; i++) restoredTrips[i].id: i,
+      };
+      final List<TripEvidenceLink> restoredEvidenceLinks = [];
+      for (final rawLink in pulledLinks) {
+        final localTripId = tripIds[rawLink.tripId] ?? rawLink.tripId;
+        final localExpenseId = rawLink.expenseId != null
+            ? (expenseIds[rawLink.expenseId] ?? rawLink.expenseId)
+            : null;
+        final localJobSiteId = rawLink.jobSiteId != null
+            ? (jobSiteIds[rawLink.jobSiteId] ?? rawLink.jobSiteId)
+            : null;
+
+        final matchedExpense =
+            localExpenseId != null ? expenseById[localExpenseId] : null;
+        final resolvedKind =
+            (rawLink.associationMethod.contains('corroboration') ||
+                    (matchedExpense?.category.isCarExpense ?? false))
+                ? EvidenceLinkKind.corroboration
+                : EvidenceLinkKind.deduction;
+
+        final remapped = rawLink.copyWith(
+          tripId: localTripId,
+          expenseId: localExpenseId,
+          jobSiteId: localJobSiteId,
+          linkKind: resolvedKind,
+        );
+        restoredEvidenceLinks.add(remapped);
+
+        final tripIdx = tripIndexById[localTripId];
+        if (tripIdx == null) continue;
+
+        final currentTrip = restoredTrips[tripIdx];
+        final currentLinks = List<TripEvidenceLink>.from(currentTrip.evidenceLinks);
+        final existingIdx = currentLinks.indexWhere((l) =>
+            l.tripId == remapped.tripId &&
+            l.expenseId == remapped.expenseId &&
+            l.linkKind == remapped.linkKind);
+        if (existingIdx >= 0) {
+          currentLinks[existingIdx] = remapped;
+        } else {
+          currentLinks.add(remapped);
+        }
+
+        final currentExpenseIds = List<String>.from(currentTrip.linkedExpenseIds);
+        if (resolvedKind == EvidenceLinkKind.deduction &&
+            localExpenseId != null &&
+            !(matchedExpense?.isDeleted ?? false) &&
+            !currentExpenseIds.contains(localExpenseId)) {
+          currentExpenseIds.add(localExpenseId);
+        }
+
+        restoredTrips[tripIdx] = currentTrip.copyWith(
+          evidenceLinks: currentLinks,
+          linkedExpenseIds: currentExpenseIds,
+        );
       }
 
       if (localCacheDir != null) {
@@ -789,6 +1035,7 @@ class SyncEngineService {
         trips: restoredTrips,
         expenses: restoredExpenses,
         jobSites: restoredJobSites,
+        evidenceLinks: restoredEvidenceLinks,
         corruptedRecordsCount: failedRecords,
         errorMessage: failedRecords > 0
             ? '$failedRecords records or receipt files could not be restored completely. Available records were returned.'
@@ -802,6 +1049,7 @@ class SyncEngineService {
         trips: [],
         expenses: [],
         jobSites: [],
+        evidenceLinks: [],
         corruptedRecordsCount: 0,
         errorMessage: e.toString(),
       );
@@ -815,6 +1063,7 @@ class CloudRestoreResult {
   final List<Trip> trips;
   final List<VehicleExpense> expenses;
   final List<JobSite> jobSites;
+  final List<TripEvidenceLink> evidenceLinks;
   final int corruptedRecordsCount;
   final String? errorMessage;
 
@@ -824,6 +1073,7 @@ class CloudRestoreResult {
     required this.trips,
     required this.expenses,
     this.jobSites = const [],
+    this.evidenceLinks = const [],
     this.corruptedRecordsCount = 0,
     this.errorMessage,
   });

@@ -77,7 +77,7 @@ void main() {
       expect(logged, isTrue);
     });
 
-    testWidgets('Trip classifications stay distinct without per-trip claims',
+    testWidgets('Trip classifications stay distinct with per-trip AUD tax-back',
         (tester) async {
       for (final classification in [
         TripClassification.business,
@@ -95,11 +95,10 @@ void main() {
       }
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
-      expect(find.text('Work'), findsOneWidget);
+      expect(find.text('Verified'), findsOneWidget);
       expect(find.text('Personal'), findsOneWidget);
-      expect(find.text('Unclassified'), findsOneWidget);
-      expect(find.textContaining('claim'), findsNothing);
-      expect(find.textContaining('km business'), findsNothing);
+      expect(find.text('Fix needed'), findsOneWidget);
+      expect(find.textContaining('+\$'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -136,14 +135,14 @@ void main() {
           originAddress: 'Bunnings Warehouse',
           destinationAddress: 'Job Site'));
       await tester.pump();
-      // Trips now populated, empty state replaced by latest trip hero card
+      // Trips now populated, empty state replaced by money-first trip row
       expect(appState.trips.isNotEmpty, isTrue);
       expect(
           find.text(
               'No trips logged for this vehicle yet. Auto-GPS or manual trips appear here.'),
           findsNothing);
       expect(find.textContaining('Job Site'), findsOneWidget);
-      expect(find.textContaining('Bunnings Warehouse'), findsOneWidget);
+      expect(find.textContaining('+\$'), findsOneWidget);
     });
   });
 }

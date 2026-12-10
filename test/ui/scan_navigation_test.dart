@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiloclaim/data/models/vehicle.dart';
@@ -17,8 +18,8 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   for (final method in TaxMethod.values) {
-    const expectedLabel = 'Capture';
-    const expectedIcon = Icons.add;
+    const expectedLabel = 'Scan receipt';
+    const expectedIcon = LucideIcons.scanLine;
     testWidgets('Center action exposes $expectedLabel for ${method.name}',
         (tester) async {
       final semantics = tester.ensureSemantics();
@@ -35,7 +36,6 @@ void main() {
         ),
       ));
       expect(find.text('Scan'), findsNothing);
-      expect(find.text('Capture'), findsOneWidget);
       expect(find.byIcon(expectedIcon), findsOneWidget);
       expect(
         tester.getSemantics(find.bySemanticsLabel(expectedLabel)),
@@ -48,11 +48,11 @@ void main() {
       await tester.tap(find.bySemanticsLabel(expectedLabel));
       expect(actionCalls, 1);
       expect(tabSelections, isEmpty);
-      await tester.tap(find.text('Review'));
+      await tester.tap(find.text('Trips'));
       expect(actionCalls, 1);
       expect(tabSelections, [1]);
-      expect(find.text('Records'), findsOneWidget);
-      expect(find.text('Pack'), findsOneWidget);
+      expect(find.text('Expenses'), findsOneWidget);
+      expect(find.text('Tax'), findsOneWidget);
       expect(tester.takeException(), isNull);
       semantics.dispose();
     });
@@ -61,6 +61,8 @@ void main() {
   testWidgets('Trips tools offer starting a drive without replacing Add trip',
       (tester) async {
     final state = DriveNavigationState();
+    await state.addVehicle(
+        Vehicle(id: 'v', make: 'Toyota', model: 'Hilux', initialOdometer: 100));
     addTearDown(state.dispose);
     await tester.pumpWidget(MaterialApp(home: TripsLedgerTab(appState: state)));
     await tester.pumpAndSettle();
@@ -70,6 +72,9 @@ void main() {
     expect(find.text('Start manually'), findsOneWidget);
     expect(find.text('Open current drive'), findsNothing);
     expect(find.text('Review evidence'), findsOneWidget);
+    await tester.tap(find.text('Back-capture missed trip'));
+    await tester.pumpAndSettle();
+    expect(find.text('Back-Capture Missed Trip'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

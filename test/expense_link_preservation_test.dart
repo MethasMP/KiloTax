@@ -60,6 +60,16 @@ void main() {
             amount: 110,
             categoryName: 'Fuel',
             receiptDate: DateTime.now())));
+    if (find.text('100% Business').evaluate().isEmpty) {
+      final taxDetails = find.text('Tax & audit details');
+      await tester.ensureVisible(taxDetails);
+      await tester.tap(taxDetails);
+      await tester.pumpAndSettle();
+    }
+    final allocRow = find.text('100% Business');
+    await tester.ensureVisible(allocRow);
+    await tester.tap(allocRow);
+    await tester.pumpAndSettle();
     final split = find.byKey(const ValueKey('split-receipt'));
     await tester.ensureVisible(split);
     await tester.tap(split);
@@ -79,12 +89,16 @@ void main() {
         'Personal groceries');
     await tester.enterText(
         find.byKey(const ValueKey('allocation-amount-1-0')), '10');
+    await tester.ensureVisible(find.byKey(const ValueKey('allocation-purpose-1')));
     await tester.tap(find.byKey(const ValueKey('allocation-purpose-1')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Personal — excluded').last);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Save Expense to Vault'));
-    await tester.tap(find.text('Save Expense to Vault'));
+    Navigator.of(tester.element(find.byKey(const ValueKey('add-receipt-item'))))
+        .pop();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(state.expenses.single.amount, 110);
     expect(state.expenses.single.allocatedWorkAmount, 100);
@@ -132,8 +146,8 @@ void main() {
             amount: 120,
             receiptDate: receipt.date,
             existingExpense: receipt)));
-    await tester.ensureVisible(find.text('Update Expense Record'));
-    await tester.tap(find.text('Update Expense Record'));
+    await tester.ensureVisible(find.text('Save Changes'));
+    await tester.tap(find.text('Save Changes'));
     await tester.pumpAndSettle();
     expect(state.expenses.single.isVaultOnly, isFalse);
     expect(state.expenses.single.vaultReason, isNull);
@@ -176,12 +190,18 @@ void main() {
             receiptDate: receipt.date,
             existingExpense: receipt,
             receiptAuditService: audit)));
-    await tester.ensureVisible(find.text('Update Expense Record'));
-    await tester.tap(find.text('Update Expense Record'));
+    await tester.ensureVisible(find.text('Save Changes'));
+    await tester.tap(find.text('Save Changes'));
     await tester.pump();
-    await tester.ensureVisible(find.byKey(const ValueKey('add-receipt-item')));
-    await tester.tap(find.byKey(const ValueKey('add-receipt-item')),
-        warnIfMissed: false);
+    if (find.text('1 split(s)').evaluate().isEmpty) {
+      final taxDetails = find.text('Tax & audit details');
+      await tester.ensureVisible(taxDetails);
+      await tester.tap(taxDetails);
+      await tester.pump();
+    }
+    final allocRow = find.text('1 split(s)');
+    await Scrollable.ensureVisible(tester.element(allocRow), alignment: 0.5);
+    await tester.tap(allocRow, warnIfMissed: false);
     await tester.pump();
     expect(
         find.byKey(const ValueKey('allocation-description-1-0')), findsNothing);

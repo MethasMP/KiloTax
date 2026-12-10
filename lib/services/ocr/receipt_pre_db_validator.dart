@@ -58,7 +58,6 @@ class ReceiptValidationResult {
   final List<String> warningMessages;
   final HumanizedValidationError? humanGuidance;
 
-  // Sanitized / normalized values ready for DB insertion
   final String sanitizedMerchant;
   final double sanitizedAmount;
   final double? sanitizedGstAmount;
@@ -66,7 +65,6 @@ class ReceiptValidationResult {
   final DateTime validatedDate;
   final ExpenseCategory validatedCategory;
 
-  // Tax isolation guardrails
   final bool isVaultOnlyRecommended;
   final String? vaultReason;
   final double? recommendedCappedGst;
@@ -121,8 +119,6 @@ class ReceiptPreDbValidator {
     }
     final currentFy = taxEngine.forDate(now);
 
-    // ==========================================
-    // ==========================================
     if (receiptDate.isAfter(now.add(const Duration(minutes: 5)))) {
       errors.add(
           'Date in future: ${receiptDate.toIso8601String().split('T').first}');
@@ -160,8 +156,6 @@ class ReceiptPreDbValidator {
       );
     }
 
-    // ==========================================
-    // ==========================================
     double cleanAmount = ocrResult.amount;
     if (cleanAmount <= 0.0) {
       errors.add('Amount must be strictly greater than 0.00');
@@ -175,8 +169,6 @@ class ReceiptPreDbValidator {
     }
     cleanAmount = double.parse(cleanAmount.toStringAsFixed(2));
 
-    // ==========================================
-    // ==========================================
     double? cleanGst = ocrResult.gstAmount;
     if (cleanGst != null) {
       cleanGst = double.parse(cleanGst.toStringAsFixed(2));
@@ -192,8 +184,6 @@ class ReceiptPreDbValidator {
       }
     }
 
-    // ==========================================
-    // ==========================================
     String? cleanAbn;
     if (ocrResult.abn != null && ocrResult.abn!.trim().isNotEmpty) {
       cleanAbn = ocrResult.abn!.replaceAll(RegExp(r'\D'), '');

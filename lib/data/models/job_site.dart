@@ -1,7 +1,15 @@
 import '../../services/tracking/wgs84_geodesic_engine.dart';
 
+/// Semantic classification rule for a saved Named Place / JobSite.
+enum PlaceRuleType {
+  jobSite,
+  depot,
+  supplier,
+  personal,
+}
+
 /// JobSite Point of Interest (POI) Entity
-/// Represents a work location, client project, depot, or trade supplier.
+/// Represents a work location, client project, depot, trade supplier, or saved personal place.
 /// Enforces WGS84 geodesic geometry boundaries and ATO business nexus verification.
 class JobSite {
   final String id;
@@ -15,6 +23,7 @@ class JobSite {
   final double radiusMeters;
   final bool isActive;
   final bool trackingEnabled;
+  final PlaceRuleType placeRuleType;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -32,6 +41,7 @@ class JobSite {
     this.radiusMeters = 150.0,
     this.isActive = true,
     this.trackingEnabled = true,
+    this.placeRuleType = PlaceRuleType.jobSite,
     DateTime? createdAt,
     DateTime? updatedAt,
   })  : id = id ?? 'site_${DateTime.now().millisecondsSinceEpoch}',
@@ -91,6 +101,7 @@ class JobSite {
     double? radiusMeters,
     bool? isActive,
     bool? trackingEnabled,
+    PlaceRuleType? placeRuleType,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -106,6 +117,7 @@ class JobSite {
       radiusMeters: radiusMeters ?? this.radiusMeters,
       isActive: isActive ?? this.isActive,
       trackingEnabled: trackingEnabled ?? this.trackingEnabled,
+      placeRuleType: placeRuleType ?? this.placeRuleType,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -124,12 +136,18 @@ class JobSite {
       'radiusMeters': radiusMeters,
       'isActive': isActive,
       'trackingEnabled': trackingEnabled,
+      'placeRuleType': placeRuleType.name,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
     };
   }
 
   factory JobSite.fromJson(Map<String, dynamic> json) {
+    final rawRule = (json['placeRuleType'] ?? json['place_rule_type']) as String?;
+    final parsedRule = PlaceRuleType.values.firstWhere(
+      (e) => e.name == rawRule,
+      orElse: () => PlaceRuleType.jobSite,
+    );
     return JobSite(
       id: (json['local_id'] ?? json['id']) as String,
       userId: json['userId'] as String? ?? json['user_id'] as String? ?? '',
@@ -148,6 +166,7 @@ class JobSite {
       trackingEnabled:
           (json['trackingEnabled'] ?? json['tracking_enabled']) as bool? ??
               true,
+      placeRuleType: parsedRule,
       isActive: json['isActive'] as bool? ?? json['is_active'] as bool? ?? true,
       createdAt: json['createdAt'] != null
           ? DateTime.parse(json['createdAt'] as String)

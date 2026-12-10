@@ -13,6 +13,7 @@ class AppIcons {
   static const tax = LucideIcons.fileText;
   static const odometer = LucideIcons.gauge;
   static const camera = LucideIcons.camera;
+  static const scan = LucideIcons.scanLine;
   static const account = LucideIcons.user;
   static const notifications = LucideIcons.bell;
   static const business = LucideIcons.briefcase;

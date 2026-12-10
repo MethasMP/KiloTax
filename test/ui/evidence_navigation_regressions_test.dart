@@ -35,27 +35,23 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tab('Review');
-    await tester.tap(find.text('This week'));
-    await tester.pumpAndSettle();
-    await tab('Home');
     await tester.tap(find.text('Review records'));
     await tester.pumpAndSettle();
+    expect(find.byType(EvidenceReviewScreen), findsOneWidget);
     expect(
         tester
             .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'All pending'))
             .selected,
         true);
-    await tab('Records');
-    await tester.tap(find.widgetWithText(Tab, 'Expenses'));
+    Navigator.of(tester.element(find.byType(EvidenceReviewScreen))).pop();
     await tester.pumpAndSettle();
+
+    await tab('Expenses');
+    expect(tester.widget<ScaffoldBottomNavBar>(nav).currentIndex, 2);
     await tab('Home');
-    await tab('Records');
-    expect(
-        DefaultTabController.of(
-                tester.element(find.widgetWithText(Tab, 'Expenses')))
-            .index,
-        1);
+    await tab('Expenses');
+    expect(tester.widget<ScaffoldBottomNavBar>(nav).currentIndex, 2);
+
     await tab('Home');
     await tester.scrollUntilVisible(find.text('View records'), 200,
         scrollable: find.byType(Scrollable).first);
@@ -64,11 +60,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('View records'));
     await tester.pumpAndSettle();
-    expect(
-        DefaultTabController.of(
-                tester.element(find.widgetWithText(Tab, 'Trips')))
-            .index,
-        0);
+    expect(tester.widget<ScaffoldBottomNavBar>(nav).currentIndex, 1);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

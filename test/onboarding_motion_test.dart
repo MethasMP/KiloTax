@@ -59,10 +59,21 @@ void main() {
       home: OnboardingSlidesScreen(onComplete: () {}),
     ));
 
-    expect(find.text('Site trip · 24.6 km'), findsNothing);
-    await tester.tap(find.text('See what goes in the pack'));
+    expect(find.text('Work trip · 24.6 km'), findsNothing);
+    expect(
+      find.text(
+          'Link work trips and dockets automatically into clean packs for your tax agent.',
+          skipOffstage: false),
+      findsOneWidget,
+    );
+    final sample = find.text('View example records');
+    await tester.scrollUntilVisible(sample, 80);
+    await tester.ensureVisible(sample);
     await tester.pumpAndSettle();
-    expect(find.text('Site trip · 24.6 km'), findsOneWidget);
+    await tester.tap(sample);
+    await tester.pumpAndSettle();
+    expect(find.text('Work trip · 24.6 km'), findsOneWidget);
+    expect(find.text(r'Materials receipt · $86.40'), findsOneWidget);
     await tester.ensureVisible(find.text('Done'));
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();

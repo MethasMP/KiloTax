@@ -91,6 +91,12 @@ void main() {
       );
 
       final archive = ZipDecoder().decodeBytes(bytes);
+      final sheet1File = archive.findFile('xl/worksheets/sheet1.xml')!;
+      final sheet1Content = utf8.decode(sheet1File.content as List<int>);
+      expect(sheet1Content, contains('Confirmed Deduction Links'));
+      expect(sheet1Content, contains('Auto-Matched Links (Pending Review)'));
+      expect(sheet1Content, contains('Corroborated Trips (Fuel &amp; Travel Proof)'));
+
       final sheet3File = archive.findFile('xl/worksheets/sheet3.xml')!;
       final content = utf8.decode(sheet3File.content as List<int>);
 
@@ -112,7 +118,6 @@ void main() {
             reason: 'Sheet 3 must contain column: $col');
       }
 
-      // Assert all 10 column values are non-empty and present
       expect(content, contains('Bunnings Warehouse'),
           reason: 'Merchant_Name value missing');
       expect(content, contains('26 008 672 179'),

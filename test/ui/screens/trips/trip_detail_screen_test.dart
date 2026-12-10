@@ -1,3 +1,4 @@
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiloclaim/data/models/trip.dart';
@@ -23,10 +24,55 @@ void main() {
     );
   });
 
+  testWidgets('saved endpoints show a street map without inventing a route',
+      (tester) async {
+    final trip = Trip(
+      id: 'coordinate-only',
+      vehicleId: 'v1',
+      date: DateTime(2026, 11, 30),
+      distanceKm: 7.5,
+      purpose: 'Site visit',
+      startLat: -33.879163,
+      startLng: 151.197150,
+      endLat: -33.901350,
+      endLng: 151.178339,
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: TripDetailScreen(trip: trip, appState: appState),
+    ));
+    expect(find.byType(FlutterMap), findsOneWidget);
+    expect(find.byType(TileLayer), findsNothing);
+    expect(tester.widget<MarkerLayer>(find.byType(MarkerLayer)).markers,
+        hasLength(2));
+    expect(find.byType(PolylineLayer), findsNothing);
+    expect(find.text('Recorded locations only'), findsOneWidget);
+  });
+
+  testWidgets('saved trip with routePolyline displays its saved route',
+      (tester) async {
+    final trip = Trip(
+      id: 'saved_trip_with_route',
+      vehicleId: 'v1',
+      date: DateTime(2026, 11, 30),
+      distanceKm: 10.1,
+      purpose: '',
+      startLat: -33.864,
+      startLng: 151.201,
+      endLat: -33.911,
+      endLng: 151.155,
+      routePolyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`@',
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: TripDetailScreen(trip: trip, appState: appState),
+    ));
+
+    final layer = tester.widget<PolylineLayer>(find.byType(PolylineLayer));
+    expect(layer.polylines.single.points.length, greaterThan(2));
+    expect(find.text('Saved route'), findsOneWidget);
+  });
+
   group('TripDetailScreen Smart Auto-Suggestion & Thumb Orbit', () {
-    testWidgets(
-        'displays deduction tip callout when stop involves trade supplier',
-        (tester) async {
+    testWidgets('keeps ATO guidance behind a secondary action', (tester) async {
       final trip = Trip(
         id: 't_bunnings_detail',
         vehicleId: 'v1',
@@ -48,12 +94,8 @@ void main() {
         ),
       );
 
-      // Verify calm trade stop deduction subtext is visible for home-origin trip
-      expect(
-        find.textContaining(
-            'Required by ATO (TR 2021/1) to claim trips to/from home'),
-        findsOneWidget,
-      );
+      expect(find.text('ATO guidance'), findsOneWidget);
+      expect(find.textContaining('Required by ATO'), findsNothing);
     });
 
     testWidgets('tapping Bulky Tools toggle activates Bulky Tools',
@@ -63,7 +105,7 @@ void main() {
         vehicleId: 'v1',
         date: DateTime.now(),
         distanceKm: 15.0,
-        purpose: 'Supplies Run',
+        purpose: 'Collect replacement circuit breakers for the Carlton repair',
         originAddress: 'Home',
         destinationAddress: "Middy's Electrical Supplies",
         classification: TripClassification.business,
@@ -88,40 +130,41 @@ void main() {
       final updatedTrip = appState.trips.firstWhere((t) => t.id == trip.id);
       expect(updatedTrip.purpose, contains('Bulky Tools Carried'));
       expect(
-          find.textContaining('Bulky Tools exemption claimed'), findsOneWidget);
+          find.text('Bulky Tools claimed'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
     });
 
-    testWidgets('positions Done action within natural bottom thumb orbit',
+    testWidgets('keeps classification within bottom thumb reach',
         (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 568));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
       final trip = Trip(
-        id: 't_thumb_orbit',
+        id: 'thumb-reach',
         vehicleId: 'v1',
         date: DateTime.now(),
-        distanceKm: 18.0,
-        purpose: '?',
-        originAddress: 'Home',
-        destinationAddress: 'Commercial Site, Docklands',
-        classification: TripClassification.business,
+        distanceKm: 18,
+        purpose: '',
       );
-      appState.recordTrip(trip);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: TripDetailScreen(
-            trip: trip,
-            appState: appState,
+      await tester.pumpWidget(MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            size: const Size(320, 568),
+            textScaler: TextScaler.linear(2),
           ),
+          child: child!,
         ),
-      );
+        home: TripDetailScreen(trip: trip, appState: appState),
+      ));
 
-      // Bottom bar has Done button
-      expect(find.text('Done'), findsOneWidget);
-      expect(find.byType(BulkyToolsToggleChip), findsOneWidget);
-
-      // Verify thumb-reach bottom bar tap target
-      final doneButton = find.text('Done');
-      final size = tester.getSize(doneButton);
-      expect(size.height, greaterThanOrEqualTo(16.0));
+      final button = find.widgetWithText(OutlinedButton, 'Business');
+      final viewport = tester.getRect(find.byType(Scaffold));
+      expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+      expect(tester.getCenter(button).dy, greaterThan(viewport.height * 2 / 3));
+      await tester.drag(
+          find.byType(SingleChildScrollView).first, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      expect(button.hitTestable(), findsOneWidget);
     });
 
     testWidgets(
@@ -255,16 +298,8 @@ void main() {
       expect(find.text('Not recorded'), findsOneWidget);
       expect(find.text('0 → 0 km'), findsNothing);
 
-      final bizSize = tester.getSize(find.text('Business'));
-      // Parent ConstrainedBox/InkWell enforces minHeight 48
-      final bizInkWell = tester.getSize(
-        find.ancestor(
-          of: find.text('Business'),
-          matching: find.byType(InkWell),
-        ),
-      );
-      expect(bizSize.height, greaterThan(0));
-      expect(bizInkWell.height, greaterThanOrEqualTo(48.0));
+      final business = find.widgetWithText(OutlinedButton, 'Business');
+      expect(tester.getSize(business).height, greaterThanOrEqualTo(48));
     });
   });
 }

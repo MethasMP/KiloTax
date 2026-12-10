@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:kiloclaim/services/tracking/native_hardware_telemetry_bridge.dart';
 
 /// Normalized domain permission status for KiloClaim location lifecycle
 enum AppLocationPermissionStatus {
@@ -49,17 +50,64 @@ class LocationPermissionService {
 
   /// Request Phase 2 (Background / Always) permission escalation
   ///
-  /// On iOS/Android 11+, requesting permission after having 'whileInUse'
-  /// prompts the system dialog for 'Always' / 'Allow all the time'.
+  /// On iOS, `Geolocator.requestPermission()` is a no-op once `whileInUse` is
+  /// granted, so we invoke the native `CLLocationManager.requestAlwaysAuthorization()`
+  /// and `CMMotionActivityManager` bridge hooks directly.
+  /// On Android 11+, requesting permission after having 'whileInUse'
+  /// prompts the system dialog for 'Allow all the time'.
   Future<AppLocationPermissionStatus> requestBackgroundEscalation() async {
     final bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
       return AppLocationPermissionStatus.serviceDisabled;
     }
 
-    // Attempt second-stage permission request
+    final bool isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    if (isIOS) {
+      final LocationPermission current = await Geolocator.checkPermission();
+      if (current == LocationPermission.whileInUse) {
+        final bridge = NativeHardwareTelemetryBridge();
+        await bridge.requestAlwaysLocation();
+        await bridge.startMotionMonitoring();
+        final LocationPermission refreshed = await Geolocator.checkPermission();
+        return _mapGeolocatorPermission(refreshed);
+      }
+      if (current == LocationPermission.always) {
+        final bridge = NativeHardwareTelemetryBridge();
+        await bridge.startMotionMonitoring();
+        await bridge.armPassiveDriveDetection();
+        return AppLocationPermissionStatus.grantedBackground;
+      }
+    }
+
+    final bool isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    if (isAndroid) {
+      final LocationPermission current = await Geolocator.checkPermission();
+      if (current == LocationPermission.whileInUse) {
+        await NativeHardwareTelemetryBridge().requestAndroidBackgroundLocation();
+        final LocationPermission refreshed = await Geolocator.checkPermission();
+        return _mapGeolocatorPermission(refreshed);
+      }
+    }
+
     final LocationPermission permission = await Geolocator.requestPermission();
     return _mapGeolocatorPermission(permission);
+  }
+
+  /// Requests core auto-tracking permissions in one smooth sequence:
+  /// 1. Foreground location
+  /// 2. Background location ("Always" / "Allow all the time")
+  /// 3. Notifications (POST_NOTIFICATIONS on Android 13+ / iOS)
+  Future<AppLocationPermissionStatus> requestAutoTrackingBundle() async {
+    var status = await requestForegroundPermission();
+    if (status == AppLocationPermissionStatus.grantedForeground) {
+      status = await requestBackgroundEscalation();
+    }
+
+    final bridge = NativeHardwareTelemetryBridge();
+    await bridge.requestNotificationPermission();
+
+    return status;
   }
 
   /// Check if the app currently has sufficient permissions to run tracking

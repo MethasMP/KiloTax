@@ -93,7 +93,13 @@ class LogbookPeriod {
   });
 
   /// True when the statutory requirement of at least 84 consecutive days (12 weeks) is satisfied.
-  bool get isStatutoryDurationMet => endDate.difference(startDate).inDays >= 84;
+  bool get isStatutoryDurationMet =>
+      DateTime.utc(endDate.year, endDate.month, endDate.day)
+              .difference(
+                  DateTime.utc(startDate.year, startDate.month, startDate.day))
+              .inDays +
+          (endOdometer != null ? 1 : 0) >=
+      84;
 
   /// Evaluates whether there is an inactive/unlogged gap > 14 consecutive days during
   /// the active 84-day period under Australian Tax Law (ITAA 1997 s 28-G).
@@ -122,7 +128,6 @@ class LogbookPeriod {
     final effectiveEnd =
         scheduledEnd.isAfter(statutoryEnd) ? scheduledEnd : statutoryEnd;
 
-    // Determine the active evaluation boundary
     final evalLimit = asOfDate != null
         ? DateTime(asOfDate.year, asOfDate.month, asOfDate.day)
         : (DateTime.now().isAfter(startDay) &&
@@ -133,7 +138,6 @@ class LogbookPeriod {
 
     final evalEnd = evalLimit.isBefore(effectiveEnd) ? evalLimit : effectiveEnd;
 
-    // Filter and normalize trip dates within [startDay, evalEnd]
     final validDates = tripDates
         .map((d) => DateTime(d.year, d.month, d.day))
         .where((d) => !d.isBefore(startDay) && !d.isAfter(evalEnd))
@@ -146,13 +150,11 @@ class LogbookPeriod {
     if (validDates.isEmpty) {
       maxGap = evalEnd.difference(startDay).inDays;
     } else {
-      // Gap 1: from start of period to first trip
       final firstTripGap = validDates.first.difference(startDay).inDays;
       if (firstTripGap > maxGap) {
         maxGap = firstTripGap;
       }
 
-      // Gap 2: between consecutive trips
       for (int i = 0; i < validDates.length - 1; i++) {
         final gap = validDates[i + 1].difference(validDates[i]).inDays;
         if (gap > maxGap) {
@@ -160,7 +162,6 @@ class LogbookPeriod {
         }
       }
 
-      // Gap 3: from last trip to the evaluation boundary
       final tailGap = evalEnd.difference(validDates.last).inDays;
       if (tailGap > maxGap) {
         maxGap = tailGap;

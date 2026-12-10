@@ -29,6 +29,8 @@ class WatchdogReport {
   final bool hasBackgroundPermission;
   final bool isBatteryOptimizationExempt;
   final bool isLowPowerModeActive;
+  final bool isPreciseLocationEnabled;
+  final bool isMotionAuthorized;
   final bool recoveryReady;
   final String oemGuidanceTitle;
   final List<String> oemGuidanceSteps;
@@ -41,6 +43,8 @@ class WatchdogReport {
     required this.hasBackgroundPermission,
     required this.isBatteryOptimizationExempt,
     required this.isLowPowerModeActive,
+    this.isPreciseLocationEnabled = true,
+    this.isMotionAuthorized = true,
     required this.recoveryReady,
     required this.oemGuidanceTitle,
     required this.oemGuidanceSteps,
@@ -64,6 +68,8 @@ class TrackingWatchdogService {
     bool hasBackgroundPermission = true,
     bool isBatteryOptimizationExempt = true,
     bool isLowPowerModeActive = false,
+    bool isPreciseLocationEnabled = true,
+    bool isMotionAuthorized = true,
     DevicePlatformKind platform = DevicePlatformKind.ios,
     int staleThresholdHours = defaultStaleGapHours,
   }) {
@@ -91,6 +97,10 @@ class TrackingWatchdogService {
       status = WatchdogHealthStatus.permissionDegraded;
       banner =
           'Location permission is not set to "Always Allow". Background trips will not auto-start.';
+    } else if (!isPreciseLocationEnabled) {
+      status = WatchdogHealthStatus.permissionDegraded;
+      banner =
+          'Precise Location is off — 200m geofences and route accuracy require Precise Location.';
     } else if (!isBatteryOptimizationExempt || isLowPowerModeActive) {
       status = WatchdogHealthStatus.batterySaverRisk;
       banner = isLowPowerModeActive
@@ -100,10 +110,16 @@ class TrackingWatchdogService {
       status = WatchdogHealthStatus.staleGapDetected;
       banner =
           'No trips or telemetry recorded for ${hoursSince.round()}h. Use Back-Capture if any drives were missed.';
+    } else if (!isMotionAuthorized) {
+      banner =
+          'Motion & Fitness permission is off — vehicle start detection relies on GPS only.';
     }
 
-    final recoveryReady =
-        hasBackgroundPermission && isBatteryOptimizationExempt && !isLowPowerModeActive;
+    final recoveryReady = hasBackgroundPermission &&
+        isPreciseLocationEnabled &&
+        isMotionAuthorized &&
+        isBatteryOptimizationExempt &&
+        !isLowPowerModeActive;
 
     return WatchdogReport(
       status: status,
@@ -113,6 +129,8 @@ class TrackingWatchdogService {
       hasBackgroundPermission: hasBackgroundPermission,
       isBatteryOptimizationExempt: isBatteryOptimizationExempt,
       isLowPowerModeActive: isLowPowerModeActive,
+      isPreciseLocationEnabled: isPreciseLocationEnabled,
+      isMotionAuthorized: isMotionAuthorized,
       recoveryReady: recoveryReady,
       oemGuidanceTitle: title,
       oemGuidanceSteps: steps,

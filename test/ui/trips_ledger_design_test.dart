@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:kiloclaim/data/models/trip.dart';
@@ -33,6 +34,9 @@ void main() {
     addTearDown(state.dispose);
     state.recordTrip(Trip(
       id: 'done',
+      enteredEndDate: DateTime.now(),
+      startOdometer: 100,
+      endOdometer: 104,
       vehicleId: 'audit',
       date: DateTime.now(),
       distanceKm: 4,
@@ -90,23 +94,56 @@ void main() {
   });
 
   testWidgets(
-      'empty state shows Auto-GPS status, logbook progress, and 48dp CTA',
+      'empty state shows Auto-tracking status, logbook progress, and 48dp CTA',
       (tester) async {
     final state = await fixtures.seed(TaxMethod.logbook, empty: true);
     addTearDown(state.dispose);
     await tester.pumpWidget(MaterialApp(home: TripsLedgerTab(appState: state)));
     await tester.pumpAndSettle();
 
-    expect(find.text('Auto-GPS: Armed'), findsOneWidget);
+    expect(find.text('Auto-tracking: Off'), findsOneWidget);
+    final pillInkWell = find.ancestor(
+      of: find.text('Auto-tracking: Off'),
+      matching: find.byType(InkWell),
+    );
+    expect(tester.getSize(pillInkWell).height, greaterThanOrEqualTo(48.0));
     expect(find.text('No trips yet'), findsOneWidget);
     expect(find.text('12-week logbook ready to start'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
-    final ctaSize = tester.getSize(find.widgetWithText(FilledButton, 'Add a trip'));
+    final ctaSize =
+        tester.getSize(find.widgetWithText(FilledButton, 'Add a trip'));
     expect(ctaSize.height, greaterThanOrEqualTo(48.0));
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('trip card displays provenance, linked receipt count, and job tag',
+  testWidgets(
+      'empty state shows Auto-tracking: Ready when Bluetooth and background location are configured',
+      (tester) async {
+    const location = MethodChannel('flutter.baseflow.com/geolocator');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(location, (call) async {
+      if (call.method == 'isLocationServiceEnabled') return true;
+      if (call.method == 'checkPermission') return 3;
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(location, null));
+
+    final state = await fixtures.seed(TaxMethod.logbook, empty: true);
+    addTearDown(state.dispose);
+    state.updatePrimaryVehicleBluetoothDevice('HiLux BT');
+    await state.refreshLocationPermission();
+
+    await tester.pumpWidget(MaterialApp(home: TripsLedgerTab(appState: state)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Auto-tracking: Ready'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'trip list prioritises purpose and retains linked evidence in the record',
       (tester) async {
     final state = await fixtures.seed(TaxMethod.centsPerKm, empty: true);
     addTearDown(state.dispose);
@@ -133,9 +170,38 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: TripsLedgerTab(appState: state)));
     await tester.pumpAndSettle();
 
-    expect(find.text('Auto-GPS'), findsOneWidget);
-    expect(find.text('1 receipt'), findsOneWidget);
-    expect(find.text('Job: JOB-42'), findsOneWidget);
+    expect(find.text('Site inspection'), findsOneWidget);
+    expect(state.trips.single.linkedExpenseIds, contains('exp-1'));
+    expect(state.trips.single.jobReference, 'JOB-42');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a fuel link does not become the purpose of a journey',
+      (tester) async {
+    final state = await fixtures.seed(TaxMethod.centsPerKm, empty: true);
+    addTearDown(state.dispose);
+    state.recordTrip(Trip(
+      id: 'corr-trip',
+      vehicleId: 'audit',
+      date: DateTime.now(),
+      distanceKm: 22.0,
+      purpose: 'Job site visit',
+      classification: TripClassification.business,
+      destinationAddress: '45 Pine Rd',
+      evidenceLinks: [
+        TripEvidenceLink(
+          id: 'link-1',
+          tripId: 'corr-trip',
+          expenseId: 'fuel-1',
+          linkKind: EvidenceLinkKind.corroboration,
+        ),
+      ],
+    ));
+    await tester.pumpWidget(MaterialApp(home: TripsLedgerTab(appState: state)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Job site visit'), findsOneWidget);
+    expect(find.text('Fuel proof'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

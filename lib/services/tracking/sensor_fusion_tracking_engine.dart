@@ -27,7 +27,6 @@ class FilteredPositionUpdate {
 }
 
 class SensorFusionTrackingEngine {
-  // Physical constraints for passenger & commercial utes in Australia
   static const double maxPlausibleSpeedKmh =
       160.0; // Above 160 km/h is flagged/clamped for tradie vehicles
   static const double maxPlausibleAccelerationMs2 =
@@ -36,27 +35,69 @@ class SensorFusionTrackingEngine {
       3.5; // Discards satellite multipath jitter
   static const double maxAcceptableAccuracyMeters =
       30.0; // Discards degraded fixes
+  static const double maxGapBeforeReanchorSeconds =
+      30.0; // Large GPS gap (e.g. tunnel) triggers clean re-anchor
+  static const int maxConsecutiveRejectsBeforeReanchor =
+      3; // Prevents permanent deadlock after spatial jump
 
   final Wgs84GeodesicEngine _geodesic = Wgs84GeodesicEngine();
   Position? _lastValidPosition;
+  Position? _lastRawPosition;
   DateTime? _lastTimestamp;
   DateTime? _lastKalmanTimestamp;
   DateTime? _stationarySince;
   double _lastValidSpeedKmh = 0.0;
+  bool _hasKnownPreviousSpeed = false;
+  int _consecutiveRejects = 0;
 
   void reset() {
     _geodesic.reset();
     _lastValidPosition = null;
+    _lastRawPosition = null;
     _lastTimestamp = null;
     _lastKalmanTimestamp = null;
     _stationarySince = null;
     _lastValidSpeedKmh = 0.0;
+    _hasKnownPreviousSpeed = false;
+    _consecutiveRejects = 0;
+  }
+
+  /// Resets spatial/temporal anchor and Kalman filter state so the next valid
+  /// GPS fix begins a fresh segment without triggering false jump rejections
+  /// (e.g. after resuming from a manual pause).
+  void resetAnchor() {
+    _geodesic.reset();
+    _lastValidPosition = null;
+    _lastRawPosition = null;
+    _lastTimestamp = null;
+    _lastKalmanTimestamp = null;
+    _stationarySince = null;
+    _lastValidSpeedKmh = 0.0;
+    _hasKnownPreviousSpeed = false;
+    _consecutiveRejects = 0;
+  }
+
+  void _reanchor(Position fix, DateTime now) {
+    _geodesic.reset();
+    _geodesic.filterPosition(
+      lat: fix.latitude,
+      lon: fix.longitude,
+      accuracyMeters: fix.accuracy,
+      timeDeltaMilliseconds: 0,
+    );
+    _lastValidPosition = fix;
+    _lastRawPosition = fix;
+    _lastTimestamp = now;
+    _lastKalmanTimestamp = now;
+    _stationarySince = null;
+    _hasKnownPreviousSpeed = fix.speed >= 0.0;
+    _lastValidSpeedKmh = fix.speed > 0.8 ? (fix.speed * 3.6) : 0.0;
+    _consecutiveRejects = 0;
   }
 
   /// Ingests a raw GPS fix, applies Sensor Fusion, Kalman & WGS-84 Geodesic filters,
   /// and outputs high-fidelity audited distance delta.
   FilteredPositionUpdate processFix(Position newFix, {bool allowMockLocations = false}) {
-    // Filter out spoofed/mocked GPS fixes to prevent audit fraud
     if (newFix.isMocked && !allowMockLocations) {
       return FilteredPositionUpdate(
         distanceDeltaKm: 0.0,
@@ -70,16 +111,7 @@ class SensorFusionTrackingEngine {
     final now = newFix.timestamp;
 
     if (_lastValidPosition == null || _lastTimestamp == null) {
-      _geodesic.filterPosition(
-        lat: newFix.latitude,
-        lon: newFix.longitude,
-        accuracyMeters: newFix.accuracy,
-        timeDeltaMilliseconds: 0,
-      );
-      _lastValidPosition = newFix;
-      _lastTimestamp = now;
-      _lastKalmanTimestamp = now;
-      _lastValidSpeedKmh = newFix.speed > 0.8 ? (newFix.speed * 3.6) : 0.0;
+      _reanchor(newFix, now);
 
       return FilteredPositionUpdate(
         distanceDeltaKm: 0.0,
@@ -91,17 +123,19 @@ class SensorFusionTrackingEngine {
     }
 
     final rawDtMs = now.difference(_lastTimestamp!).inMilliseconds;
-    final dtSeconds = (rawDtMs / 1000.0).clamp(0.05, 60.0);
-    // Elapsed time since the last Kalman state update (spans stationary periods
-    // so departure fixes are not pulled back to the stop location).
+    // Unclamped upper bound so long tunnels / GPS gaps compute real average speed
+    // instead of dividing multi-kilometre travel by a 60s ceiling.
+    final rawDtSeconds = rawDtMs > 0 ? (rawDtMs / 1000.0) : 0.05;
+    final dtSeconds = rawDtSeconds < 0.05 ? 0.05 : rawDtSeconds;
     final kalmanDtMs = (_lastKalmanTimestamp != null
             ? now.difference(_lastKalmanTimestamp!).inMilliseconds
             : rawDtMs)
         .clamp(50, 3600000);
 
+    final kinematicOrigin = _lastRawPosition ?? _lastValidPosition!;
     final rawMeters = Wgs84GeodesicEngine.calculateDistanceMeters(
-      lat1: _lastValidPosition!.latitude,
-      lon1: _lastValidPosition!.longitude,
+      lat1: kinematicOrigin.latitude,
+      lon1: kinematicOrigin.longitude,
       lat2: newFix.latitude,
       lon2: newFix.longitude,
     );
@@ -109,9 +143,7 @@ class SensorFusionTrackingEngine {
     final calculatedSpeedMs = rawMeters / dtSeconds;
     final calculatedSpeedKmh = calculatedSpeedMs * 3.6;
 
-    // Filter A: Degraded GPS Accuracy
     if (newFix.accuracy > maxAcceptableAccuracyMeters) {
-      // Degraded fix -> Use Dead Reckoning: Keep previous heading & damp speed
       _lastValidSpeedKmh *= 0.95;
       return FilteredPositionUpdate(
         distanceDeltaKm: 0.0,
@@ -122,9 +154,14 @@ class SensorFusionTrackingEngine {
       );
     }
 
-    // Filter B: Unphysical Jump / Teleportation (GPS Glitch Filter)
+    final bool isLargeGpsGap = rawDtSeconds > maxGapBeforeReanchorSeconds;
+
     if (calculatedSpeedKmh > maxPlausibleSpeedKmh) {
-      // Impossible velocity: satellite reflection bounced across town
+      _consecutiveRejects++;
+      if (isLargeGpsGap ||
+          _consecutiveRejects >= maxConsecutiveRejectsBeforeReanchor) {
+        _reanchor(newFix, now);
+      }
       return FilteredPositionUpdate(
         distanceDeltaKm: 0.0,
         instantaneousSpeedKmh: _lastValidSpeedKmh,
@@ -134,12 +171,17 @@ class SensorFusionTrackingEngine {
       );
     }
 
-    // Filter B2: Physical Acceleration Sanity Gate (maxPlausibleAccelerationMs2)
     final prevSpeedMs = _lastValidSpeedKmh / 3.6;
     final accelerationMs2 = (calculatedSpeedMs - prevSpeedMs).abs() / dtSeconds;
-    if (dtSeconds >= 0.5 &&
+    if (_hasKnownPreviousSpeed &&
+        dtSeconds >= 0.5 &&
         accelerationMs2 > maxPlausibleAccelerationMs2 &&
         calculatedSpeedKmh > 25.0) {
+      _consecutiveRejects++;
+      if (isLargeGpsGap ||
+          _consecutiveRejects >= maxConsecutiveRejectsBeforeReanchor) {
+        _reanchor(newFix, now);
+      }
       return FilteredPositionUpdate(
         distanceDeltaKm: 0.0,
         instantaneousSpeedKmh: _lastValidSpeedKmh,
@@ -149,17 +191,37 @@ class SensorFusionTrackingEngine {
       );
     }
 
-    // Filter C: Stationary Jitter / Dead Zone Filter (ZUPT: Zero Velocity Update)
-    // When speed is 0 (or below human crawl threshold 1.0 km/h) and movement is within jitter radius,
-    // clamp to stationary and discard any accumulated drift.
-    final sensorSpeedKmh = newFix.speed > 0.3 ? (newFix.speed * 3.6) : 0.0;
-    final isStationary = sensorSpeedKmh == 0.0 ||
-        (sensorSpeedKmh < 2.0 && rawMeters < minMovementThresholdMeters);
+    final bool hasValidHardwareSpeed = newFix.speed > 0.3;
+    final bool hardwareReportsStationary =
+        newFix.speed >= 0.0 && newFix.speed <= 0.3;
+    final double effectiveSpeedKmh =
+        hasValidHardwareSpeed ? (newFix.speed * 3.6) : calculatedSpeedKmh;
+
+    final bool isStationary;
+    if (hardwareReportsStationary) {
+      isStationary = calculatedSpeedKmh < 1.5 || rawMeters < 5.0;
+    } else if (!hasValidHardwareSpeed) {
+      // Unknown hardware speed (e.g. -1.0 on iOS/Android): rely on geodesic kinematics.
+      isStationary =
+          calculatedSpeedKmh < 1.5 || rawMeters < minMovementThresholdMeters;
+    } else {
+      isStationary =
+          effectiveSpeedKmh < 2.0 && rawMeters < minMovementThresholdMeters;
+    }
 
     if (isStationary) {
-      _stationarySince ??= now;
-      _lastTimestamp = now;
-      _lastValidSpeedKmh = 0.0;
+      _consecutiveRejects = 0;
+      if (isLargeGpsGap) {
+        _reanchor(newFix, now);
+        _stationarySince = now;
+        _lastValidSpeedKmh = 0.0;
+        _hasKnownPreviousSpeed = true;
+      } else {
+        _stationarySince ??= now;
+        _lastTimestamp = now;
+        _lastValidSpeedKmh = 0.0;
+        _hasKnownPreviousSpeed = true;
+      }
       return FilteredPositionUpdate(
         distanceDeltaKm: 0.0,
         instantaneousSpeedKmh: 0.0,
@@ -169,7 +231,35 @@ class SensorFusionTrackingEngine {
       );
     }
 
-    // Apply 1D Spatial Kalman Filter to suppress multipath noise on accepted fixes
+    // After a large GPS gap (e.g. >30s tunnel) with a plausible speed and valid
+    // accuracy, reset the Kalman filter to the new fix so it does not lag
+    // behind the pre-tunnel anchor, while still crediting the plausible distance.
+    if (isLargeGpsGap) {
+      _geodesic.reset();
+      _geodesic.filterPosition(
+        lat: newFix.latitude,
+        lon: newFix.longitude,
+        accuracyMeters: newFix.accuracy,
+        timeDeltaMilliseconds: 0,
+      );
+      _stationarySince = null;
+      _lastValidPosition = newFix;
+      _lastRawPosition = newFix;
+      _lastTimestamp = now;
+      _lastKalmanTimestamp = now;
+      _lastValidSpeedKmh = effectiveSpeedKmh;
+      _hasKnownPreviousSpeed = true;
+      _consecutiveRejects = 0;
+
+      return FilteredPositionUpdate(
+        distanceDeltaKm: rawMeters / 1000.0,
+        instantaneousSpeedKmh: _lastValidSpeedKmh,
+        isStationary: false,
+        isAnomalousJumpDiscarded: false,
+        currentPosition: newFix,
+      );
+    }
+
     final (filteredLat, filteredLon) = _geodesic.filterPosition(
       lat: newFix.latitude,
       lon: newFix.longitude,
@@ -199,13 +289,14 @@ class SensorFusionTrackingEngine {
       isMocked: newFix.isMocked,
     );
 
-    // Vehicle has transitioned from stationary to moving.
     _stationarySince = null;
     _lastValidPosition = smoothedFix;
+    _lastRawPosition = newFix;
     _lastTimestamp = now;
     _lastKalmanTimestamp = now;
-    _lastValidSpeedKmh =
-        sensorSpeedKmh > 0 ? sensorSpeedKmh : calculatedSpeedKmh;
+    _lastValidSpeedKmh = effectiveSpeedKmh;
+    _hasKnownPreviousSpeed = true;
+    _consecutiveRejects = 0;
 
     final acceptedDistanceKm = filteredMeters / 1000.0;
 

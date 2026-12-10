@@ -11,6 +11,8 @@ import '../../data/models/tax_summary.dart';
 import '../../data/models/trip.dart';
 import '../../data/models/vehicle.dart';
 import '../../data/models/vehicle_expense.dart';
+import '../evidence/evidence_auto_match_engine.dart';
+import 'evidence_engine.dart';
 import 'openxml_workbook_builder.dart';
 import 'pdf_export_service.dart';
 import 'tax_calculator_service.dart';
@@ -136,7 +138,6 @@ class AccountantHandoffService {
     final fy = taxRule.financialYear;
     final rego = vehicle.regoPlate.isNotEmpty ? vehicle.regoPlate : 'NO_REGO';
 
-    // Filter relevant records
     final relevantTrips = trips
         .where((t) => t.vehicleId == vehicle.id && !t.isDeleted)
         .toList()
@@ -148,7 +149,6 @@ class AccountantHandoffService {
         .toList()
       ..sort((a, b) => a.date.compareTo(b.date));
 
-    // Calculate Vehicle Opening Odometer & Closing Odometer
     final openingOdometer = relevantTrips.isNotEmpty
         ? relevantTrips
             .map((t) => t.startOdometer)
@@ -166,7 +166,6 @@ class AccountantHandoffService {
       taxRule: taxRule,
     );
 
-    // Review metrics
     var unspecifiedTrips = 0;
     for (final t in relevantTrips) {
       if (t.isBusiness &&
@@ -213,10 +212,21 @@ class AccountantHandoffService {
           '$unverifiedReceipts expense receipts are pending review or unverified.');
     }
 
+    final evidenceEngine = EvidenceEngine(vehicle: vehicle);
+    for (final trip in relevantTrips) {
+      evidenceEngine.recordTrip(trip);
+    }
+    final continuityReport = evidenceEngine.evaluateOdometerContinuity();
+    if (continuityReport.hasForwardGap) {
+      reviewIssues.add(
+          'Odometer continuity gap detected: ${continuityReport.totalGapKm.toStringAsFixed(1)} km unaccounted across ${continuityReport.gaps.length} gap(s).');
+    }
+    if (continuityReport.hasOverlap) {
+      reviewIssues
+          .add('Odometer overlap or inverted reading detected in trip log.');
+    }
+
     if (isCpk) {
-      // ═══════════════════════════════════════════════════════════════════════
-      // CASE 1: CENTS PER KM (CPK) - Exactly 2 files
-      // ═══════════════════════════════════════════════════════════════════════
       final pdfBytes = await PdfExportService.generateBoxD1SummaryPdf(
         vehicle: vehicle,
         trips: relevantTrips,
@@ -278,11 +288,7 @@ class AccountantHandoffService {
         centsPerKmRate: taxRule.centsPerKmRate,
       );
     } else {
-      // ═══════════════════════════════════════════════════════════════════════
-      // CASE 2: LOGBOOK METHOD - Exactly 2 files (PDF + Multi-Tab XLSX)
-      // ═══════════════════════════════════════════════════════════════════════
 
-      // 1. Master Logbook Tax Report PDF
       final pdfBytes = await _generateLogbookMasterReportPdf(
         vehicle: vehicle,
         trips: relevantTrips,
@@ -295,6 +301,7 @@ class AccountantHandoffService {
         closingOdometer: closingOdometer,
         verifiedReceipts: verifiedReceipts,
         totalExpenses: relevantExpenses.length,
+        continuityReport: continuityReport,
         regularFont: regularFont,
         boldFont: boldFont,
       );
@@ -310,7 +317,6 @@ class AccountantHandoffService {
       final pdfFile = File('${outputDirectory.path}/$pdfFileName');
       await pdfFile.writeAsBytes(pdfBytes);
 
-      // 2. 3-Tab Excel Workbook (.xlsx)
       final xlsxBytes = _generateLogbookExcelWorkbook(
         vehicle: vehicle,
         trips: relevantTrips,
@@ -375,7 +381,6 @@ class AccountantHandoffService {
         : businessKm;
     final claimAmount = summary.centsPerKmClaim;
 
-    // ── TAB 1: TAX SUMMARY ───────────────────────────────────────────────────
     final summarySheet = builder.addSheet('Tax Summary');
     summarySheet.addRow([
       'taxpayerName',
@@ -422,7 +427,6 @@ class AccountantHandoffService {
       'Retain all records for 5 years per Subdivision 28-H / Section 900-165'
     ]);
 
-    // ── TAB 2: CPK TRIP LEDGER ───────────────────────────────────────────────
     final ledgerSheet = builder.addSheet('CPK Trip Ledger');
     ledgerSheet.addRow([
       'Trip_ID',
@@ -546,7 +550,6 @@ class AccountantHandoffService {
     final cat =
         _LogbookCategoryBreakdown.from(expenses, summary.businessPercentage);
 
-    // ── TAB 1: SUMMARY ────────────────────────────────────────────────────────
     final summarySheet = builder.addSheet('Tax Summary');
     summarySheet.addRow([
       'taxpayerName',
@@ -630,6 +633,32 @@ class AccountantHandoffService {
       cat.toolsMaterialsTotal,
       cat.toolsMaterialsTotal
     ]);
+    final allLinks = trips.expand((t) => t.evidenceLinks).toList();
+    final confirmedDeductionLinks = allLinks
+        .where((l) =>
+            l.linkKind == EvidenceLinkKind.deduction &&
+            l.provenance == EvidenceLinkProvenance.confirmed)
+        .length;
+    final inferredLinks = allLinks
+        .where((l) => l.provenance == EvidenceLinkProvenance.inferred)
+        .length;
+    final expenseCoords = <String, ({double lat, double lng})>{
+      for (final exp in expenses)
+        if (exp.captureLatitude != null && exp.captureLongitude != null)
+          exp.id: (lat: exp.captureLatitude!, lng: exp.captureLongitude!),
+    };
+    final liveCorroborations = EvidenceAutoMatchEngine.findCorroboratingTrips(
+      expenses: expenses,
+      trips: trips,
+      expenseCoords: expenseCoords,
+    );
+    final corroboratedTripIds = <String>{
+      ...allLinks
+          .where((l) => l.linkKind == EvidenceLinkKind.corroboration)
+          .map((l) => l.tripId),
+      ...liveCorroborations.map((m) => m.trip.id),
+    };
+
     summarySheet.addRow([]);
     summarySheet.addRow(['EVIDENCE & SUBSTANTIATION DECLARATION']);
     summarySheet.addRow([
@@ -637,11 +666,22 @@ class AccountantHandoffService {
       '$verifiedReceipts of ${expenses.length} expenses verified'
     ]);
     summarySheet.addRow([
+      'Confirmed Deduction Links',
+      '$confirmedDeductionLinks',
+    ]);
+    summarySheet.addRow([
+      'Auto-Matched Links (Pending Review)',
+      '$inferredLinks',
+    ]);
+    summarySheet.addRow([
+      'Corroborated Trips (Fuel & Travel Proof)',
+      '${corroboratedTripIds.length} of ${trips.where((t) => !t.isDeleted && t.classification != TripClassification.personal).length} work trips',
+    ]);
+    summarySheet.addRow([
       'Statutory Retention',
       'Retain all records for 5 years per Subdivision 28-H / Section 900-165'
     ]);
 
-    // ── TAB 2: LOGBOOK TRIPS ──────────────────────────────────────────────────
     final tripsSheet = builder.addSheet('Logbook Trips');
     tripsSheet.addRow([
       'Trip_Number',
@@ -657,6 +697,7 @@ class AccountantHandoffService {
       'ATO_Business_Purpose',
       'Driver_Name',
       'Linked_Expense_IDs',
+      'End_Date',
     ]);
 
     final tripsById = {for (final t in trips) t.id: t};
@@ -680,10 +721,10 @@ class AccountantHandoffService {
         trip.isBusiness ? trip.purpose : '[Private Journey]',
         'Primary Driver',
         trip.linkedExpenseIds.join('; '),
+        trip.recordedEndDate?.toIso8601String().split('T').first ?? '',
       ]);
     }
 
-    // ── TAB 3: VEHICLE EXPENSES & RECEIPTS ────────────────────────────────────
     final expensesSheet = builder.addSheet('Expenses & Receipts');
     expensesSheet.addRow([
       'Merchant_Name',
@@ -704,6 +745,7 @@ class AccountantHandoffService {
       'Linked_Trip_Odometer_Range',
       'Linked_Trip_Route',
       'Receipt_Verification_Status',
+      'Link_Provenance',
     ]);
 
     for (final exp in expenses) {
@@ -736,6 +778,29 @@ class AccountantHandoffService {
       final imageSha256 =
           exp.sha256Hash ?? exp.receiptAudit?.imageSha256 ?? '';
 
+      final deductionLink = linkedTrip?.evidenceLinks
+          .where((l) =>
+              l.expenseId == exp.id &&
+              l.linkKind == EvidenceLinkKind.deduction)
+          .firstOrNull;
+      final hasStoredCorroboration = allLinks.any((l) =>
+          l.expenseId == exp.id &&
+          l.linkKind == EvidenceLinkKind.corroboration);
+      final linkProvenanceLabel = linkedTrip != null
+          ? (deductionLink?.provenance == EvidenceLinkProvenance.inferred
+              ? 'Auto-matched'
+              : 'Confirmed')
+          : (hasStoredCorroboration ||
+                  EvidenceAutoMatchEngine.findBestCorroboratingTrip(
+                        expense: exp,
+                        candidateTrips: trips,
+                        receiptLatitude: exp.captureLatitude,
+                        receiptLongitude: exp.captureLongitude,
+                      ) !=
+                      null
+              ? 'Corroboration signal'
+              : 'Unlinked');
+
       expensesSheet.addRow([
         merchantName,
         merchantAbn,
@@ -755,6 +820,7 @@ class AccountantHandoffService {
         tripOdoRange,
         tripRoute,
         exp.receiptAudit?.reviewStatus.name ?? 'unverified',
+        linkProvenanceLabel,
       ]);
     }
 
@@ -778,6 +844,7 @@ class AccountantHandoffService {
     required double closingOdometer,
     required int verifiedReceipts,
     required int totalExpenses,
+    required OdometerContinuityReport continuityReport,
     ByteData? regularFont,
     ByteData? boldFont,
   }) async {
@@ -858,7 +925,6 @@ class AccountantHandoffService {
         },
         build: (pw.Context context) {
           return [
-            // Vehicle & Test Period Summary
             pw.Container(
               padding: const pw.EdgeInsets.all(12),
               decoration: pw.BoxDecoration(
@@ -906,7 +972,6 @@ class AccountantHandoffService {
             ),
             pw.SizedBox(height: 14),
 
-            // Box D1 Category Schedule Table
             pw.Text('ATO Box D1 Deduction Schedule',
                 style:
                     pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
@@ -968,7 +1033,6 @@ class AccountantHandoffService {
             ),
             pw.SizedBox(height: 14),
 
-            // Bunnings / Direct Trade Materials Separation
             pw.Container(
               padding: const pw.EdgeInsets.all(10),
               decoration: pw.BoxDecoration(
@@ -997,7 +1061,6 @@ class AccountantHandoffService {
             ),
             pw.SizedBox(height: 14),
 
-            // Expense Cloud URLs & Two-Way Verification Schedule
             if (expenses.isNotEmpty) ...[
               pw.Text('Receipt Verification & Cloud Direct URLs',
                   style: pw.TextStyle(
@@ -1055,7 +1118,6 @@ class AccountantHandoffService {
               pw.SizedBox(height: 14),
             ],
 
-            // Substantiation Summary & Evidence Status Declaration
             pw.Text('Substantiation Summary & Evidence Declaration',
                 style:
                     pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
@@ -1076,7 +1138,11 @@ class AccountantHandoffService {
                   ),
                   pw.SizedBox(height: 3),
                   pw.Text(
-                    'All trip and expense entries are bidirectionally cross-referenced in the companion Excel ledger (Tax_Data.xlsx) with high-resolution cloud receipt URLs and continuous odometer continuity.',
+                    continuityReport.isContinuous
+                        ? 'All trip and expense entries are bidirectionally cross-referenced in the companion Excel ledger (Tax_Data.xlsx) with high-resolution cloud receipt URLs and continuous odometer continuity.'
+                        : continuityReport.hasForwardGap
+                            ? 'All trip and expense entries are bidirectionally cross-referenced in the companion Excel ledger (Tax_Data.xlsx) with high-resolution cloud receipt URLs. WARNING: Odometer continuity gap of ${continuityReport.totalGapKm.toStringAsFixed(1)} km detected across ${continuityReport.gaps.length} gap(s).'
+                            : 'All trip and expense entries are bidirectionally cross-referenced in the companion Excel ledger (Tax_Data.xlsx) with high-resolution cloud receipt URLs. WARNING: Odometer overlap or inverted reading detected in trip log.',
                     style: const pw.TextStyle(fontSize: 9, color: muted),
                   ),
                   pw.SizedBox(height: 6),

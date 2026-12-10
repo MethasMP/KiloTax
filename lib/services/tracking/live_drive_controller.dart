@@ -40,6 +40,9 @@ class LiveDriveController extends ChangeNotifier {
   void togglePause() {
     if (_disposed) return;
     _isPaused = !_isPaused;
+    if (!_isPaused) {
+      _fusionEngine.resetAnchor();
+    }
     notifyListeners();
   }
 

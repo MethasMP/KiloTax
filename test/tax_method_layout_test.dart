@@ -77,40 +77,32 @@ void main() {
           tester
               .widget<TactilePrimaryButton>(find.byType(TactilePrimaryButton))
               .onPressed,
-          isNull);
-      expect(
-          tester
-              .widgetList<TaxOptionCard>(find.byType(TaxOptionCard))
-              .every((card) => !card.isSelected),
-          isTrue);
+          isNotNull);
+      final cards = tester
+          .widgetList<TaxOptionCard>(find.byType(TaxOptionCard))
+          .toList();
+      expect(cards, isNotEmpty);
+      expect(cards.first.isSelected, isTrue);
+      if (!scenario.truck) {
+        expect(cards.length, 2);
+        expect(cards[1].isSelected, isFalse);
+      }
       final buttonBounds = tester.getRect(find.text('Save vehicle'));
       expect(buttonBounds.bottom, lessThan(scenario.size.height - 34));
-      await tester.tap(find.text('Save vehicle'));
-      expect(created, isNull);
       await expectLater(find.byKey(const ValueKey('method-capture')),
           matchesGoldenFile('goldens/tax_method/${scenario.name}.png'));
 
-      final details = find
-          .text(scenario.truck ? 'What records do I need?' : 'Compare methods');
-      await tester.ensureVisible(details);
-      await tester.tap(details);
-      await tester.pumpAndSettle();
+      expect(find.text('Compare methods'), findsNothing);
+      expect(find.text('What records do I need?'), findsNothing);
       if (scenario.truck) {
-        expect(find.text('Logbook Method'), findsNothing);
-        expect(find.text('Cents per Kilometre'), findsNothing);
-        expect(find.textContaining('representative logbook'), findsNothing);
+        expect(find.text('Logbook method'), findsNothing);
+        expect(find.text('Cents per kilometre'), findsNothing);
       } else {
-        expect(find.text('Actual expenses'), findsNothing);
-        expect(find.textContaining('at least 12 continuous weeks'),
-            findsOneWidget);
+        expect(find.text('Actual costs method'), findsNothing);
       }
-      expect(tester.getRect(find.text('Save vehicle')), buttonBounds,
-          reason: 'Expanding guidance never moves the primary action');
-      expect(tester.takeException(), isNull);
-      await tester.tap(details);
-      await tester.pumpAndSettle();
-      final selection = find
-          .text(scenario.truck ? 'Actual Expenses (s 8-1)' : 'Logbook Method');
+      final selection = find.text(scenario.truck
+          ? 'Actual costs method'
+          : 'Logbook method');
       await tester.ensureVisible(selection);
       await tester.tap(selection);
       await tester.pumpAndSettle();
@@ -118,6 +110,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(created?.taxMethod,
           scenario.truck ? TaxMethod.actualExpenses : TaxMethod.logbook);
+      expect(created?.autoCompareBoth, !scenario.truck);
       expect(tester.takeException(), isNull);
     });
   }

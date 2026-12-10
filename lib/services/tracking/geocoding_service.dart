@@ -1,16 +1,30 @@
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'native_hardware_telemetry_bridge.dart';
 
 /// High-fidelity On-Device / Fallback Geocoding Service for Australian Suburbs
 /// Resolves GPS Coordinates (lat, long) into clean Australian address formats
-/// (e.g. "Richmond VIC" or "142 Commercial Rd, Prahran VIC")
+/// (e.g. "Richmond VIC" or "142 Commercial Rd, Prahran VIC").
+///
+/// Resolution order:
+/// 1. In-memory rounded-grid cache
+/// 2. Native on-device geocoder (Apple CLGeocoder / Android Geocoder — zero rate limits)
+/// 3. Configurable HTTP geocoder (KILOCLAIM_GEOCODER_BASE_URL) or rate-limited Nominatim fallback
 class GeocodingService {
+  static const String _configuredBaseUrl = String.fromEnvironment(
+    'KILOCLAIM_GEOCODER_BASE_URL',
+    defaultValue: 'https://nominatim.openstreetmap.org',
+  );
   static final http.Client _client = http.Client();
   static final Map<String, String> _cache = {};
+  static DateTime? _lastHttpRequestAt;
 
   /// Clears the in-memory geocoding cache (useful for testing and reset)
-  static void clearCache() => _cache.clear();
+  static void clearCache() {
+    _cache.clear();
+    _lastHttpRequestAt = null;
+  }
 
   /// Converts Latitude & Longitude to a concise, human-readable Australian address.
   /// Falls back gracefully to formatted coordinates if offline or unresolved.
@@ -18,6 +32,7 @@ class GeocodingService {
     double latitude,
     double longitude, {
     http.Client? client,
+    bool allowNativeGeocoder = true,
   }) async {
     final cacheKey =
         '${latitude.toStringAsFixed(3)},${longitude.toStringAsFixed(3)}';
@@ -25,10 +40,34 @@ class GeocodingService {
       return _cache[cacheKey]!;
     }
 
+    if (allowNativeGeocoder && client == null) {
+      final nativeAddress = await NativeHardwareTelemetryBridge()
+          .nativeReverseGeocode(latitude, longitude);
+      if (nativeAddress != null && nativeAddress.isNotEmpty) {
+        _cache[cacheKey] = nativeAddress;
+        return nativeAddress;
+      }
+    }
+
     final httpClient = client ?? _client;
     try {
+      final isPublicNominatim =
+          _configuredBaseUrl.contains('nominatim.openstreetmap.org');
+      if (isPublicNominatim && client == null && _lastHttpRequestAt != null) {
+        final elapsed = DateTime.now().difference(_lastHttpRequestAt!);
+        if (elapsed < const Duration(milliseconds: 1100)) {
+          await Future<void>.delayed(
+            const Duration(milliseconds: 1100) - elapsed,
+          );
+        }
+      }
+      if (client == null) {
+        _lastHttpRequestAt = DateTime.now();
+      }
+
+      final base = _configuredBaseUrl.replaceAll(RegExp(r'/+$'), '');
       final uri = Uri.parse(
-        'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$latitude&lon=$longitude&zoom=16&addressdetails=1',
+        '$base/reverse?format=jsonv2&lat=$latitude&lon=$longitude&zoom=16&addressdetails=1',
       );
 
       final response = await httpClient.get(
@@ -77,7 +116,6 @@ class GeocodingService {
       debugPrint('[GeocodingService] Reverse geocode silent bypass: $e');
     }
 
-    // Resilient fallback: Clean coordinate tag
     final fallback =
         'Location (${latitude.toStringAsFixed(3)}, ${longitude.toStringAsFixed(3)})';
     _cache[cacheKey] = fallback;
@@ -88,29 +126,19 @@ class GeocodingService {
   /// Uses precise coordinate bounding boxes (zero network needed).
   /// Returns null if outside Australia.
   static String? stateFromCoordinates(double lat, double lng) {
-    // Quick geographic bounds check for Australia
-    // WA: West of 129°E
     if (lng < 129.0 && lat < -13.0 && lat > -36.0) return 'WA';
-    // NT: North of 26°S, between 129°E and 138°E
     if (lat > -26.0 && lat < -10.0 && lng >= 129.0 && lng < 138.0) return 'NT';
-    // SA: South of 26°S, between 129°E and 141°E
     if (lat <= -26.0 && lat > -39.0 && lng >= 129.0 && lng < 141.0) return 'SA';
-    // QLD: North of 29°S, east of 138°E
     if (lat > -29.0 && lat < -9.0 && lng >= 138.0) return 'QLD';
-    // TAS: South of 39.5°S
     if (lat <= -39.5 && lat > -44.0 && lng >= 143.0 && lng <= 149.0) {
       return 'TAS';
     }
-    // ACT: Pocket around Canberra (-35.1 to -35.9, 148.7 to 149.4)
     if (lat <= -35.1 && lat >= -35.9 && lng >= 148.7 && lng <= 149.4) {
       return 'ACT';
     }
-    // VIC: South of Murray River (~-34.0 to -39.2, 140.9 to 150.0)
     if (lat <= -34.0 && lat > -39.5 && lng >= 140.9 && lng <= 150.0) {
-      // Border differentiation between VIC and NSW
       if (lat < -36.0 || (lat < -34.5 && lng < 143.0)) return 'VIC';
     }
-    // Default eastern mainland corridor is NSW
     if (lat < -28.0 && lat > -38.0 && lng >= 141.0) return 'NSW';
 
     return null; // Return null if outside Australia bounds

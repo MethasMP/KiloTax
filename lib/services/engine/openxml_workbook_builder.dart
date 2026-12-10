@@ -29,7 +29,7 @@ class WorkbookInput {
     this.fy = '2026',
     this.openingOdometer = 0.0,
     this.closingOdometer = 0.0,
-    this.ratePerKm = 0.88,
+    this.ratePerKm = 0.91,
     this.deductibleClaim = 0.0,
   });
 }
@@ -94,9 +94,7 @@ class OpenXmlWorkbookBuilder {
   Future<Uint8List> build(WorkbookInput input) async {
     final isCpk = input.method.toLowerCase() == 'cpk';
 
-    // ── TAB 1: TAX SUMMARY ───────────────────────────────────────────────────
     final summarySheet = addSheet('Tax Summary', tabular: true);
-    // Row 1: ATO Required Field Headers
     summarySheet.addRow([
       'taxpayerName',
       'abn',
@@ -115,7 +113,6 @@ class OpenXmlWorkbookBuilder {
         ? input.deductibleClaim
         : (isCpk ? cpkClaim : 0.0);
 
-    // Row 2: ATO Required Field Values
     summarySheet.addRow([
       input.taxpayerName,
       input.abn,
@@ -135,7 +132,6 @@ class OpenXmlWorkbookBuilder {
     summarySheet.addRow(['Deductible Claim', claim]);
     summarySheet.addRow([]);
 
-    // ── 1-CLICK HANDITAX FORM D & XERO GL RECONCILIATION ───────────────────
     summarySheet.addRow(['── 1-CLICK HANDITAX FORM D (D1 WORKPAPER RECONCILIATION) ──']);
     summarySheet.addRow(['HandiTax Schedule Field', 'Value', 'Statutory Instruction / ATO Box']);
     if (isCpk) {
@@ -177,7 +173,6 @@ class OpenXmlWorkbookBuilder {
     }
 
     if (isCpk) {
-      // ── TAB 2: CPK TRIP LEDGER (for CPK) ───────────────────────────────────
       final ledgerSheet = addSheet('CPK Trip Ledger', tabular: true);
       ledgerSheet.addRow([
         'Trip_ID',
@@ -237,7 +232,6 @@ class OpenXmlWorkbookBuilder {
         index++;
       }
     } else {
-      // ── TAB 2: LOGBOOK TRIPS (for Logbook) ──────────────────────────────────
       final tripsSheet = addSheet('Logbook Trips', tabular: true);
       tripsSheet.addRow([
         'Trip_Number',
@@ -273,7 +267,6 @@ class OpenXmlWorkbookBuilder {
         ]);
       }
 
-      // ── TAB 3: EXPENSES & RECEIPTS (for Logbook) ───────────────────────────
       final expensesSheet = addSheet('Expenses & Receipts', tabular: true);
       expensesSheet.addRow([
         'Merchant_Name',
@@ -320,7 +313,6 @@ class OpenXmlWorkbookBuilder {
   }
 
   ExcelSheet addSheet(String title, {bool tabular = false}) {
-    // Excel sheet names max 31 chars and cannot contain: \ / ? * [ ] :
     final safeTitle = title.replaceAll(RegExp(r'[\/\\\?\*\[\]:]'), '_').trim();
     final truncatedTitle =
         safeTitle.length > 31 ? safeTitle.substring(0, 31) : safeTitle;
@@ -362,7 +354,6 @@ class OpenXmlWorkbookBuilder {
 
     final archive = Archive();
 
-    // 1. [Content_Types].xml
     final ctBuffer = StringBuffer();
     ctBuffer.writeln('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
     ctBuffer.writeln(
@@ -384,7 +375,6 @@ class OpenXmlWorkbookBuilder {
     archive
         .addFile(ArchiveFile('[Content_Types].xml', ctBytes.length, ctBytes));
 
-    // 2. _rels/.rels
     const rootRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n'
         '  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>\n'
@@ -393,7 +383,6 @@ class OpenXmlWorkbookBuilder {
     archive.addFile(
         ArchiveFile('_rels/.rels', rootRelsBytes.length, rootRelsBytes));
 
-    // 3. xl/_rels/workbook.xml.rels
     final wbRelsBuffer = StringBuffer();
     wbRelsBuffer
         .writeln('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
@@ -411,7 +400,6 @@ class OpenXmlWorkbookBuilder {
     archive.addFile(ArchiveFile(
         'xl/_rels/workbook.xml.rels', wbRelsBytes.length, wbRelsBytes));
 
-    // 4. xl/workbook.xml
     final wbBuffer = StringBuffer();
     wbBuffer.writeln('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
     wbBuffer.writeln(
@@ -428,7 +416,6 @@ class OpenXmlWorkbookBuilder {
     final wbBytes = utf8.encode(wbBuffer.toString());
     archive.addFile(ArchiveFile('xl/workbook.xml', wbBytes.length, wbBytes));
 
-    // 5. xl/styles.xml
     const stylesXml =
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
         '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">\n'
@@ -443,7 +430,6 @@ class OpenXmlWorkbookBuilder {
     archive
         .addFile(ArchiveFile('xl/styles.xml', stylesBytes.length, stylesBytes));
 
-    // 6. xl/worksheets/sheetN.xml
     for (var i = 0; i < _sheets.length; i++) {
       final sheet = _sheets[i];
       final sheetNum = i + 1;

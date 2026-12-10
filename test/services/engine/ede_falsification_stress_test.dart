@@ -8,6 +8,7 @@ import 'package:kiloclaim/data/models/trip.dart';
 import 'package:kiloclaim/data/models/vehicle.dart';
 import 'package:kiloclaim/data/models/vehicle_expense.dart';
 import 'package:kiloclaim/services/engine/accountant_handoff_service.dart';
+import 'package:kiloclaim/services/engine/evidence_engine.dart';
 import 'package:kiloclaim/services/engine/openxml_workbook_builder.dart';
 import 'package:kiloclaim/services/engine/tax_calculator_service.dart';
 // ignore: depend_on_referenced_packages
@@ -483,6 +484,71 @@ void main() {
           reason: 'FALSIFIED: Invariant 5 broken! Email body makes false claim that ALL expenses are cross-referenced with trips and cloud receipt URLs when unlinked expenses exist!',
         );
       }
+    });
+
+    test('Gap 1: Forward odometer gaps are detected by EvidenceEngine and flagged in AccountantHandoffService', () async {
+      final vehicle = Vehicle(
+        id: 'veh-odo-gap',
+        make: 'Toyota',
+        model: 'Hilux',
+        regoPlate: 'ODO123',
+        taxMethod: TaxMethod.logbook,
+        initialOdometer: 10000,
+        logbookStartDate: DateTime(2025, 7, 1),
+      );
+
+      // Out-of-order insertion to also verify chronological sorting
+      final trips = [
+        Trip(
+          id: 'trip-2',
+          vehicleId: vehicle.id,
+          date: DateTime(2025, 7, 5),
+          startOdometer: 10350, // 250 km forward gap after trip-1 (10100)
+          endOdometer: 10450,
+          distanceKm: 100,
+          classification: TripClassification.business,
+          purpose: 'Site B',
+        ),
+        Trip(
+          id: 'trip-1',
+          vehicleId: vehicle.id,
+          date: DateTime(2025, 7, 2),
+          startOdometer: 10000,
+          endOdometer: 10100,
+          distanceKm: 100,
+          classification: TripClassification.business,
+          purpose: 'Site A',
+        ),
+      ];
+
+      final engine = EvidenceEngine(vehicle: vehicle);
+      for (final trip in trips) {
+        engine.recordTrip(trip);
+      }
+
+      expect(engine.validateOdometerContinuity(), isFalse);
+      final report = engine.evaluateOdometerContinuity();
+      expect(report.isContinuous, isFalse);
+      expect(report.hasForwardGap, isTrue);
+      expect(report.hasOverlap, isFalse);
+      expect(report.totalGapKm, 250.0);
+      expect(report.gaps, hasLength(1));
+      expect(report.gaps.first.tripId, 'trip-2');
+      expect(report.gaps.first.gapKm, 250.0);
+
+      const service = AccountantHandoffService();
+      final package = await service.buildPackage(
+        vehicle: vehicle,
+        taxRule: AppConstants.activeTaxRule,
+        trips: trips,
+        expenses: const [],
+        outputDirectory: tempDir,
+      );
+
+      expect(
+        package.reviewIssues.any((issue) => issue.contains('250.0 km')),
+        isTrue,
+      );
     });
   });
 }

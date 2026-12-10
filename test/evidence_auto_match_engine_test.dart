@@ -93,5 +93,175 @@ void main() {
 
       expect(match, isNull);
     });
+
+    test('Ignores soft-deleted trips and deleted or vault-only expenses', () {
+      final deletedTrip = Trip(
+        id: 'trip_deleted_1',
+        vehicleId: 'veh_ute_1',
+        date: now.subtract(const Duration(minutes: 15)),
+        distanceKm: 6.0,
+        purpose: 'Client Visit',
+        deletedAt: now,
+      );
+      final tollExpense = VehicleExpense(
+        id: 'exp_toll_active',
+        vehicleId: 'veh_ute_1',
+        amount: 14.50,
+        category: ExpenseCategory.tollsParking,
+        date: now,
+      );
+
+      expect(
+        EvidenceAutoMatchEngine.findBestMatchingTrip(
+          expense: tollExpense,
+          candidateTrips: [deletedTrip],
+        ),
+        isNull,
+      );
+
+      final deletedExpense = VehicleExpense(
+        id: 'exp_toll_del',
+        vehicleId: 'veh_ute_1',
+        amount: 14.50,
+        category: ExpenseCategory.tollsParking,
+        date: now,
+        deletedAt: now,
+      );
+      final vaultExpense = VehicleExpense(
+        id: 'exp_toll_vault',
+        vehicleId: 'veh_ute_1',
+        amount: 14.50,
+        category: ExpenseCategory.tollsParking,
+        date: now,
+        isVaultOnly: true,
+      );
+
+      expect(
+        EvidenceAutoMatchEngine.findBestMatchingTrip(
+          expense: deletedExpense,
+          candidateTrips: [workTrip],
+        ),
+        isNull,
+      );
+      expect(
+        EvidenceAutoMatchEngine.findBestMatchingTrip(
+          expense: vaultExpense,
+          candidateTrips: [workTrip],
+        ),
+        isNull,
+      );
+    });
+
+    test('Respects configurable EvidenceMatchConfig thresholds (urban vs regional)', () {
+      // 3 hours apart: combinedScore < 0.60 under urban (4h), >= 0.60 under regional (8h)
+      final regionalToll = VehicleExpense(
+        id: 'exp_toll_regional',
+        vehicleId: 'veh_ute_1',
+        amount: 22.0,
+        category: ExpenseCategory.tollsParking,
+        date: workTrip.date.subtract(const Duration(hours: 3)),
+      );
+
+      final urbanMatch = EvidenceAutoMatchEngine.findBestMatchingTrip(
+        expense: regionalToll,
+        candidateTrips: [workTrip],
+        config: EvidenceMatchConfig.urban,
+      );
+      expect(urbanMatch, isNull);
+
+      final regionalMatch = EvidenceAutoMatchEngine.findBestMatchingTrip(
+        expense: regionalToll,
+        candidateTrips: [workTrip],
+        config: EvidenceMatchConfig.regional,
+      );
+      expect(regionalMatch, isNotNull);
+      expect(regionalMatch!.trip.id, equals('trip_work_1'));
+
+      // Fuel corroboration 45 mins after trip: outside urban 30m window without GPS,
+      // but within regional 60m fuelStopTemporalWindow.
+      final regionalFuel = VehicleExpense(
+        id: 'exp_fuel_regional',
+        vehicleId: 'veh_ute_1',
+        amount: 95.0,
+        category: ExpenseCategory.fuel,
+        date: workTrip.date.add(const Duration(minutes: 45)),
+      );
+
+      expect(
+        EvidenceAutoMatchEngine.findBestCorroboratingTrip(
+          expense: regionalFuel,
+          candidateTrips: [workTrip],
+          config: EvidenceMatchConfig.urban,
+        ),
+        isNull,
+      );
+      final regionalFuelMatch =
+          EvidenceAutoMatchEngine.findBestCorroboratingTrip(
+        expense: regionalFuel,
+        candidateTrips: [workTrip],
+        config: EvidenceMatchConfig.regional,
+      );
+      expect(regionalFuelMatch, isNotNull);
+      expect(regionalFuelMatch!.linkKind, equals(EvidenceLinkKind.corroboration));
+    });
+
+    test('evaluateCorroboration explicitly distinguishes uncorroborated receipts', () {
+      final matchedFuel = VehicleExpense(
+        id: 'exp_fuel_ok',
+        vehicleId: 'veh_ute_1',
+        amount: 80.0,
+        category: ExpenseCategory.fuel,
+        date: workTrip.date.add(const Duration(minutes: 10)),
+      );
+      final unmatchedFuel = VehicleExpense(
+        id: 'exp_fuel_far',
+        vehicleId: 'veh_ute_1',
+        amount: 70.0,
+        category: ExpenseCategory.fuel,
+        date: workTrip.date.subtract(const Duration(hours: 10)),
+      );
+      final regoExpense = VehicleExpense(
+        id: 'exp_rego',
+        vehicleId: 'veh_ute_1',
+        amount: 900.0,
+        category: ExpenseCategory.rego,
+        date: workTrip.date,
+      );
+      final otherNoGps = VehicleExpense(
+        id: 'exp_other_nogps',
+        vehicleId: 'veh_ute_1',
+        amount: 40.0,
+        category: ExpenseCategory.otherBusiness,
+        date: workTrip.date,
+      );
+
+      final assessments = EvidenceAutoMatchEngine.evaluateCorroboration(
+        expenses: [matchedFuel, unmatchedFuel, regoExpense, otherNoGps],
+        trips: [workTrip],
+      );
+
+      expect(assessments, hasLength(4));
+
+      final ok = assessments.firstWhere((a) => a.expense.id == 'exp_fuel_ok');
+      expect(ok.isCorroborated, isTrue);
+      expect(ok.status, equals(CorroborationStatus.corroborated));
+      expect(ok.match, isNotNull);
+      expect(ok.reason, equals('corroborated'));
+
+      final far = assessments.firstWhere((a) => a.expense.id == 'exp_fuel_far');
+      expect(far.isUncorroborated, isTrue);
+      expect(far.status, equals(CorroborationStatus.uncorroborated));
+      expect(far.match, isNull);
+      expect(far.reason, equals('no_matching_trip_within_thresholds'));
+
+      final rego = assessments.firstWhere((a) => a.expense.id == 'exp_rego');
+      expect(rego.isUncorroborated, isTrue);
+      expect(rego.reason, equals('ineligible_category'));
+
+      final noGps =
+          assessments.firstWhere((a) => a.expense.id == 'exp_other_nogps');
+      expect(noGps.isUncorroborated, isTrue);
+      expect(noGps.reason, equals('missing_gps_for_other_business'));
+    });
   });
 }

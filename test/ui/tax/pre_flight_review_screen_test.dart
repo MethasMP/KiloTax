@@ -83,7 +83,7 @@ void main() {
     // Verify Export button is disabled
     final exportButtonFinder = find.byKey(const Key('export_button'));
     expect(exportButtonFinder, findsOneWidget);
-    final button = tester.widget<ElevatedButton>(exportButtonFinder);
+    final button = tester.widget<FilledButton>(exportButtonFinder);
     expect(button.onPressed, isNull);
   });
 
@@ -140,7 +140,7 @@ void main() {
     // Export button is disabled before acknowledgement
     final exportButtonFinder = find.byKey(const Key('export_button'));
     expect(exportButtonFinder, findsOneWidget);
-    ElevatedButton button = tester.widget<ElevatedButton>(exportButtonFinder);
+    FilledButton button = tester.widget<FilledButton>(exportButtonFinder);
     expect(button.onPressed, isNull);
 
     // User taps "I understand"
@@ -150,7 +150,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Export button is now enabled
-    button = tester.widget<ElevatedButton>(exportButtonFinder);
+    button = tester.widget<FilledButton>(exportButtonFinder);
     expect(button.onPressed, isNotNull);
 
     // User taps export and export proceeds
@@ -204,8 +204,8 @@ void main() {
     final fixBtn = find.byKey(const Key('fix_error_NO_CLOSING_ODOMETER'));
     expect(fixBtn, findsOneWidget);
 
-    ElevatedButton exportBtn =
-        tester.widget<ElevatedButton>(find.byKey(const Key('export_button')));
+    FilledButton exportBtn =
+        tester.widget<FilledButton>(find.byKey(const Key('export_button')));
     expect(exportBtn.onPressed, isNull);
 
     await tester.tap(fixBtn);
@@ -220,7 +220,7 @@ void main() {
     expect(state.annualOdometers.any((a) => a.closingOdometer == 50500), isTrue);
 
     exportBtn =
-        tester.widget<ElevatedButton>(find.byKey(const Key('export_button')));
+        tester.widget<FilledButton>(find.byKey(const Key('export_button')));
     expect(exportBtn.onPressed, isNotNull);
   });
 }

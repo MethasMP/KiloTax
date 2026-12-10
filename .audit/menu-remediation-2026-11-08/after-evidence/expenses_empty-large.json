@@ -5,111 +5,115 @@
   "errors": [],
   "texts": [
     "Toyota HiLux (DEMO)",
+    "Scan your first receipt",
+    "Check the shop, date and total after scanning. Link a work trip when relevant, then save.",
+    "Receipt drafts",
+    "Manual entry",
+    "Expense ledger",
     "All",
     "Vehicle",
     "Business",
-    "$0.00",
-    "Recorded expenses in this filter",
-    "Scan",
-    "Add Expense",
+    "0 saved · 0 record only",
+    "Saved expenses will appear here.",
+    "Scan receipt",
     "Expenses · FY 2026-27"
   ],
   "targets": [
     {
-      "type": "GestureDetector",
-      "width": 96.0,
-      "height": 54.0,
+      "type": "TextButton",
+      "width": 218.34375,
+      "height": 48.0,
       "x": 16.0,
-      "y": 191.0,
+      "y": 553.0,
+      "labels": "Receipt drafts"
+    },
+    {
+      "type": "InkWell",
+      "width": 218.34375,
+      "height": 40.0,
+      "x": 16.0,
+      "y": 557.0,
+      "labels": "Receipt drafts"
+    },
+    {
+      "type": "GestureDetector",
+      "width": 218.34375,
+      "height": 40.0,
+      "x": 16.0,
+      "y": 557.0,
+      "labels": "Receipt drafts"
+    },
+    {
+      "type": "TextButton",
+      "width": 208.240234375,
+      "height": 48.0,
+      "x": 16.0,
+      "y": 601.0,
+      "labels": "Manual entry"
+    },
+    {
+      "type": "InkWell",
+      "width": 208.240234375,
+      "height": 40.0,
+      "x": 16.0,
+      "y": 605.0,
+      "labels": "Manual entry"
+    },
+    {
+      "type": "GestureDetector",
+      "width": 208.240234375,
+      "height": 40.0,
+      "x": 16.0,
+      "y": 605.0,
+      "labels": "Manual entry"
+    },
+    {
+      "type": "GestureDetector",
+      "width": 288.0,
+      "height": 51.0,
+      "x": 16.0,
+      "y": 704.0,
       "labels": "All"
     },
     {
       "type": "GestureDetector",
-      "width": 96.0,
-      "height": 54.0,
-      "x": 112.0,
-      "y": 191.0,
+      "width": 288.0,
+      "height": 51.0,
+      "x": 16.0,
+      "y": 763.0,
       "labels": "Vehicle"
     },
     {
       "type": "GestureDetector",
-      "width": 96.0,
-      "height": 92.0,
-      "x": 208.0,
-      "y": 172.0,
+      "width": 288.0,
+      "height": 51.0,
+      "x": 16.0,
+      "y": 822.0,
       "labels": "Business"
     },
     {
-      "type": "InkWell",
-      "width": 134.7464828491211,
-      "height": 48.0,
-      "x": 16.0,
-      "y": 458.0,
-      "labels": "Scan"
-    },
-    {
-      "type": "GestureDetector",
-      "width": 134.7464828491211,
-      "height": 48.0,
-      "x": 16.0,
-      "y": 458.0,
-      "labels": "Scan"
-    },
-    {
-      "type": "ElevatedButton",
-      "width": 288.0,
-      "height": 48.0,
-      "x": 16.0,
-      "y": 514.0,
-      "labels": "Add Expense"
+      "type": "FilledButton",
+      "width": 280.0,
+      "height": 77.0,
+      "x": 20.0,
+      "y": 717.0,
+      "labels": "Scan receipt"
     },
     {
       "type": "InkWell",
-      "width": 288.0,
-      "height": 48.0,
-      "x": 16.0,
-      "y": 514.0,
-      "labels": "Add Expense"
+      "width": 280.0,
+      "height": 77.0,
+      "x": 20.0,
+      "y": 717.0,
+      "labels": "Scan receipt"
     },
     {
       "type": "GestureDetector",
-      "width": 288.0,
-      "height": 48.0,
-      "x": 16.0,
-      "y": 514.0,
-      "labels": "Add Expense"
-    },
-    {
-      "type": "IconButton",
-      "width": 48.0,
-      "height": 48.0,
-      "x": 224.0,
-      "y": 51.0,
-      "labels": ""
-    },
-    {
-      "type": "_IconButtonM3",
-      "width": 48.0,
-      "height": 48.0,
-      "x": 224.0,
-      "y": 51.0,
-      "labels": ""
-    },
-    {
-      "type": "InkWell",
-      "width": 40.0,
-      "height": 40.0,
-      "x": 228.0,
-      "y": 55.0,
-      "labels": ""
-    },
-    {
-      "type": "GestureDetector",
-      "width": 40.0,
-      "height": 40.0,
-      "x": 228.0,
-      "y": 55.0,
-      "labels": ""
+      "width": 280.0,
+      "height": 77.0,
+      "x": 20.0,
+      "y": 717.0,
+      "labels": "Scan receipt"
     },
     {
       "type": "IconButton",

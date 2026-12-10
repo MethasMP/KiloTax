@@ -32,10 +32,10 @@ void main() {
     await tester.pumpAndSettle();
 
     // Verify on Tax Method stage
-    expect(find.text('How will you keep your records?'), findsOneWidget);
+    expect(find.text('Maximise your ATO claim'), findsOneWidget);
     expect(find.text('Continue to Auto-Track'), findsOneWidget);
 
-    await tester.tap(find.text('Logbook Method'));
+    await tester.tap(find.text('Logbook method'));
     await tester.pumpAndSettle();
     // Tap "Continue to Auto-Track"
     await tester.tap(find.text('Continue to Auto-Track'));
@@ -89,7 +89,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Returns to Tax Method
-    expect(find.text('How will you keep your records?'), findsOneWidget);
+    expect(find.text('Maximise your ATO claim'), findsOneWidget);
     expect(find.text('Continue to Auto-Track'), findsOneWidget);
   });
 }

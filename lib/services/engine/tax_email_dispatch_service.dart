@@ -64,8 +64,6 @@ class TaxEmailDispatchService {
     } on PlatformException catch (e) {
       debugPrint(
           '[TaxEmailDispatchService] Native mail unavailable: ${e.code} - ${e.message}. Triggering Tier 2 Fallback.');
-      // Common codes:
-      // 'not_available' -> Mail client not set up / iOS Simulator
     } catch (e) {
       debugPrint(
           '[TaxEmailDispatchService] Unexpected error on native email sender: $e');

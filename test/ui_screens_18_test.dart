@@ -99,14 +99,6 @@ void main() {
       await tester.tap(find.text('Get started'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Continue without an account'), findsOneWidget);
-      expect(find.text('Already have an account?'), findsNothing);
-      await tester.tap(find.text('Continue without an account'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue on this device'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('I’ll log trips manually instead'));
-      await tester.pumpAndSettle();
       expect(find.text('Choose your vehicle'), findsOneWidget);
       expect(find.text('Ford Ranger'), findsOneWidget);
     });

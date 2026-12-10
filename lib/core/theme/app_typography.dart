@@ -15,12 +15,12 @@ class AppType {
   /// not shift horizontally as its digits change.
   static const List<FontFeature> tabular = [FontFeature.tabularFigures()];
 
-  /// 44 / w700 / -1.0 / 1.05 — hero number on a screen (Old Money timepiece chronograph style).
+  /// 34 / w700 / -0.8 / 1.05 — hero number on a screen (Old Money timepiece chronograph style).
   static const TextStyle metric = TextStyle(
-    fontSize: 44,
+    fontSize: 34,
     height: 1.05,
     fontWeight: FontWeight.w700,
-    letterSpacing: -1.0,
+    letterSpacing: -0.8,
     fontFeatures: tabular,
     color: AppColor.surfaceNavy,
   );
@@ -45,45 +45,45 @@ class AppType {
     color: AppColor.ink,
   );
 
-  /// 28 / w700 / -0.5 / 1.18 — screen title and modal headline (Tailored bespoke heading).
+  /// 24 / w700 / -0.4 / 1.18 — screen title and modal headline (Tailored bespoke heading).
   static const TextStyle title = TextStyle(
-    fontSize: 28,
+    fontSize: 24,
     height: 1.18,
     fontWeight: FontWeight.w700,
-    letterSpacing: -0.5,
+    letterSpacing: -0.4,
     color: AppColor.ink,
   );
 
-  /// 22 / w700 / -0.3 / 1.25 — secondary hero.
+  /// 19 / w700 / -0.25 / 1.25 — secondary hero.
   static const TextStyle titleSmall = TextStyle(
-    fontSize: 22,
+    fontSize: 19,
     height: 1.25,
     fontWeight: FontWeight.w700,
-    letterSpacing: -0.3,
+    letterSpacing: -0.25,
     color: AppColor.ink,
   );
 
-  /// 20 / w600 / -0.3 / 1.2 — section heading inside a scroll view.
+  /// 18 / w600 / -0.25 / 1.2 — section heading inside a scroll view.
   static const TextStyle section = TextStyle(
-    fontSize: 20,
+    fontSize: 18,
     height: 1.2,
     fontWeight: FontWeight.w600,
-    letterSpacing: -0.3,
+    letterSpacing: -0.25,
     color: AppColor.ink,
   );
 
-  /// 17 / w600 / 0 / 1.3 — card headline and list-row primary text.
+  /// 15 / w600 / 0 / 1.3 — card headline and list-row primary text.
   static const TextStyle cardTitle = TextStyle(
-    fontSize: 17,
+    fontSize: 15,
     height: 1.3,
     fontWeight: FontWeight.w600,
     letterSpacing: 0,
     color: AppColor.ink,
   );
 
-  /// 17 / w600 / 0 / 1.3 — [cardTitle] for values in an aligned column.
+  /// 15 / w600 / 0 / 1.3 — [cardTitle] for values in an aligned column.
   static const TextStyle cardNumeric = TextStyle(
-    fontSize: 17,
+    fontSize: 15,
     height: 1.3,
     fontWeight: FontWeight.w600,
     letterSpacing: 0,
@@ -91,48 +91,48 @@ class AppType {
     color: AppColor.ink,
   );
 
-  /// 16 / w400 / 0 / 1.45 — body copy and paragraphs.
+  /// 14 / w400 / 0 / 1.4 — body copy and paragraphs.
   static const TextStyle body = TextStyle(
-    fontSize: 16,
-    height: 1.45,
+    fontSize: 14,
+    height: 1.4,
     fontWeight: FontWeight.w400,
     letterSpacing: 0,
     color: AppColor.ink,
   );
 
-  /// 16 / w600 / 0 / 1.45 — inline emphasis inside body copy.
+  /// 14 / w600 / 0 / 1.4 — inline emphasis inside body copy.
   static const TextStyle bodyStrong = TextStyle(
-    fontSize: 16,
-    height: 1.45,
+    fontSize: 14,
+    height: 1.4,
     fontWeight: FontWeight.w600,
     letterSpacing: 0,
     color: AppColor.ink,
   );
 
-  /// 14 / w400 / 0 / 1.4 — secondary text, list-row subtitle.
+  /// 13 / w400 / 0 / 1.35 — secondary text, list-row subtitle.
   static const TextStyle secondary = TextStyle(
-    fontSize: 14,
-    height: 1.4,
+    fontSize: 13,
+    height: 1.35,
     fontWeight: FontWeight.w400,
     letterSpacing: 0,
     color: AppColor.inkMuted,
   );
 
-  /// 12 / w600 / +0.4 / 1.3 — ALL-CAPS eyebrow above a value.
+  /// 11 / w600 / +0.4 / 1.25 — ALL-CAPS eyebrow above a value.
   /// Positive tracking is required: uppercase glyphs need optical space.
   static const TextStyle eyebrow = TextStyle(
-    fontSize: 12,
-    height: 1.3,
+    fontSize: 11,
+    height: 1.25,
     fontWeight: FontWeight.w600,
     letterSpacing: 0.4,
     color: AppColor.inkMuted,
   );
 
-  /// 12 / w600 / 0 / 1.3 — bottom-navigation label. Navigation must grow
+  /// 11 / w600 / 0 / 1.25 — bottom-navigation label. Navigation must grow
   /// with system text scaling and allow labels to wrap.
   static const TextStyle navLabel = TextStyle(
-    fontSize: 12,
-    height: 1.3,
+    fontSize: 11,
+    height: 1.25,
     fontWeight: FontWeight.w600,
     letterSpacing: 0,
     color: AppColor.inkMuted,

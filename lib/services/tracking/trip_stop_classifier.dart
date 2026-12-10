@@ -56,6 +56,7 @@ class StopClassificationResult {
   final String reason;
   final JobSite? matchedJobSite;
   final TradePoiMatch? matchedTradePoi;
+  final bool isRecognizedPitStop;
 
   const StopClassificationResult({
     required this.classification,
@@ -63,6 +64,7 @@ class StopClassificationResult {
     required this.reason,
     this.matchedJobSite,
     this.matchedTradePoi,
+    this.isRecognizedPitStop = false,
   });
 
   bool get isPitStop => classification == StopClassification.pitStopPending;
@@ -157,7 +159,6 @@ class TripStopClassifier {
     final lat = input.latitude;
     final lng = input.longitude;
 
-    // 1. Home base geofence check (>= 3 min splits leg).
     final profile = input.userProfile;
     if (profile != null &&
         profile.hasHomeCoordinates &&
@@ -180,7 +181,6 @@ class TripStopClassifier {
       }
     }
 
-    // 2. Active JobSite geofence check (>= 3 min splits leg).
     if (lat != null && lng != null) {
       for (final site in input.jobSites) {
         if (!site.isActive || !site.trackingEnabled) continue;
@@ -205,7 +205,6 @@ class TripStopClassifier {
       }
     }
 
-    // 3. Trade supplier check (Bunnings, Reece, etc.).
     final tradeMatch = TradePoiResolver.resolve(
       input.placeNameOrAddress,
       persona: input.tradePersona,
@@ -218,6 +217,7 @@ class TripStopClassifier {
           reason:
               'Short trade supply pit-stop (${dwell.inMinutes}m) at ${tradeMatch.merchantName} — keeping trip continuous',
           matchedTradePoi: tradeMatch,
+          isRecognizedPitStop: true,
         );
       }
       return StopClassificationResult(
@@ -231,7 +231,6 @@ class TripStopClassifier {
 
     final lowerPlace = (input.placeNameOrAddress ?? '').toLowerCase();
 
-    // 4. Non-trade personal POI check (>= 3 min splits leg).
     if (lowerPlace.isNotEmpty &&
         _personalPoiKeywords.any((kw) => lowerPlace.contains(kw)) &&
         dwell >= minAnchorStopDwell) {
@@ -242,7 +241,6 @@ class TripStopClassifier {
       );
     }
 
-    // 5. Fuel / coffee / drive-thru pit-stop check (< 15 min stays continuous).
     if (lowerPlace.isNotEmpty &&
         _pitStopKeywords.any((kw) => lowerPlace.contains(kw)) &&
         dwell < maxPitStopDwell) {
@@ -251,10 +249,10 @@ class TripStopClassifier {
         shouldSplitTrip: false,
         reason:
             'Short pit-stop (${dwell.inMinutes}m) — keeping trip continuous',
+        isRecognizedPitStop: true,
       );
     }
 
-    // 6. Generic duration fallback.
     if (dwell < maxPitStopDwell) {
       return StopClassificationResult(
         classification: StopClassification.pitStopPending,
@@ -279,8 +277,6 @@ class TripStopClassifier {
     final active = trips.where((t) => !t.isDeleted).toList()
       ..sort((a, b) => a.date.compareTo(b.date));
 
-    // Group all active trips by (vehicleId, calendarDay) so personal trips
-    // between two business trips break the consecutive sequence.
     final byVehicleDay = <String, List<Trip>>{};
     for (final trip in active) {
       final dayKey =
