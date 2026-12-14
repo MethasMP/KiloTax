@@ -154,8 +154,7 @@ void main() {
       expect(appState.isPreciseLocationEnabled, isFalse);
       expect(find.text('Precise Location is off'), findsOneWidget);
       expect(
-        find.text(
-            'Turn on Precise Location in Settings for accurate auto-tracking'),
+        find.text('Turn on in Settings'),
         findsOneWidget,
       );
 
@@ -177,8 +176,7 @@ void main() {
       expect(appState.isLowPowerModeActive, isTrue);
       expect(find.text('Low Power Mode active'), findsOneWidget);
       expect(
-        find.text(
-            'Background GPS wakeups may be delayed while battery saver is on'),
+        find.text('Background GPS may delay'),
         findsOneWidget,
       );
 

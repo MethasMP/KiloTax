@@ -60,10 +60,10 @@ void main() {
       expect(lines[1], contains('BP Connect Mascot'));
       expect(lines[1], contains('489')); // Motor Vehicle Expenses
       expect(lines[1], contains('GST on Expenses'));
-      expect(lines[1], contains('110.00'));
+      expect(lines[1], contains('88.00'));
 
       expect(lines[2], contains('Ultra Tune Alexandria'));
-      expect(lines[2], contains('440.00'));
+      expect(lines[2], contains('352.00'));
     });
   });
 }

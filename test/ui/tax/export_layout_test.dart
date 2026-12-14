@@ -162,7 +162,7 @@ void main() {
             key: const ValueKey('export-capture'),
             child: Scaffold(
               bottomNavigationBar: ScaffoldBottomNavBar(
-                  currentIndex: scenario.cpk ? 2 : 3,
+                  currentIndex: MainDestination.tax.index,
                   taxMethod: method,
                   onTabSelected: (_) {},
                   onCenterActionTap: () {}),
@@ -184,15 +184,23 @@ void main() {
       final bounds = tester.getRect(primary);
       expect(bounds.top, greaterThanOrEqualTo(0));
       expect(bounds.bottom, lessThanOrEqualTo(scenario.size.height));
+      if (scenario.name == 'compact_text2') {
+        final overview = find.byKey(const ValueKey('accountant-pack-overview'));
+        final scope = find.byKey(const PageStorageKey('tax-report-scope'));
+        expect(tester.getTopLeft(overview).dy,
+            lessThan(tester.getTopLeft(scope).dy));
+      }
       await expectLater(find.byKey(const ValueKey('export-capture')),
           matchesGoldenFile('../../goldens/export/${scenario.name}.png'));
       if (!scenario.records) {
         expect(find.text('Estimated deduction'), findsNothing);
-        expect(find.text('Prepare pack'), findsOneWidget);
-        expect(tester.widget<FilledButton>(primary).onPressed, isNull);
-        expect(find.text('Add your first trip'), findsNothing);
+        expect(
+            find.text(scenario.missingVehicle ? 'Add vehicle' : 'Open Trips'),
+            findsOneWidget);
+        expect(tester.widget<FilledButton>(primary).onPressed, isNotNull);
+        expect(find.text('Review pack'), findsNothing);
       } else {
-        expect(find.text('Prepare pack'), findsOneWidget);
+        expect(find.text('Review pack'), findsOneWidget);
         await tester.tap(primary);
         await tester.pump();
         expect(exports, 1);

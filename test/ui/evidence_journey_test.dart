@@ -106,7 +106,10 @@ void main() {
             financialYear: state.activeTaxRule.financialYear)));
     await tester.pumpAndSettle();
     expect(find.textContaining('PRIVATE'), findsNothing);
-    expect(find.textContaining('Existing link needs review'), findsOneWidget);
+    expect(
+        find.textContaining(
+            'Check the linked trip. Open the receipt to review or remove the link.'),
+        findsOneWidget);
     expect(find.text('Related receipt'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -151,13 +154,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Older site'), findsOneWidget);
     expect(find.text('Add a business purpose'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('View all pending'), 200,
+    await tester.scrollUntilVisible(find.text('Show all to review'), 200,
         scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('View all pending'));
+    await tester.ensureVisible(find.text('Show all to review'));
     await tester.pumpAndSettle();
-    expect(find.text('View all pending'), findsOneWidget);
-    await tester.tap(find.text('View all pending'));
+    expect(find.text('Show all to review'), findsOneWidget);
+    await tester.tap(find.text('Show all to review'));
     await tester.pumpAndSettle();
     await tester.drag(find.byType(Scrollable).first, const Offset(0, 1000));
     await tester.pumpAndSettle();
@@ -185,7 +188,7 @@ void main() {
                 evidenceService: service,
                 onReviewTrips: () => reviewed = true))));
     expect(find.text('Checking receipt files…'), findsOneWidget);
-    expect(find.text('No outstanding record checks'), findsNothing);
+    expect(find.text('No records need attention'), findsNothing);
     service.calls.single.completeError(StateError('offline'));
     await tester.pump();
     expect(find.text('Receipt files could not be checked'), findsOneWidget);
@@ -194,7 +197,7 @@ void main() {
     service.calls.last.complete({});
     await tester.pumpAndSettle();
     expect(find.text('Receipt files could not be checked'), findsNothing);
-    expect(find.text('ATO Ready'), findsOneWidget);
+    expect(find.text('Checks clear'), findsOneWidget);
     expect(reviewed, isFalse);
   });
 
@@ -231,6 +234,9 @@ void main() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(scanner, (_) async => null);
     addTearDown(() => messenger.setMockMethodCallHandler(scanner, null));
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     final state = AppState();
     addTearDown(state.dispose);
     await state.addVehicle(

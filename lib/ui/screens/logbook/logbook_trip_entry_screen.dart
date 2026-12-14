@@ -1,3 +1,4 @@
+import '../../widgets/ledger_summary.dart';
 import '../../../services/tracking/odometer_gap_reconciler.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/utils/formatters.dart';
@@ -48,6 +49,7 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
   late TextEditingController _originController;
   late TextEditingController _destinationController;
   double _currentDistance = 0.0;
+  late final ValueNotifier<double> _distanceNotifier;
   double _customStartOdo = 0.0;
 
   @override
@@ -71,6 +73,7 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
             : '');
     _endDate = detected?.recordedEndDate;
     _currentDistance = gap?.distance ?? widget.detectedTrip?.distanceKm ?? 0.0;
+    _distanceNotifier = ValueNotifier<double>(_currentDistance);
     _distanceController = TextEditingController(
       text: _currentDistance > 0 ? _currentDistance.toStringAsFixed(1) : '',
     );
@@ -99,6 +102,7 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
   void dispose() {
     _reason.dispose();
     _distanceController.dispose();
+    _distanceNotifier.dispose();
     _originController.dispose();
     _destinationController.dispose();
     super.dispose();
@@ -131,7 +135,7 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
     final parsedDist =
         double.tryParse(_distanceController.text.trim()) ?? _currentDistance;
     if (!parsedDist.isFinite || parsedDist <= 0) {
-      AppToast.show(context, 'Enter valid distance', isError: true);
+      AppToast.show(context, 'Enter a valid distance', isError: true);
       return;
     }
 
@@ -149,7 +153,8 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
             (gap.legacyTripId != null &&
                 ((startOdo - gap.startOdo).abs() > 0.01 ||
                     (endOdo - gap.endOdo).abs() > 0.01)))) {
-      AppToast.show(context, 'Trip exceeds unrecorded span', isError: true);
+      AppToast.show(context, 'Enter a distance within the odometer gap',
+          isError: true);
       return;
     }
     bool isPersonal = _privateUse == true;
@@ -172,7 +177,7 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
             builder: (ctx) => AlertDialog(
                   title: const Text('Review travel type'),
                   content: const Text(
-                      'This route is flagged by the app’s commute check. Review the route and purpose, or choose to record it as personal travel.'),
+                      'This route may be a commute. Check the route and purpose, or save it as personal travel.'),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.of(ctx).pop(false),
@@ -194,7 +199,9 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
             startOdo: startOdo,
             endOdo: endOdo,
             legacyTripId: gap.legacyTripId)) {
-      AppToast.show(context, 'Gap changed, review readings', isError: true);
+      AppToast.show(
+          context, 'The odometer gap changed. Check the readings again.',
+          isError: true);
       return;
     }
     final baseTrip = widget.detectedTrip ??
@@ -252,8 +259,10 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
       _tripDate = DateTime(chosen.year, chosen.month, chosen.day,
           _tripDate.hour, _tripDate.minute);
       if (_endDate != null &&
-          DateUtils.dateOnly(_endDate!).isBefore(DateUtils.dateOnly(_tripDate)))
+          DateUtils.dateOnly(_endDate!)
+              .isBefore(DateUtils.dateOnly(_tripDate))) {
         _endDate = null;
+      }
       _dateConfirmed = true;
     });
   }
@@ -268,7 +277,6 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final endOdo = _customStartOdo + _currentDistance;
     return Scaffold(
       backgroundColor: AppColor.canvas,
       appBar: logbookAppBar(
@@ -283,16 +291,14 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                      widget.odometerGap == null
+                  LedgerSummary(
+                      icon: Icons.menu_book_rounded,
+                      heading: const Text(
+                          'Check the route, distance and purpose for your logbook.'),
+                      title: widget.odometerGap == null
                           ? 'Trip details'
-                          : 'Add confirmed travel',
-                      style: AppType.title),
-                  const SizedBox(height: S.sm),
-                  const Text(
-                      'Check the route, distance and purpose for your logbook.',
-                      style: AppType.body),
-                  const SizedBox(height: S.xxl),
+                          : 'Record a past trip'),
+                  const SizedBox(height: S.lg),
                   if (widget.odometerGap != null) ...[
                     Text(
                         'Unrecorded span: ${Formatters.odometer(widget.odometerGap!.startOdo)}–${Formatters.odometer(widget.odometerGap!.endOdo)} km. Only save travel you can confirm.',
@@ -316,7 +322,7 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
                                   size: AppIconSize.control),
                               label: Text(_dateConfirmed
                                   ? Formatters.date(_tripDate)
-                                  : 'Choose actual trip date')),
+                                  : 'Choose the date you drove')),
                           TextButton(
                               key: const ValueKey('trip-time'),
                               onPressed: _chooseTime,
@@ -337,8 +343,9 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
                                     DateTime.now().isBefore(_endDate ?? start)
                                         ? (_endDate ?? start)
                                         : DateTime.now());
-                            if (mounted && end != null)
+                            if (mounted && end != null) {
                               setState(() => _endDate = end);
+                            }
                           },
                           child: Text(
                               'End date · ${Formatters.date(_endDate ?? _tripDate)}'),
@@ -354,10 +361,14 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
                                 fontFeatures: AppType.tabular,
                                 color: AppColor.surfaceNavy),
                             decoration: logbookInput('Trip distance',
-                                hint: '0.0', suffix: 'km'),
-                            onChanged: (val) => setState(() =>
-                                _currentDistance =
-                                    double.tryParse(val.trim()) ?? 0.0)),
+                                hint: '0',
+                                suffix: 'km',
+                                hintStyle: AppType.numericHint(AppType.title)),
+                            onChanged: (val) {
+                              final parsed = double.tryParse(val.trim()) ?? 0.0;
+                              _currentDistance = parsed;
+                              _distanceNotifier.value = parsed;
+                            }),
                         const SizedBox(height: S.xl),
                         TextField(
                             controller: _originController,
@@ -391,17 +402,20 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
                             hint:
                                 'e.g. Inspect roof damage for the Wilson repair')),
                   const SizedBox(height: S.xxl),
-                  LogbookOdometerCard(
-                      appState: widget.appState,
-                      startOdometer: _customStartOdo,
-                      endOdometer: endOdo,
-                      onEndOdometerChanged: (val) => setState(() {
-                            _currentDistance = val - _customStartOdo;
-                            _distanceController.text =
-                                _currentDistance.toStringAsFixed(1);
-                          }),
-                      onStartOdometerChanged: (val) =>
-                          setState(() => _customStartOdo = val)),
+                  ValueListenableBuilder<double>(
+                      valueListenable: _distanceNotifier,
+                      builder: (context, distance, _) => LogbookOdometerCard(
+                          appState: widget.appState,
+                          startOdometer: _customStartOdo,
+                          endOdometer: _customStartOdo + distance,
+                          onEndOdometerChanged: (val) => setState(() {
+                                _currentDistance = val - _customStartOdo;
+                                _distanceNotifier.value = _currentDistance;
+                                _distanceController.text =
+                                    _currentDistance.toStringAsFixed(1);
+                              }),
+                          onStartOdometerChanged: (val) =>
+                              setState(() => _customStartOdo = val))),
                   const SizedBox(height: S.xxl),
                 ]),
           )),

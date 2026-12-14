@@ -44,8 +44,8 @@ void main({bool nativeStorage = false}) {
 
     await tap('Get started');
     await tap('Ford Ranger');
-    await tap('Save & Continue');
-    await tap('Logbook Method');
+    await tap('Save and continue');
+    await tap('Logbook method');
     await tap('Save vehicle');
     expect(find.byType(MainScaffoldScreen), findsOneWidget);
     expect(state.isGuestMode, isTrue);
@@ -53,7 +53,7 @@ void main({bool nativeStorage = false}) {
     expect(state.primaryVehicle!.taxMethod, TaxMethod.logbook);
 
     await tap('Trips');
-    await tester.tap(find.byTooltip('Add trip').hitTestable());
+    await tap('Add a trip');
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(0), '12.5');
     await tester.enterText(find.byType(TextField).at(1), 'Parramatta');
@@ -61,6 +61,8 @@ void main({bool nativeStorage = false}) {
     await tap('Business');
     await tester.enterText(find.widgetWithText(TextField, 'Business purpose'), 'Inspect roof damage for Wilson');
     await tap('Save trip');
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
     final tripId = state.trips.single.id;
     expect(state.trips.single.distanceKm, 12.5);
     expect(state.trips.single.classification, TripClassification.business);
@@ -72,7 +74,9 @@ void main({bool nativeStorage = false}) {
     await tester.tap(capturedRoute.first);
     await tester.pumpAndSettle();
     expect(find.byType(TripDetailScreen), findsOneWidget);
-    await tap('Personal');
+    final personal = find.widgetWithText(OutlinedButton, 'Personal');
+    await tester.tap(personal);
+    await tester.pumpAndSettle();
     expect(state.trips.single.classification, TripClassification.personal);
     await tap('Edit');
     await tester.enterText(find.byType(TextField).first, 'Visit family');
@@ -84,7 +88,7 @@ void main({bool nativeStorage = false}) {
     await tester.pumpAndSettle();
 
     await tap('Expenses');
-    await tap('Manual entry');
+    await tap('Enter expense');
     await tester.enterText(
         find.widgetWithText(TextField, 'e.g. Bunnings, BP, Repco'), 'Local hardware');
     await tester.enterText(

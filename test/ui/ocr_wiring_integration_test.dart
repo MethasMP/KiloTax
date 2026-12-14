@@ -108,7 +108,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Open camera scanner'));
+      await tester.tap(find.text('Take a photo'));
       await tester.runAsync(() async {
         for (var i = 0;
             i < 50 && find.byType(ExpenseDetailScreen).evaluate().isEmpty;
@@ -232,7 +232,7 @@ void main() {
     expect(find.text('Possible duplicate receipt'), findsOneWidget);
     expect(find.byKey(const ValueKey('ato-substantiation-score')),
         findsOneWidget);
-    expect(find.text('4/5 Substantiated'), findsOneWidget);
+    expect(find.text('4/5 Audit Ready'), findsOneWidget);
     expect(find.byKey(const ValueKey('ato-missing-items')), findsOneWidget);
     expect(
         find.textContaining('ABN (required over \$82.50)'), findsOneWidget);

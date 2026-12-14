@@ -16,7 +16,7 @@ class AppTheme {
             surfaceTintColor: Colors.transparent,
             elevation: 0,
             scrolledUnderElevation: 0,
-            centerTitle: false,
+            centerTitle: true,
             titleTextStyle: AppType.section.copyWith(fontFamily: 'Inter')),
         filledButtonTheme: FilledButtonThemeData(
             style: FilledButton.styleFrom(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../widgets/layout/keyboard_inset_padding.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/theme/app_color.dart';
 import '../../../../core/theme/app_typography.dart';
@@ -27,12 +28,6 @@ class __ManualVehicleEntrySheetState extends State<ManualVehicleEntrySheet> {
   void initState() {
     super.initState();
     _makeController = TextEditingController();
-    _makeController.addListener(_onTextChanged);
-    _modelController.addListener(_onTextChanged);
-  }
-
-  void _onTextChanged() {
-    setState(() {});
   }
 
   bool get _isValid =>
@@ -41,8 +36,6 @@ class __ManualVehicleEntrySheetState extends State<ManualVehicleEntrySheet> {
 
   @override
   void dispose() {
-    _makeController.removeListener(_onTextChanged);
-    _modelController.removeListener(_onTextChanged);
     _makeController.dispose();
     _modelController.dispose();
     _makeFocusNode.dispose();
@@ -54,13 +47,9 @@ class __ManualVehicleEntrySheetState extends State<ManualVehicleEntrySheet> {
     return SafeArea(
       child: SingleChildScrollView(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: EdgeInsets.only(
-          top: 14,
-          left: 20,
-          right: 20,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 18,
-        ),
-        child: Column(
+        child: KeyboardInsetPadding(
+          basePadding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -86,11 +75,12 @@ class __ManualVehicleEntrySheetState extends State<ManualVehicleEntrySheet> {
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Close',
                   icon: const Icon(Icons.close_rounded,
                       size: 20, color: AppColor.inkMuted),
                   onPressed: () => Navigator.of(context).pop(),
-                  visualDensity: VisualDensity.compact,
-                  splashRadius: 18,
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
                 ),
               ],
             ),
@@ -289,18 +279,22 @@ class __ManualVehicleEntrySheetState extends State<ManualVehicleEntrySheet> {
               ],
             ),
             const SizedBox(height: 20),
-            TactilePrimaryButton(
-              label: 'Use this vehicle',
-              trailingIcon: LucideIcons.arrowRight,
-              onPressed: _isValid
-                  ? () {
-                      final make = _makeController.text.trim();
-                      final model = _modelController.text.trim();
-                      widget.onSubmitted(make, model, _manualType);
-                    }
-                  : null,
+            ListenableBuilder(
+              listenable: Listenable.merge([_makeController, _modelController]),
+              builder: (context, _) => TactilePrimaryButton(
+                label: 'Use this vehicle',
+                trailingIcon: LucideIcons.arrowRight,
+                onPressed: _isValid
+                    ? () {
+                        final make = _makeController.text.trim();
+                        final model = _modelController.text.trim();
+                        widget.onSubmitted(make, model, _manualType);
+                      }
+                    : null,
+              ),
             ),
           ],
+        ),
         ),
       ),
     );

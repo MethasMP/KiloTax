@@ -62,7 +62,7 @@ void main() {
         'Deliver timber to 42 High Street for Smith renovation');
     expect(
         find.text(
-            'No outstanding record checks. Your records are ready to share for review.'),
+            'No records need attention. You can prepare your accountant pack.'),
         findsOneWidget);
     expect(find.text('Open accountant pack'), findsOneWidget);
   });
@@ -115,7 +115,7 @@ void main() {
     await tester.tap(find.text('Choose receipt photo'));
     await tester.pumpAndSettle();
     expect(find.text('Attach receipt'), findsOneWidget);
-    expect(find.text('Receipt photo needed'), findsOneWidget);
+    expect(find.text('No receipt attached'), findsOneWidget);
     expect(appState.expenses, isEmpty);
     expect(find.byType(ExpenseDetailScreen), findsOneWidget);
   });
@@ -144,12 +144,19 @@ void main() {
     final appState = state();
     final fy = appState.activeTaxRule.financialYear;
     final year = int.parse(fy.substring(0, 4));
+    appState.recordTrip(Trip(
+        id: 'trip-original',
+        vehicleId: 'v1',
+        date: DateTime(year, 8, 2),
+        distanceKm: 10,
+        purpose: 'Collect supplies',
+        classification: TripClassification.business));
     appState.recordExpense(VehicleExpense(
       id: 'expense-original',
       vehicleId: 'v1',
       amount: 12,
       gstAmount: 1.09,
-      category: ExpenseCategory.tollsParking,
+      category: ExpenseCategory.toolsMaterials,
       date: DateTime(year, 8, 2),
       notes: 'Local parking',
       linkedTripId: 'trip-original',
@@ -172,8 +179,8 @@ void main() {
                                   appState: appState,
                                   merchant: 'Local parking',
                                   amount: appState.expenses.single.amount,
-                                  categoryName:
-                                      ExpenseCategory.tollsParking.displayName,
+                                  categoryName: ExpenseCategory
+                                      .toolsMaterials.displayName,
                                   receiptDate: appState.expenses.single.date,
                                   existingExpense: appState.expenses.single,
                                   documentScanner: ReplacementReceiptScanner(
@@ -183,9 +190,9 @@ void main() {
 
     final checkbox = find.byKey(const ValueKey('confirm-expense-details'));
     Future<void> saveUntil(bool Function() saved) async {
-      await tester.ensureVisible(find.text('Update Expense Record'));
+      await tester.ensureVisible(find.text('Save Changes'));
       await tester.runAsync(() async {
-        await tester.tap(find.text('Update Expense Record'));
+        await tester.tap(find.text('Save Changes'));
       });
       for (var attempts = 0; attempts < 100 && !saved(); attempts++) {
         await tester.runAsync(
@@ -199,6 +206,8 @@ void main() {
               .map((text) => text.data)
               .join(' | '));
       expect(find.text('Open expense'), findsOneWidget);
+      final toast = find.text('Expense confirmed and saved');
+      if (toast.evaluate().isNotEmpty) await tester.tap(toast);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
     }
@@ -234,9 +243,7 @@ void main() {
 
     await tester.tap(find.text('Open expense'));
     await tester.pumpAndSettle();
-    final replaceReceipt = find.descendant(
-        of: find.byKey(const ValueKey('receipt-photo-card')),
-        matching: find.widgetWithText(TextButton, 'Replace'));
+    final replaceReceipt = find.text('Retake');
     await tester.ensureVisible(replaceReceipt);
     await tester.tap(replaceReceipt);
     await tester.pumpAndSettle();

@@ -15,12 +15,12 @@ void main() {
         ),
       );
 
-      expect(find.text('Automatic Trip Logging'), findsOneWidget);
+      expect(find.text('Automatic trip recording'), findsOneWidget);
       expect(find.text('Trip records for review'), findsOneWidget);
       expect(find.text('Select "Always Allow"'), findsOneWidget);
-      expect(find.text('Battery-Optimised Motion Sensors'), findsOneWidget);
+      expect(find.text('Motion detection'), findsOneWidget);
       expect(find.text('Enable automatic tracking'), findsOneWidget);
-      expect(find.text('I’ll log trips manually instead'), findsOneWidget);
+      expect(find.text('Add trips manually'), findsOneWidget);
     });
 
     testWidgets('calls onSkipOrManual when manual link is tapped',
@@ -38,7 +38,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('I’ll log trips manually instead'));
+      await tester.tap(find.text('Add trips manually'));
       await tester.pump();
 
       expect(skipped, isTrue);

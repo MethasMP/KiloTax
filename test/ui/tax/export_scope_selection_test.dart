@@ -63,6 +63,11 @@ void main() {
 
   Future<void> chooseVehicle(WidgetTester tester) async {
     final picker = find.byKey(const ValueKey('export-vehicle-a'));
+    expect(picker, findsNothing);
+    final scope = find.text('Vehicle and year');
+    await tester.ensureVisible(scope);
+    await tester.tap(scope);
+    await tester.pumpAndSettle();
     await tester.ensureVisible(picker);
     await tester.tap(picker);
     await tester.pumpAndSettle();
@@ -142,16 +147,22 @@ void main() {
     await chooseYear(tester, active, '2025-26');
     expect(state.primaryVehicle!.id, 'a');
     expect(state.activeTaxRule.financialYear, active);
-    final estimate = find.text('Estimated deduction');
-    await tester.scrollUntilVisible(estimate, 200,
-        scrollable: find.byType(Scrollable).first);
-    await tester.tap(estimate);
-    await tester.pumpAndSettle();
+    expect(find.text('Estimated deduction'), findsOneWidget);
+    expect(find.text(r'$17.60'), findsOneWidget);
+    state.recordTrip(Trip(
+        id: 'historical',
+        vehicleId: 'b',
+        date: DateTime(2024, 8, 2),
+        distanceKm: 20,
+        purpose: 'Deliver building materials',
+        classification: TripClassification.business));
+    await chooseYear(tester, '2025-26', '2024-25');
+    expect(find.text('Estimated deduction'), findsOneWidget);
     expect(find.text(r'$17.60'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   testWidgets(
-      'Expense-only scope can prepare while empty year stays disabled and opens matching ledger',
+      'Expense-only scope can prepare and an empty year offers the matching ledger',
       (tester) async {
     final state = await setup(tester);
     await chooseVehicle(tester);
@@ -159,10 +170,10 @@ void main() {
     final action = find.byKey(const ValueKey('tax-primary-action'));
     expect(tester.widget<FilledButton>(action).onPressed, isNotNull);
     await chooseYear(tester, '2024-25', '2023-24');
-    expect(tester.widget<FilledButton>(action).onPressed, isNull);
-    expect(find.text('Add your first trip'), findsNothing);
-    await tester.ensureVisible(find.text('View records'));
-    await tester.tap(find.text('View records'));
+    expect(tester.widget<FilledButton>(action).onPressed, isNotNull);
+    expect(find.text('Review pack'), findsNothing);
+    await tester.ensureVisible(find.text('Open Trips'));
+    await tester.tap(find.text('Open Trips'));
     await tester.pumpAndSettle();
     final ledger = tester.widget<TripsLedgerTab>(find.byType(TripsLedgerTab));
     expect(ledger.initialVehicleId, 'b');

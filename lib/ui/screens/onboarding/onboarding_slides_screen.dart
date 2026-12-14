@@ -27,7 +27,7 @@ class _TrustSignal {
 const List<_TrustSignal> _trustSignals = [
   _TrustSignal(
     icon: AppIcons.confirmed,
-    label: 'ATO-compliant',
+    label: 'ATO-ready',
     accent: AppColor.positive,
   ),
   _TrustSignal(

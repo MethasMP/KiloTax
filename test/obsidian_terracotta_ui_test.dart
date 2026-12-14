@@ -72,7 +72,9 @@ void main() {
         make: 'Toyota',
         model: 'HiLux',
         regoPlate: 'DEMO',
-        initialOdometer: 10000));
+        initialOdometer: 10000,
+        logbookStartDate:
+            method == TaxMethod.logbook ? DateTime.now() : null));
     if (records) {
       state.recordTrip(Trip(
           id: 'trip',
@@ -152,7 +154,7 @@ void main() {
     await capture(tester, key, 'evidence-large-text');
     await tester.tap(find.text('Review missing details'));
     await tester.pumpAndSettle();
-    expect(find.text('Review evidence'), findsOneWidget);
+    expect(find.text('Review records'), findsOneWidget);
   });
 
   testWidgets('empty records never imply readiness', (tester) async {
@@ -186,18 +188,12 @@ void main() {
         date: DateTime.now(),
         category: ExpenseCategory.tollsParking));
     final key = await render(tester, state, home: true);
-    expect(find.byKey(const ValueKey('home-next-task')), findsOneWidget);
-    expect(
-        find.descendant(
-            of: find.byKey(const ValueKey('home-next-task')),
-            matching: find.text('Review 1 trip')),
-        findsOneWidget);
-    await tester.ensureVisible(find.text('Review trips'));
+    expect(find.text('Review 2 records'), findsOneWidget);
+    await tester.ensureVisible(find.text('Review 2 records'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Review trips').hitTestable());
+    await tester.tap(find.text('Review 2 records').hitTestable());
     await tester.pumpAndSettle();
-    expect(find.text('Review evidence'), findsOneWidget);
-    expect(find.textContaining('Attach a receipt'), findsOneWidget);
+    expect(find.text('Review records'), findsOneWidget);
     expect(find.text('ATO COMPLIANT'), findsNothing);
     expect(tester.takeException(), isNull);
     await capture(tester, key, 'home-cpk');
@@ -205,12 +201,12 @@ void main() {
   testWidgets('logbook home shows the same evidence next step', (tester) async {
     final state = await seed(method: TaxMethod.logbook);
     final key = await render(tester, state, home: true, logbook: true);
-    expect(find.byKey(const ValueKey('home-next-task')), findsOneWidget);
-    await tester.ensureVisible(find.text('Review trips'));
+    expect(find.text('Review 1 record'), findsOneWidget);
+    await tester.ensureVisible(find.text('Review 1 record'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Review trips').hitTestable());
+    await tester.tap(find.text('Review 1 record').hitTestable());
     await tester.pumpAndSettle();
-    expect(find.text('Review evidence'), findsOneWidget);
+    expect(find.text('Review records'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await capture(tester, key, 'home-logbook');
   });

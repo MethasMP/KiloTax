@@ -155,7 +155,7 @@ void main() {
 
       expect(find.byType(BulkyToolsToggleChip), findsNothing);
       expect(find.byType(Checkbox), findsNothing);
-      expect(find.text('Supplier / Bunnings'), findsOneWidget);
+      expect(find.text('Trip purpose'), findsOneWidget);
     });
 
     testWidgets(
@@ -200,14 +200,18 @@ void main() {
       await tester.tap(find.text('Open Sheet'));
       await tester.pumpAndSettle();
 
-      // Tap Supplier / Bunnings purpose button (1 tap verification!)
-      await tester.tap(find.text('Supplier / Bunnings'));
+      // Enter purpose and tap Save
+      await tester.enterText(
+          find.byType(TextField), 'Collect timber and fasteners for Wilson job');
+      await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
       expect(resolvedTrip, isNotNull);
       expect(resolvedTrip!.classification, equals(TripClassification.business));
-      expect(resolvedTrip!.purpose, 'Supplier / Materials');
-      expect(appState.trips.single.purpose, 'Supplier / Materials');
+      expect(
+          resolvedTrip!.purpose, 'Collect timber and fasteners for Wilson job');
+      expect(appState.trips.single.purpose,
+          'Collect timber and fasteners for Wilson job');
     });
 
     testWidgets('supplier origin alone does not add tools evidence',
@@ -250,8 +254,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(Checkbox), findsNothing);
-      // Now tap purpose button
-      await tester.tap(find.text('Supplier / Bunnings'));
+      await tester.enterText(find.byType(TextField), 'Collect electrical conduit');
+      await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
       expect(resolvedTrip, isNotNull);
@@ -293,11 +297,7 @@ void main() {
       await tester.tap(find.text('Open Sheet'));
       await tester.pumpAndSettle();
 
-      final button = find
-          .ancestor(
-              of: find.text('Supplier / Bunnings'),
-              matching: find.byType(GestureDetector))
-          .first;
+      final button = find.byType(ChoiceChip).first;
       final size = tester.getSize(button);
       expect(size.height, greaterThanOrEqualTo(48));
       expect(size.width, greaterThanOrEqualTo(48));

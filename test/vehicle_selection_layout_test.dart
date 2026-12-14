@@ -97,7 +97,7 @@ void main() {
     expect(find.text('Ford Ranger'), findsOneWidget);
     await tester.tap(find.text('Ford Ranger'));
     await tester.pumpAndSettle();
-    expect(find.text('Confirm Details'), findsOneWidget);
+    expect(find.text('Check vehicle details'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

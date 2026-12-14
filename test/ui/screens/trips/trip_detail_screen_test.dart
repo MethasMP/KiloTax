@@ -1,6 +1,7 @@
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kiloclaim/core/utils/formatters.dart';
 import 'package:kiloclaim/data/models/trip.dart';
 import 'package:kiloclaim/data/models/vehicle.dart';
 import 'package:kiloclaim/state/app_state.dart';
@@ -29,7 +30,8 @@ void main() {
     final trip = Trip(
       id: 'coordinate-only',
       vehicleId: 'v1',
-      date: DateTime(2026, 11, 30),
+      date: DateTime(2026, 11, 30, 9),
+      enteredEndDate: DateTime(2026, 11, 30, 10),
       distanceKm: 7.5,
       purpose: 'Site visit',
       startLat: -33.879163,
@@ -40,6 +42,19 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: TripDetailScreen(trip: trip, appState: appState),
     ));
+    final start = find.byKey(const ValueKey('trip-route-start'));
+    final end = find.byKey(const ValueKey('trip-route-end'));
+    expect(tester.getTopLeft(start).dy, lessThan(tester.getTopLeft(end).dy));
+    expect(
+        find.descendant(
+            of: end,
+            matching: find.text(Formatters.dateTime(trip.recordedEndDate!))),
+        findsOneWidget);
+    expect(find.byType(FlutterMap), findsNothing);
+    final map = find.text('Show route map');
+    await tester.ensureVisible(map);
+    await tester.tap(map);
+    await tester.pumpAndSettle();
     expect(find.byType(FlutterMap), findsOneWidget);
     expect(find.byType(TileLayer), findsNothing);
     expect(tester.widget<MarkerLayer>(find.byType(MarkerLayer)).markers,
@@ -66,6 +81,15 @@ void main() {
       home: TripDetailScreen(trip: trip, appState: appState),
     ));
 
+    final end = find.byKey(const ValueKey('trip-route-end'));
+    expect(
+        find.descendant(
+            of: end, matching: find.text(Formatters.dateTime(trip.date))),
+        findsNothing);
+    final map = find.text('Show route map');
+    await tester.ensureVisible(map);
+    await tester.tap(map);
+    await tester.pumpAndSettle();
     final layer = tester.widget<PolylineLayer>(find.byType(PolylineLayer));
     expect(layer.polylines.single.points.length, greaterThan(2));
     expect(find.text('Saved route'), findsOneWidget);
@@ -129,8 +153,7 @@ void main() {
 
       final updatedTrip = appState.trips.firstWhere((t) => t.id == trip.id);
       expect(updatedTrip.purpose, contains('Bulky Tools Carried'));
-      expect(
-          find.text('Bulky Tools claimed'), findsOneWidget);
+      expect(find.text('Bulky Tools claimed'), findsOneWidget);
       await tester.pump(const Duration(seconds: 4));
     });
 
@@ -205,6 +228,10 @@ void main() {
       // Purpose and Bulky Tools should be hidden for Personal trips
       expect(find.text('Purpose'), findsNothing);
       expect(find.text('Heavy Tools & Gear (>20kg)'), findsNothing);
+      final record = find.text('Trip record');
+      await tester.ensureVisible(record);
+      await tester.tap(record);
+      await tester.pumpAndSettle();
       expect(find.text('Vehicle'), findsOneWidget);
       expect(find.text('Notes / Job'), findsOneWidget);
 
@@ -295,6 +322,10 @@ void main() {
 
       expect(find.text('Start not recorded'), findsOneWidget);
       expect(find.text('Destination not recorded'), findsOneWidget);
+      final record = find.text('Trip record');
+      await tester.ensureVisible(record);
+      await tester.tap(record);
+      await tester.pumpAndSettle();
       expect(find.text('Not recorded'), findsOneWidget);
       expect(find.text('0 → 0 km'), findsNothing);
 

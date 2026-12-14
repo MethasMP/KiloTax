@@ -123,11 +123,11 @@ void main() {
     await tester.pumpWidget(buildTestWidget(engine: fakeEngine));
     await tester.pumpAndSettle();
 
-    expect(find.text('Receipt Scanner'), findsOneWidget);
-    expect(find.text('Open camera scanner'), findsOneWidget);
+    expect(find.text('Scan receipt'), findsOneWidget);
+    expect(find.text('Take a photo'), findsOneWidget);
 
     // Tap camera scanner
-    await tester.tap(find.text('Open camera scanner'));
+    await tester.tap(find.text('Take a photo'));
     await tester.pump(); // Start async processing
 
     // Shows processing status
@@ -168,7 +168,7 @@ void main() {
     await tester.pumpWidget(buildTestWidget());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Open camera scanner'));
+    await tester.tap(find.text('Take a photo'));
     await tester.pump();
 
     expect(find.text('Opening your receipt inbox…'), findsOneWidget);
@@ -182,7 +182,7 @@ void main() {
   });
 
   testWidgets(
-      'Shoebox Mode: Open saved receipt drafts button navigates to ReceiptInboxScreen',
+      'Shoebox Mode: Open receipt drafts button navigates to ReceiptInboxScreen',
       (tester) async {
     tester.view.physicalSize = const Size(800, 1200);
     tester.view.devicePixelRatio = 1;
@@ -191,7 +191,7 @@ void main() {
     await tester.pumpWidget(buildTestWidget());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Open saved receipt drafts'));
+    await tester.tap(find.text('Open receipt drafts'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
@@ -207,7 +207,7 @@ void main() {
     await tester.pumpWidget(buildTestWidget());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Enter details manually'));
+    await tester.tap(find.text('Enter expense'));
     await tester.pumpAndSettle();
 
     expect(find.byType(ExpenseDetailScreen), findsOneWidget);
@@ -225,13 +225,13 @@ void main() {
     await tester.pumpWidget(buildTestWidget());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Open camera scanner'));
+    await tester.tap(find.text('Take a photo'));
     await tester.pumpAndSettle();
 
     expect(find.byType(ExpenseDetailScreen), findsNothing);
     expect(find.textContaining('Couldn’t open the camera.'), findsOneWidget);
-    await tester.ensureVisible(find.text('Enter details manually'));
-    await tester.tap(find.text('Enter details manually'));
+    await tester.ensureVisible(find.text('Enter expense'));
+    await tester.tap(find.text('Enter expense'));
     await tester.pumpAndSettle();
     expect(find.byType(ExpenseDetailScreen), findsOneWidget);
   });

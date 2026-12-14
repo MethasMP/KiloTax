@@ -38,8 +38,8 @@ void main() {
       );
       await tester.pump();
 
-      // Logbook should display 'Logbook Substantiation Drive' instead of Claim Accumulating dollar
-      expect(find.text('Logbook Substantiation Drive'), findsOneWidget);
+      // Logbook should display 'ATO Logbook · 12-week log' instead of Claim Accumulating dollar
+      expect(find.text('ATO Logbook · 12-week log'), findsOneWidget);
       expect(find.textContaining('Claim Accumulating:'), findsNothing);
     });
 

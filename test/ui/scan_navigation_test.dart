@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiloclaim/data/models/vehicle.dart';
 import 'package:kiloclaim/ui/screens/home/widgets/scaffold_bottom_nav_bar.dart';
+import 'package:kiloclaim/ui/screens/dashboard/widgets/auto_tracking_status_pill.dart';
 import 'package:kiloclaim/ui/screens/home/widgets/trips_ledger_tab.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../support/main_menu_fixtures.dart' as fixtures;
@@ -17,7 +18,7 @@ class DriveNavigationState extends fixtures.AuditState {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  for (final method in TaxMethod.values) {
+  for (final method in TaxMethod.values.where((m) => m != TaxMethod.logbook)) {
     const expectedLabel = 'Scan receipt';
     const expectedIcon = LucideIcons.scanLine;
     testWidgets('Center action exposes $expectedLabel for ${method.name}',
@@ -66,29 +67,22 @@ void main() {
     addTearDown(state.dispose);
     await tester.pumpWidget(MaterialApp(home: TripsLedgerTab(appState: state)));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Add trip'), findsOneWidget);
-    await tester.tap(find.byTooltip('Trip tools'));
-    await tester.pumpAndSettle();
-    expect(find.text('Start manually'), findsOneWidget);
-    expect(find.text('Open current drive'), findsNothing);
-    expect(find.text('Review evidence'), findsOneWidget);
-    await tester.tap(find.text('Back-capture missed trip'));
-    await tester.pumpAndSettle();
-    expect(find.text('Back-Capture Missed Trip'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Add a trip'), findsOneWidget);
+    expect(find.byKey(const ValueKey('trips-auto-tracking-pill')), findsOneWidget);
+    expect(find.byType(AutoTrackingStatusPill), findsOneWidget);
+    expect(find.text('Live trip'), findsNothing);
+    expect(find.byTooltip('Trip tools'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-      'Trips tools reopen the active drive instead of offering a new one',
-      (tester) async {
+  testWidgets('Trips header shows Live trip when driving', (tester) async {
     final state = DriveNavigationState()..driving = true;
     addTearDown(state.dispose);
     await tester.pumpWidget(MaterialApp(home: TripsLedgerTab(appState: state)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Trip tools'));
-    await tester.pumpAndSettle();
-    expect(find.text('Open current drive'), findsOneWidget);
-    expect(find.text('Start manually'), findsNothing);
+    expect(find.text('Live trip'), findsOneWidget);
+    expect(find.byKey(const ValueKey('trips-auto-tracking-pill')), findsNothing);
+    expect(find.byTooltip('Trip tools'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

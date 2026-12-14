@@ -56,7 +56,7 @@ class _PermissionPrepromptScreenState extends State<PermissionPrepromptScreen> {
             child: TextButton(
               onPressed: _isRequesting ? null : widget.onSkipOrManual,
               child: Text(
-                'I’ll log trips manually instead',
+                'Add trips manually',
                 style: AppType.body.copyWith(
                   color: AppColor.inkMuted,
                   fontWeight: FontWeight.w500,
@@ -98,14 +98,14 @@ class _PermissionPrepromptScreenState extends State<PermissionPrepromptScreen> {
               SizedBox(height: compact ? S.md : S.xl),
               const DisplayTextClamp(
                 child: Text(
-                  'Automatic Trip Logging',
+                  'Automatic trip recording',
                   style: AppType.title,
                   textAlign: TextAlign.center,
                 ),
               ),
               SizedBox(height: compact ? S.sm : S.md),
               Text(
-                'Allow location and motion access so KiloClaim records your drives from site to site automatically.',
+                'Allow location and motion access to record your trips automatically.',
                 style: AppType.secondary.copyWith(fontWeight: FontWeight.w500),
                 textAlign: TextAlign.center,
               ),
@@ -114,7 +114,7 @@ class _PermissionPrepromptScreenState extends State<PermissionPrepromptScreen> {
                 icon: Icons.shield_outlined,
                 title: 'Trip records for review',
                 description:
-                    'Each trip fills in your distance and route automatically. Tap once to confirm if it was for work.',
+                    'The app records the route and distance. You can review each trip and confirm what it was for.',
               ),
               SizedBox(height: bulletGap),
               _buildBullet(
@@ -126,7 +126,7 @@ class _PermissionPrepromptScreenState extends State<PermissionPrepromptScreen> {
               SizedBox(height: bulletGap),
               _buildBullet(
                 icon: Icons.battery_charging_full_outlined,
-                title: 'Battery-Optimised Motion Sensors',
+                title: 'Motion detection',
                 description:
                     'GPS turns on only when your vehicle moves and turns off when you park.',
               ),

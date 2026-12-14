@@ -19,7 +19,7 @@ void main() {
         category: ExpenseCategory.fuel,
         confidence: 0.95,
         evidence: [],
-        rawText: 'Ampol',
+        rawText: 'Ampol Tax Invoice',
       );
 
       final result = validator.validateAndSanitize(
@@ -88,7 +88,7 @@ void main() {
         category: ExpenseCategory.fuel,
         confidence: 0.95,
         evidence: [],
-        rawText: 'Ampol',
+        rawText: 'Ampol Tax Invoice',
       );
 
       final result = validator.validateAndSanitize(

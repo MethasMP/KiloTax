@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
+import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_space.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../state/app_state.dart';
 import '../../trips/trip_detection_screen.dart';
@@ -41,46 +42,75 @@ class DrivingLiveTicker extends StatelessWidget {
         : 'Started ${started.hour.toString().padLeft(2, '0')}:${started.minute.toString().padLeft(2, '0')} · ';
     return Container(
       key: const ValueKey('home-active-drive'),
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(20),
+      margin: const EdgeInsets.only(bottom: S.lg),
+      padding: S.cardPad,
       decoration: BoxDecoration(
-        color: const Color(0xFF192C36),
-        borderRadius: BorderRadius.circular(24),
+        color: AppColor.surfaceNavy,
+        borderRadius: R.sheetR,
+        border: Border.all(color: AppColor.navyLine.withValues(alpha: 0.7)),
+        boxShadow: AppElevation.floating,
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const _EqualizerBars(),
-          const SizedBox(width: 8),
-          Expanded(
-              child: Text('RECORDING YOUR DRIVE',
-                  style: AppType.eyebrow.copyWith(
-                      color: AppColor.onNavyMuted))),
-        ]),
-        const SizedBox(height: 18),
-        Text('${appState.activeDriveDistanceKm.toStringAsFixed(1)} km',
-            style: AppType.metric.copyWith(color: AppColor.onNavy)),
-        const SizedBox(height: 8),
-        Text('${startedLabel}GPS distance estimate',
-            style: AppType.secondary.copyWith(color: AppColor.onNavyMuted)),
-        const SizedBox(height: 8),
-        Text(
-            'Review the trip purpose when you finish. Your deduction is calculated after review.',
-            style: AppType.secondary
-                .copyWith(color: AppColor.onNavyMuted, height: 1.4)),
-        const SizedBox(height: 18),
-        Wrap(spacing: 10, runSpacing: 10, children: [
-          _StopDriveButton(onStop: () => _onStopDrive(context)),
-          OutlinedButton.icon(
-            onPressed: () => _onCapsuleTap(context),
-            style: OutlinedButton.styleFrom(
-                foregroundColor: AppColor.onNavy,
-                side: const BorderSide(color: AppColor.onNavyMuted),
-                minimumSize: const Size(48, 48)),
-            icon: const Icon(LucideIcons.maximize2, size: 18),
-            label: const Text('Open tracking'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const _EqualizerBars(),
+              const SizedBox(width: S.sm),
+              Expanded(
+                child: Text(
+                  'RECORDING YOUR DRIVE',
+                  style: AppType.eyebrow.copyWith(color: AppColor.onNavyMuted),
+                ),
+              ),
+            ],
           ),
-        ]),
-      ]),
+          const SizedBox(height: S.lg),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              '${appState.activeDriveDistanceKm.toStringAsFixed(1)} km',
+              style: AppType.metricHero.copyWith(color: AppColor.onNavy),
+            ),
+          ),
+          const SizedBox(height: S.xs),
+          Text(
+            '${startedLabel}GPS distance estimate',
+            style: AppType.secondary.copyWith(
+              color: AppColor.onNavyMuted,
+              fontFeatures: AppType.tabular,
+            ),
+          ),
+          const SizedBox(height: S.sm),
+          Text(
+            'Review the trip purpose when you finish. Your deduction is calculated after review.',
+            style: AppType.secondary.copyWith(color: AppColor.onNavyMuted),
+          ),
+          const SizedBox(height: S.lg),
+          Wrap(
+            spacing: S.sm,
+            runSpacing: S.sm,
+            children: [
+              _StopDriveButton(onStop: () => _onStopDrive(context)),
+              OutlinedButton.icon(
+                onPressed: () => _onCapsuleTap(context),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColor.onNavy,
+                  side: BorderSide(
+                    color: AppColor.navyLine.withValues(alpha: 0.9),
+                  ),
+                  shape: const StadiumBorder(),
+                  minimumSize: const Size(S.huge, S.huge),
+                  padding: const EdgeInsets.symmetric(horizontal: S.lg),
+                ),
+                icon: const Icon(LucideIcons.maximize2, size: 16),
+                label: const Text('Open tracking'),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -151,10 +181,13 @@ class _StopDriveButton extends StatelessWidget {
   Widget build(BuildContext context) => FilledButton.icon(
         onPressed: onStop,
         style: FilledButton.styleFrom(
-            backgroundColor: AppColor.brand,
-            foregroundColor: AppColor.onNavy,
-            minimumSize: const Size(48, 48)),
-        icon: const Icon(LucideIcons.square, size: 16),
+          backgroundColor: AppColor.onNavy,
+          foregroundColor: AppColor.ink,
+          shape: const StadiumBorder(),
+          minimumSize: const Size(S.huge, S.huge),
+          padding: const EdgeInsets.symmetric(horizontal: S.lg),
+        ),
+        icon: const Icon(LucideIcons.square, size: 14),
         label: const Text('Finish & review'),
       );
 }

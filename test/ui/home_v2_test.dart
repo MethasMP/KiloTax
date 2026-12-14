@@ -145,12 +145,14 @@ void main() {
     expect(data.elapsedDays, 23);
   });
 
-  test('missing logbook setup or costs does not present a claim', () {
+  test('missing logbook setup does not present a claim and missing costs uses benchmark', () {
     expect(
         summary(trips: [trip('work', 50)], expenses: [expense('fuel', 100)])
             .deduction,
         isNull);
-    expect(summary(start: now, trips: [trip('work', 50)]).deduction, isNull);
+    final benchmark = summary(start: now, trips: [trip('work', 50)]);
+    expect(benchmark.isEstimatedBenchmark, isTrue);
+    expect(benchmark.deduction, 4212.0);
     expect(summary(start: DateTime(2027)).elapsedDays, 0);
     expect(summary(start: DateTime(2025)).elapsedDays, 84);
   });
@@ -226,13 +228,12 @@ void main() {
     expect(find.text('Estimated deduction'), findsNothing);
     expect(find.text('Accountant pack'), findsNothing);
     expect(find.text('Logbook details'), findsNothing);
-    expect(find.text('Or log a past trip manually'), findsOneWidget);
-    expect(find.text('Preview with sample data'), findsOneWidget);
+    expect(find.text('Add a past trip'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await capture(tester, key, 'first-day');
-    await tester.tap(find.text('Or log a past trip manually'));
+    await tester.tap(find.text('Add a past trip'));
     await tester.pumpAndSettle();
-    expect(find.text('Add a past trip'), findsOneWidget);
+    expect(find.text('Add a past trip'), findsWidgets);
   });
 
   testWidgets(
@@ -277,18 +278,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('preview with sample data loads claim hero and ghost trip card',
+  testWidgets('unlogged expense loads claim hero and habit vault card',
       (tester) async {
     final state = AppState();
     addTearDown(state.dispose);
     await state.addVehicle(vehicle(start: DateTime.now()));
+    state.recordTrip(trip('recorded', 50).copyWith(date: DateTime.now()));
+    state.recordExpense(
+        expense('checked-fuel', 200).copyWith(date: DateTime.now()));
     await pumpHome(tester, state, GlobalKey());
-    await tester.ensureVisible(find.text('Preview with sample data'));
-    await tester.tap(find.text('Preview with sample data'));
-    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('home-record-summary')), findsOneWidget);
-    expect(find.byKey(const ValueKey('home-ghost-trip-card')), findsOneWidget);
-    expect(find.text('UNLOGGED DRIVE'), findsOneWidget);
+    expect(find.byType(HomeRecordHero), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

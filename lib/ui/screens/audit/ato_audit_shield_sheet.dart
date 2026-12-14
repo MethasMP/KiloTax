@@ -10,9 +10,9 @@ import '../../../services/evidence/ghost_trip_detector.dart';
 import '../../../services/tracking/odometer_calibration_engine.dart';
 import '../../../services/tracking/tracking_watchdog_service.dart';
 
-/// Standalone ATO Audit Shield & Compliance Dashboard Sheet (Axis B + C).
+/// Standalone Driving record checks & Compliance Dashboard Sheet (Axis B + C).
 /// Surfaces:
-/// - ATO TR 2021/1 Stress-Test Red Flags (when [forensicReport] is supplied)
+/// - Other trips to review (when [forensicReport] is supplied)
 /// - 7-Day Contemporaneous SLA (CR 2026/71 para 14) & 12-week stability
 /// - Odometer Calibration Drift (CR 2021/16 para 35)
 /// - Fuel-to-Km Plausibility Band (labeled as estimate)
@@ -74,7 +74,7 @@ class AtoAuditShieldSheet extends StatelessWidget {
                   ),
                   const SizedBox(width: S.sm),
                   Expanded(
-                    child: Text('ATO Audit Shield', style: AppType.titleSmall),
+                    child: Text('Driving record checks', style: AppType.titleSmall),
                   ),
                   IconButton(
                     icon: const Icon(AppIcons.close, size: AppIconSize.control),
@@ -85,26 +85,26 @@ class AtoAuditShieldSheet extends StatelessWidget {
               ),
               const SizedBox(height: S.xs),
               Text(
-                'Substantiation readiness checks (advisory only — not an ATO ruling).',
+                'Use these checks to spot gaps in your driving records. Your accountant can review what you can claim.',
                 style: AppType.secondary,
               ),
               const SizedBox(height: S.lg),
 
               _ShieldSectionCard(
-                title: '7-Day Contemporaneous SLA (CR 2026/71)',
+                title: 'Trips confirmed within 7 days',
                 badgeText:
                     '${slaReport.integrityScorePercent.toStringAsFixed(0)}% Score',
                 isAlert: slaReport.breachedCount > 0,
                 body:
-                    '${slaReport.confirmedWithin7DaysCount} confirmed within 7d • '
+                    '${slaReport.confirmedWithin7DaysCount} confirmed within 7 days • '
                     '${slaReport.pendingWithin7DaysCount} pending • '
-                    '${slaReport.breachedCount} overdue (>7d)',
+                    '${slaReport.breachedCount} overdue',
                 extra: windowReport?.advisoryMessage,
               ),
               const SizedBox(height: S.md),
 
               _ShieldSectionCard(
-                title: 'Dashboard-Odometer Parity (CR 2021/16)',
+                title: 'GPS distance and odometer readings',
                 badgeText:
                     '${calibrationResult.calibrationFactor.toStringAsFixed(3)}x',
                 isAlert: calibrationResult.requiresRecalibrationAlert,
@@ -113,7 +113,7 @@ class AtoAuditShieldSheet extends StatelessWidget {
               const SizedBox(height: S.md),
 
               _ShieldSectionCard(
-                title: 'Fuel-to-Km Plausibility (Estimate)',
+                title: 'Estimated fuel use',
                 badgeText: fuelPlausibility.statusLabel,
                 isAlert: fuelPlausibility.hasSufficientData &&
                     !fuelPlausibility.isPlausible,
@@ -122,15 +122,15 @@ class AtoAuditShieldSheet extends StatelessWidget {
               const SizedBox(height: S.md),
 
               _ShieldSectionCard(
-                title: 'Receipt-Triggered Ghost Trips',
+                title: 'Possible missing trips',
                 badgeText: '${ghostTrips.length} Found',
                 isAlert: ghostTrips.isNotEmpty,
                 body: ghostTrips.isEmpty
-                    ? 'All fuel and trade receipts match logged trips within ±45 min.'
+                    ? 'No possible missing trips found from your receipts.'
                     : ghostTrips.first.promptText,
                 actionLabel:
                     ghostTrips.isNotEmpty && onRecoverGhostTrip != null
-                        ? 'Recover Drive'
+                        ? 'Add missing trip'
                         : null,
                 onAction: ghostTrips.isNotEmpty && onRecoverGhostTrip != null
                     ? () => onRecoverGhostTrip!(ghostTrips.first)
@@ -153,7 +153,7 @@ class AtoAuditShieldSheet extends StatelessWidget {
               if (forensicReport != null) ...[
                 const SizedBox(height: S.lg),
                 Text(
-                  'ATO TR 2021/1 Stress-Test Red Flags',
+                  'Other trips to review',
                   style: AppType.cardTitle,
                 ),
                 const SizedBox(height: S.sm),

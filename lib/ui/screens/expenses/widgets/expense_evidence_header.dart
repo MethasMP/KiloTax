@@ -29,100 +29,96 @@ class ExpenseEvidenceHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool hasImage =
         receiptImagePath != null && receiptImagePath!.trim().isNotEmpty;
-    final Color pillBg =
-        isAtoReady ? AppColor.positiveTint : AppColor.attentionTint;
-    final Color pillBorder =
-        isAtoReady ? AppColor.positiveTintStrong : AppColor.attentionTintStrong;
-    final Color pillInk =
-        isAtoReady ? AppColor.positiveInk : AppColor.attentionInk;
-    final IconData pillIcon =
-        isAtoReady ? LucideIcons.circleCheck : LucideIcons.circleAlert;
-    final String label =
-        statusLabel ?? (isAtoReady ? 'ATO Ready' : 'Needs Review');
+    final label =
+        statusLabel ?? (isAtoReady ? 'Checks complete' : 'Needs review');
+    final neutral = label == 'Draft' || label == 'Vault Only';
+    final statusColor = neutral
+        ? AppColor.onNavyMuted
+        : isAtoReady
+            ? AppColor.positiveTintStrong
+            : AppColor.brandTintStrong;
 
-    return Container(
-      padding: const EdgeInsets.all(S.md),
-      decoration: BoxDecoration(
-        color: AppColor.surface,
+    return Material(
+        color: AppColor.surfaceNavy,
         borderRadius: R.cardR,
-        border: Border.all(color: AppColor.hairline),
-      ),
-      child: Row(
-        children: [
-          _ReceiptThumbnail(
-            imagePath: hasImage ? receiptImagePath! : null,
-            onTap: onTapThumbnail,
-          ),
-          const SizedBox(width: S.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: S.sm,
-                    vertical: S.xs,
-                  ),
-                  decoration: BoxDecoration(
-                    color: pillBg,
-                    borderRadius: R.chipR,
-                    border: Border.all(color: pillBorder),
-                  ),
-                  child: Row(
+        child: Padding(
+          padding: const EdgeInsets.all(S.lg),
+          child: Row(children: [
+            if (hasImage) ...[
+              _ReceiptThumbnail(
+                  key: const ValueKey('inspect-receipt-photo'),
+                  imagePath: receiptImagePath!,
+                  onTap: onTapThumbnail),
+              const SizedBox(width: S.md),
+            ],
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(pillIcon, size: 14, color: pillInk),
-                      const SizedBox(width: S.xs),
-                      Flexible(
-                        child: Text(
-                          label,
-                          style: AppType.eyebrow.copyWith(
-                            color: pillInk,
-                            letterSpacing: 0.2,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: S.xs),
-                Text(
-                  hasImage ? 'Tap receipt to zoom' : 'No receipt attached',
-                  style: AppType.secondary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          if (onRetakeReceipt != null)
-            IconButton(
-              onPressed: onRetakeReceipt,
-              tooltip: hasImage ? 'Replace receipt' : 'Add receipt',
-              style: IconButton.styleFrom(
-                backgroundColor: AppColor.surfaceMuted,
-                foregroundColor: AppColor.inkMuted,
-                shape: RoundedRectangleBorder(borderRadius: R.controlR),
-              ),
-              icon: Icon(
-                hasImage ? LucideIcons.refreshCw : LucideIcons.camera,
-                size: 18,
-              ),
-            ),
-        ],
-      ),
-    );
+                  Row(children: [
+                    Icon(
+                        neutral
+                            ? LucideIcons.receipt
+                            : isAtoReady
+                                ? LucideIcons.circleCheck
+                                : LucideIcons.circleAlert,
+                        color: statusColor,
+                        size: 16),
+                    const SizedBox(width: S.xs),
+                    Flexible(
+                        child: Text(label,
+                            style: AppType.secondary
+                                .copyWith(color: statusColor))),
+                  ]),
+                  if (hasImage)
+                    TextButton(
+                        onPressed: onTapThumbnail,
+                        style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            foregroundColor: AppColor.onNavy),
+                        child: const Text('Tap receipt to zoom'))
+                  else ...[
+                    const SizedBox(height: S.xs),
+                    Text('No receipt attached',
+                        style:
+                            AppType.bodyStrong.copyWith(color: AppColor.onNavy))
+                  ],
+                ])),
+            const SizedBox(width: S.sm),
+            if (hasImage)
+              IconButton(
+                  tooltip: 'Replace receipt',
+                  onPressed: onRetakeReceipt,
+                  style: IconButton.styleFrom(
+                      foregroundColor: AppColor.onNavy,
+                      backgroundColor: AppColor.navyRaised),
+                  icon: const Icon(LucideIcons.refreshCw, size: 18))
+            else
+              Flexible(
+                  child: Tooltip(
+                      message: 'Add receipt',
+                      child: FilledButton.icon(
+                          onPressed: onRetakeReceipt,
+                          style: FilledButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: S.md, vertical: S.sm),
+                              backgroundColor: AppColor.brandTint,
+                              foregroundColor: AppColor.brand),
+                          icon: const Icon(LucideIcons.camera, size: 16),
+                          label: const Text('Attach receipt')))),
+          ]),
+        ));
   }
 }
 
 class _ReceiptThumbnail extends StatelessWidget {
-  final String? imagePath;
+  final String imagePath;
   final VoidCallback? onTap;
 
   const _ReceiptThumbnail({
+    super.key,
     required this.imagePath,
     this.onTap,
   });
@@ -138,53 +134,46 @@ class _ReceiptThumbnail extends StatelessWidget {
         border: Border.all(color: AppColor.hairline),
       ),
       clipBehavior: Clip.antiAlias,
-      child: imagePath == null
-          ? const Center(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.file(
+            File(imagePath),
+            cacheWidth: 240,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => const Center(
               child: Icon(
-                LucideIcons.receipt,
-                size: 22,
+                LucideIcons.imageOff,
+                size: 20,
                 color: AppColor.inkSubtle,
               ),
-            )
-          : Stack(
-              fit: StackFit.expand,
-              children: [
-                Image.file(
-                  File(imagePath!),
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const Center(
-                    child: Icon(
-                      LucideIcons.imageOff,
-                      size: 20,
-                      color: AppColor.inkSubtle,
-                    ),
-                  ),
-                ),
-                Positioned(
-                  right: 4,
-                  bottom: 4,
-                  child: Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(
-                      color: AppColor.surfaceNavy.withValues(alpha: 0.72),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: const Icon(
-                      LucideIcons.maximize2,
-                      size: 10,
-                      color: AppColor.onNavy,
-                    ),
-                  ),
-                ),
-              ],
             ),
+          ),
+          Positioned(
+            right: 4,
+            bottom: 4,
+            child: Container(
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                color: AppColor.surfaceNavy.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: const Icon(
+                LucideIcons.maximize2,
+                size: 10,
+                color: AppColor.onNavy,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
 
     if (onTap == null) return content;
 
     return Semantics(
       button: true,
-      label: imagePath == null ? 'Add receipt photo' : 'View receipt photo',
+      label: 'View receipt photo',
       child: InkWell(
         onTap: onTap,
         borderRadius: R.controlR,

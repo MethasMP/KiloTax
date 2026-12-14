@@ -32,8 +32,8 @@ void main() {
     await tester.tap(rangerCard);
     await tester.pumpAndSettle();
 
-    // Verify stage 2 "Confirm Details" is shown
-    expect(find.text('Confirm Details'), findsOneWidget);
+    // Verify stage 2 "Check vehicle details" is shown
+    expect(find.text('Check vehicle details'), findsOneWidget);
 
     // Verify card header does NOT contain 2024
     expect(find.text('Ford Ranger 2024'), findsNothing);
@@ -50,8 +50,8 @@ void main() {
     expect(find.text('NSW'), findsWidgets);
 
     // Vehicle details remain optional and the user can reach method selection.
-    await tester.ensureVisible(find.text('Save & Continue'));
-    await tester.tap(find.text('Save & Continue'));
+    await tester.ensureVisible(find.text('Save and continue'));
+    await tester.tap(find.text('Save and continue'));
     await tester.pumpAndSettle();
     expect(find.text('Maximise your ATO claim'), findsOneWidget);
   });

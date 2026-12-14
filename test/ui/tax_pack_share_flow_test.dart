@@ -193,7 +193,7 @@ void main() {
     await waitFor(tester, find.text('Review accountant pack'));
     expect(sentNames, isEmpty);
     expect(find.text('Preview report'), findsOneWidget);
-    expect(find.textContaining('Your summary, spreadsheet'), findsOneWidget);
+    expect(find.textContaining('The pack includes a PDF summary'), findsOneWidget);
     await tester.tap(find.text('Preview report'));
     await waitFor(tester, find.text('Report preview'));
     await tester.pumpAndSettle();
@@ -204,7 +204,7 @@ void main() {
     expect(preview.allowPrinting, isFalse);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Share pack'));
+    await tester.tap(find.text('Share pack').hitTestable());
     await tester.pumpAndSettle();
     await finish(tester, operation!);
     await tester.pumpAndSettle();
@@ -216,7 +216,7 @@ void main() {
     expect(find.textContaining('Delivery is not confirmed.'), findsOneWidget);
     await tester.tap(find.text('Feedback'));
     await tester.pumpAndSettle();
-    expect(find.text('Product feedback'), findsOneWidget);
+    expect(find.text('Send feedback'), findsOneWidget);
   });
 
   testWidgets('canceling the pack review sends nothing and removes the ZIP',
@@ -361,9 +361,9 @@ void main() {
         initialOdometer: 100,
         taxMethod: TaxMethod.centsPerKm));
     for (final record in [
-      (id: 'chosen-trip', car: 'v2', date: DateTime(2025, 8, 1), km: 20.0),
+      (id: 'chosen-trip', car: 'v2', date: DateTime(2024, 8, 1), km: 20.0),
       (id: 'wrong-year', car: 'v2', date: DateTime(2026, 8, 1), km: 30.0),
-      (id: 'wrong-car', car: 'v1', date: DateTime(2025, 8, 1), km: 40.0),
+      (id: 'wrong-car', car: 'v1', date: DateTime(2024, 8, 1), km: 40.0),
     ]) {
       state.recordTrip(Trip(
           id: record.id,
@@ -382,7 +382,7 @@ void main() {
                 builder: (context) => FilledButton(
                       onPressed: () => operation =
                           TaxPackShareHelper.shareTaxPack(context, state,
-                              vehicleId: 'v2', financialYear: '2025-26'),
+                              vehicleId: 'v2', financialYear: '2024-25'),
                       child: const Text('Prepare'),
                     )))));
     await tester.tap(find.text('Prepare'));
@@ -393,7 +393,7 @@ void main() {
     await finish(tester, operation!);
     final pack = sentPacks.single;
     expect(pack.metadata['vehicleId'], 'v2');
-    expect(pack.metadata['financialYear'], '2025-26');
+    expect(pack.metadata['financialYear'], '2024-25');
     expect(pack.metadata['tripCount'], 1);
     expect(pack.searchableText, contains('chosen-trip'));
     expect(pack.searchableText, isNot(contains('wrong-year')));

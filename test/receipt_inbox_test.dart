@@ -116,9 +116,9 @@ void main() {
       expect(state.expenses, isEmpty);
       await tester.tap(find.text('Select all ready receipts'));
       await tester.pump();
-      expect(find.text('Confirm 2 selected · AUD 41.00'), findsOneWidget);
+      expect(find.text('Save 2 expenses · AUD 41.00'), findsOneWidget);
       await tester.runAsync(() async {
-        await tester.tap(find.text('Confirm 2 selected · AUD 41.00'));
+        await tester.tap(find.text('Save 2 expenses · AUD 41.00'));
         for (var i = 0;
             i < 500 && (state.expenses.length < 2 || store.load().length > 1);
             i++) {
@@ -137,7 +137,7 @@ void main() {
         expect(find.textContaining('Some receipts could not be saved'),
             findsOneWidget);
         await tester.runAsync(() async {
-          await tester.tap(find.text('Confirm 1 selected · AUD 21.00'));
+          await tester.tap(find.text('Save 1 expense · AUD 21.00'));
           for (var i = 0;
               i < 500 && (state.expenses.length < 2 || store.load().length > 1);
               i++) {

@@ -1,19 +1,29 @@
 import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import '../../../core/theme/app_color.dart';
-import '../../../core/theme/app_icons.dart';
+import '../../../core/theme/app_motion.dart';
+import '../../../core/theme/app_space.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../data/models/vehicle_expense.dart';
 import '../../../services/ocr/receipt_audit_service.dart';
 import '../../../services/ocr/receipt_ocr_engine.dart';
+import '../../../services/receipts/receipt_document_integrity.dart';
 import '../../../services/receipts/receipt_inbox_service.dart';
 import '../../../services/receipts/receipt_pdf_import_service.dart';
 import '../../../services/receipts/receipt_workflow_policy.dart';
-import '../../../services/receipts/receipt_document_integrity.dart';
-import 'expense_detail_screen.dart';
 import '../../../state/app_state.dart';
+import '../../widgets/app_toast.dart';
+import '../../widgets/layout/adaptive_action_page.dart';
+import '../../widgets/ledger_summary.dart';
+import '../../widgets/tactile_primary_button.dart';
+import 'expense_detail_screen.dart';
+import 'widgets/receipt_inbox_draft_card.dart';
 
 class ReceiptInboxScreen extends StatefulWidget {
   final AppState appState;
@@ -353,7 +363,8 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
         context: context,
         builder: (context) => AlertDialog(
                 title: const Text('Remove this draft?'),
-                content: const Text('No expense will be created.'),
+                content: const Text(
+                    'This removes the draft without creating an expense.'),
                 actions: [
                   TextButton(
                       onPressed: () => Navigator.pop(context, false),
@@ -514,11 +525,13 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
 
       final draft = result.draft!;
       final isDuplicate = _drafts.any(
-            (d) => d.expense.sha256Hash != null &&
+            (d) =>
+                d.expense.sha256Hash != null &&
                 d.expense.sha256Hash == draft.expense.sha256Hash,
           ) ||
           widget.appState.expenses.any(
-            (e) => e.sha256Hash != null &&
+            (e) =>
+                e.sha256Hash != null &&
                 e.sha256Hash == draft.expense.sha256Hash,
           );
 
@@ -544,16 +557,155 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
     }
   }
 
+  static const String _emailInAddress = 'receipts@kiloclaim.com.au';
+
+  Future<void> _approveAllReady(List<ReceiptDraft> readyDrafts) async {
+    if (_busy || readyDrafts.isEmpty) return;
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(readyDrafts.map((d) => d.expense.id));
+    });
+    await _confirm();
+  }
+
+  Future<void> _copyEmailInAddress() async {
+    await Clipboard.setData(const ClipboardData(text: _emailInAddress));
+    if (!mounted) return;
+    AppHaptic.select();
+    AppToast.show(context, 'Forwarding address copied');
+  }
+
+  String? _linkedTripLabelFor(ReceiptDraft draft) {
+    final tripId = draft.expense.linkedTripId;
+    if (tripId == null) return null;
+    final trip = widget.appState.trips.where((t) => t.id == tripId).firstOrNull;
+    if (trip == null) return 'Linked to work trip';
+    return 'Trip · ${trip.distanceKm.toStringAsFixed(1)} km';
+  }
+
+  Widget _buildDraftCardWithActions(
+    ReceiptDraft draft, {
+    required bool isReadyLane,
+    required List<String> issues,
+  }) {
+    final cardDraft = draft.copyWith(
+      state: isReadyLane
+          ? ReceiptDraftState.ready
+          : (draft.state == ReceiptDraftState.failed
+              ? ReceiptDraftState.failed
+              : ReceiptDraftState.needsReview),
+      issues: issues,
+    );
+    final hasDuplicateIssue =
+        issues.any((s) => s.startsWith('Possible duplicate'));
+    final isCombining = _pages.contains(draft.documentId);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: S.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ReceiptInboxDraftCard(
+            draft: cardDraft,
+            showSelection: isReadyLane,
+            isSelected: _selected.contains(draft.expense.id),
+            onSelectionChanged: _busy || !isReadyLane
+                ? null
+                : (value) => setState(() {
+                      if (value == true) {
+                        _selected.add(draft.expense.id);
+                      } else {
+                        _selected.remove(draft.expense.id);
+                      }
+                    }),
+            onTap: _busy ? null : () => _edit(draft),
+            onRetry: draft.state == ReceiptDraftState.failed && !_busy
+                ? () => _readPending(documentId: draft.documentId)
+                : null,
+            linkedTripLabel: _linkedTripLabelFor(draft),
+          ),
+          const SizedBox(height: S.xs),
+          Wrap(
+            spacing: S.xs,
+            runSpacing: S.xs,
+            children: [
+              if (hasDuplicateIssue)
+                TextButton.icon(
+                  onPressed: _busy ? null : () => _resolveDuplicate(draft),
+                  icon: const Icon(LucideIcons.copyCheck, size: 14),
+                  label: const Text('Review possible duplicate'),
+                ),
+              if (!isReadyLane)
+                TextButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () => _readPending(documentId: draft.documentId),
+                  icon: const Icon(LucideIcons.refreshCw, size: 14),
+                  label: const Text('Read again'),
+                ),
+              FilterChip(
+                label: Text(isCombining ? 'Selected to combine' : 'Combine page'),
+                selected: isCombining,
+                onSelected: _busy
+                    ? null
+                    : (v) => setState(() {
+                          if (v) {
+                            _pages.add(draft.documentId);
+                          } else {
+                            _pages.remove(draft.documentId);
+                          }
+                        }),
+              ),
+              if (draft.groupId != null)
+                TextButton.icon(
+                  onPressed: _busy ? null : () => _split(draft),
+                  icon: const Icon(LucideIcons.ungroup, size: 14),
+                  label: const Text('Separate pages'),
+                ),
+              TextButton.icon(
+                onPressed: _busy ? null : () => _remove(draft),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColor.critical,
+                ),
+                icon: const Icon(LucideIcons.trash2, size: 14),
+                label: const Text('Remove'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final ready =
-        _drafts.where((d) => d.processed && _issues(d).isEmpty).toList();
+    final queuedDrafts = _drafts
+        .where((d) => d.state == ReceiptDraftState.queued && !d.processed)
+        .toList();
+    final readyDrafts = _drafts
+        .where((d) =>
+            d.state == ReceiptDraftState.ready ||
+            (d.processed && _issues(d).isEmpty))
+        .toList();
+    final readyIds = readyDrafts.map((d) => d.documentId).toSet();
+    final needsReviewDrafts = _drafts
+        .where((d) =>
+            !readyIds.contains(d.documentId) &&
+            (d.state == ReceiptDraftState.needsReview ||
+                d.state == ReceiptDraftState.failed ||
+                d.processed))
+        .toList();
+
     final selected =
-        ready.where((d) => _selected.contains(d.expense.id)).toList();
+        readyDrafts.where((d) => _selected.contains(d.expense.id)).toList();
     final total = selected.fold<double>(0, (sum, d) => sum + d.expense.amount);
-    return Scaffold(
+    final showProcessingPill = _busy || queuedDrafts.isNotEmpty;
+
+    return AdaptiveActionPage(
+      centerWhenFits: false,
       appBar: AppBar(
-        title: const Text('Receipt inbox'),
+        title: const Text('Receipt drafts'),
         actions: [
           TextButton.icon(
             key: const ValueKey('import-pdf-invoice'),
@@ -563,162 +715,232 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
           ),
         ],
       ),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        Text(
-            '${_drafts.length} drafts · ${ready.length} ready to review together',
-            style: Theme.of(context).textTheme.titleLarge),
-        const Text(
-            'Check dates, totals, currency and work/private items. Group photos that belong to one receipt before confirming.'),
-        if (_busy) ...[const LinearProgressIndicator(), Text(_status)],
-        if (_error != null)
-          Text(_error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        if (_skipped > 0) Text('Skipped $_skipped photo(s) already retained.'),
-        if (!_busy && _drafts.any((d) => !d.processed))
-          TextButton(
-              onPressed: _readPending, child: const Text('Resume reading')),
-        if (!_busy && _pages.length > 1)
-          FilledButton.tonal(
-              onPressed: _group,
-              child: Text(
-                  'Combine ${_pages.length} selected pages as one receipt')),
-        if (!_busy && ready.isNotEmpty)
-          TextButton(
-              onPressed: () => setState(() {
-                    if (selected.length == ready.length) {
-                      _selected.clear();
-                    } else {
-                      _selected.addAll(ready.map((d) => d.expense.id));
-                    }
-                  }),
-              child: Text(selected.length == ready.length
-                  ? 'Deselect all'
-                  : 'Select all ready receipts')),
-        for (final d in _drafts)
-          Card(
-              child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                            'Vehicle: ${widget.appState.vehicles.where((v) => v.id == d.expense.vehicleId).map((v) => '${v.make} ${v.model} · ${v.regoPlate}').firstOrNull ?? 'Unavailable'} · ${d.pagePaths.length} page(s)'),
-                        for (final path in d.pagePaths)
-                          GestureDetector(
-                              onTap: () => showDialog<void>(
-                                  context: context,
-                                  builder: (_) => Dialog(
-                                      child: InteractiveViewer(
-                                          child: Image.file(File(path),
-
-                                              errorBuilder: (c, e, s) =>
-                                                  const Text(
-                                                      'Image unavailable'))))),
-                              child: Image.file(File(path),
-                                  cacheWidth: 480,
-                                  height: 130,
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (c, e, s) => const Text(
-                                      'Image unavailable — replace before confirming'))),
-                        CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            value: _selected.contains(d.expense.id),
-                            onChanged:
-                                _busy || !d.processed || _issues(d).isNotEmpty
-                                    ? null
-                                    : (value) => setState(() {
-                                          if (value == true) {
-                                            _selected.add(d.expense.id);
-                                          } else {
-                                            _selected.remove(d.expense.id);
-                                          }
-                                        }),
-                            title: Text(
-                                '${d.expense.supplier ?? 'Receipt'} · ${d.expense.currency ?? 'Currency unknown'} ${d.expense.amount.toStringAsFixed(2)}'),
-                            subtitle: Text(
-                                '${_unknownDate(d) || !d.processed ? 'Date unknown' : d.expense.date.toIso8601String().split('T').first}\n${d.expense.category.displayName}')),
-                        for (final issue in _issues(d))
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 2.0),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  issue.startsWith('Low OCR')
-                                      ? AppIcons.warning
-                                      : Icons.info_outline,
-                                  size: 14,
-                                  color: issue.startsWith('Low OCR')
-                                      ? AppColor.attentionStrong
-                                      : AppColor.inkMuted,
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    issue,
-                                    style: AppType.navLabel.copyWith(
-                                      fontWeight: issue.startsWith('Low OCR')
-                                          ? FontWeight.w700
-                                          : FontWeight.w400,
-                                      color: issue.startsWith('Low OCR')
-                                          ? AppColor.attentionInk
-                                          : AppColor.inkMuted,
-                                    ),
-                                  ),
-                                ),
-                              ],
+      bodyBuilder: (context, budget) => Padding(
+        padding: const EdgeInsets.fromLTRB(S.lg, S.md, S.lg, S.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AnimatedOpacity(
+              opacity: showProcessingPill ? 1.0 : 0.0,
+              duration: AppMotion.respecting(context, AppMotion.state),
+              child: showProcessingPill
+                  ? Padding(
+                      padding: const EdgeInsets.only(bottom: S.md),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: S.md,
+                          vertical: S.sm,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColor.brandTint,
+                          borderRadius: R.chipR,
+                          border: Border.all(color: AppColor.brandTintStrong),
+                        ),
+                        child: Row(
+                          children: [
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColor.brand,
+                              ),
                             ),
-                          ),
-                        if (d.state == ReceiptDraftState.failed)
-                          const Text(
-                              'Reading failed. Your photo is retained; retry or enter the details.'),
-                        TextButton(
-                            onPressed: _busy ? null : () => _edit(d),
-                            child: const Text('Review / correct details')),
-                        if (_issues(d)
-                            .any((s) => s.startsWith('Possible duplicate')))
-                          TextButton(
-                              onPressed:
-                                  _busy ? null : () => _resolveDuplicate(d),
-                              child: const Text('Review possible duplicate')),
-                        Wrap(spacing: 8, children: [
-                          TextButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () =>
-                                      _readPending(documentId: d.documentId),
-                              child: const Text('Read again on device')),
-                          FilterChip(
-                              label: const Text('Select pages to combine'),
-                              selected: _pages.contains(d.documentId),
-                              onSelected: _busy
-                                  ? null
-                                  : (v) => setState(() {
-                                        if (v) {
-                                          _pages.add(d.documentId);
-                                        } else {
-                                          _pages.remove(d.documentId);
-                                        }
-                                      })),
-                          if (d.groupId != null)
-                            TextButton(
-                                onPressed: _busy ? null : () => _split(d),
-                                child: const Text('Separate pages')),
-                          TextButton(
-                              onPressed: _busy ? null : () => _remove(d),
-                              child: const Text('Remove draft')),
-                        ]),
-                      ]))),
-        if (!_busy && _drafts.isEmpty)
-          const Text('No pending receipts. Return to scan or import photos.'),
-        const SizedBox(height: 100),
-      ]),
-      bottomNavigationBar: SafeArea(
-          child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: FilledButton(
-                  onPressed: _busy || selected.isEmpty ? null : _confirm,
-                  child: Text(
-                      'Confirm ${selected.length} selected · AUD ${total.toStringAsFixed(2)}')))),
+                            const SizedBox(width: S.sm),
+                            Expanded(
+                              child: Text(
+                                _busy
+                                    ? _status
+                                    : '${queuedDrafts.length} receipt(s) queued in background',
+                                style: AppType.secondary.copyWith(
+                                  color: AppColor.brand,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+            InkWell(
+              onTap: _copyEmailInAddress,
+              borderRadius: R.controlR,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: S.md,
+                  vertical: S.sm,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColor.surface,
+                  borderRadius: R.controlR,
+                  border: Border.all(color: AppColor.hairline),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      LucideIcons.mail,
+                      size: 16,
+                      color: AppColor.inkMuted,
+                    ),
+                    const SizedBox(width: S.sm),
+                    Expanded(
+                      child: Text(
+                        'Email receipts to $_emailInAddress',
+                        style: AppType.secondary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: S.sm),
+                    Text(
+                      'Copy',
+                      style: AppType.navLabel.copyWith(color: AppColor.brand),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: S.md),
+            LedgerSummary(
+              icon: Icons.inbox_outlined,
+              heading: const Text('Receipt inbox'),
+              metrics: [
+                '${_drafts.length} drafts · ${readyDrafts.length} ready · ${needsReviewDrafts.length} need review'
+              ],
+            ),
+            const SizedBox(height: S.sm),
+            const Text(
+              'Check the date, total, currency and work items. Combine photos of the same receipt before saving.',
+              style: AppType.secondary,
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: S.md),
+              Container(
+                padding: const EdgeInsets.all(S.md),
+                decoration: BoxDecoration(
+                  color: AppColor.criticalTint,
+                  borderRadius: R.controlR,
+                  border: Border.all(color: AppColor.criticalTintStrong),
+                ),
+                child: Text(
+                  _error!,
+                  style:
+                      AppType.secondary.copyWith(color: AppColor.criticalInk),
+                ),
+              ),
+            ],
+            if (_skipped > 0) ...[
+              const SizedBox(height: S.sm),
+              Text(
+                'Skipped $_skipped photo(s) already retained.',
+                style: AppType.secondary,
+              ),
+            ],
+            if (!_busy && _drafts.any((d) => !d.processed)) ...[
+              const SizedBox(height: S.sm),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _readPending,
+                  icon: const Icon(LucideIcons.sparkles, size: 16),
+                  label: const Text('Read remaining receipts'),
+                ),
+              ),
+            ],
+            if (!_busy && _pages.length > 1) ...[
+              const SizedBox(height: S.sm),
+              FilledButton.tonal(
+                onPressed: _group,
+                child: Text(
+                  'Combine ${_pages.length} selected pages as one receipt',
+                ),
+              ),
+            ],
+            if (readyDrafts.isNotEmpty) ...[
+              const SizedBox(height: S.lg),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Ready to Approve (${readyDrafts.length})',
+                      style: AppType.cardTitle,
+                    ),
+                  ),
+                  if (!_busy)
+                    TextButton(
+                      onPressed: () => setState(() {
+                        if (selected.length == readyDrafts.length) {
+                          _selected.clear();
+                        } else {
+                          _selected.addAll(readyDrafts.map((d) => d.expense.id));
+                        }
+                      }),
+                      child: Text(
+                        selected.length == readyDrafts.length
+                            ? 'Deselect all'
+                            : 'Select all ready receipts',
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: S.sm),
+              for (final d in readyDrafts)
+                _buildDraftCardWithActions(
+                  d,
+                  isReadyLane: true,
+                  issues: const [],
+                ),
+            ],
+            if (needsReviewDrafts.isNotEmpty) ...[
+              const SizedBox(height: S.lg),
+              Text(
+                'Needs Review (${needsReviewDrafts.length})',
+                style: AppType.cardTitle,
+              ),
+              const SizedBox(height: S.sm),
+              for (final d in needsReviewDrafts)
+                _buildDraftCardWithActions(
+                  d,
+                  isReadyLane: false,
+                  issues: _issues(d),
+                ),
+            ],
+            if (!_busy && _drafts.isEmpty) ...[
+              const SizedBox(height: S.xl),
+              Container(
+                padding: const EdgeInsets.all(S.lg),
+                decoration: BoxDecoration(
+                  color: AppColor.surface,
+                  borderRadius: R.cardR,
+                  border: Border.all(color: AppColor.hairline),
+                ),
+                child: const Text(
+                  'No receipt drafts. Import a PDF or go back to scan a receipt.',
+                  style: AppType.secondary,
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      bottomAction: readyDrafts.isEmpty
+          ? null
+          : TactilePrimaryButton(
+              label: selected.isEmpty
+                  ? 'Approve All Ready (${readyDrafts.length})'
+                  : 'Save ${selected.length} ${selected.length == 1 ? 'expense' : 'expenses'} · AUD ${total.toStringAsFixed(2)}',
+              leadingIcon: LucideIcons.checkCheck,
+              baseColor: AppColor.brand,
+              isLoading: _busy,
+              onPressed: _busy
+                  ? null
+                  : (selected.isEmpty
+                      ? () => _approveAllReady(readyDrafts)
+                      : _confirm),
+            ),
     );
   }
 }

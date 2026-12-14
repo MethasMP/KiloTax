@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 
 import '../../../core/layout/viewport_budget.dart';
 import '../../../core/theme/app_color.dart';
-import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_space.dart';
 
 /// Shared sticky-CTA page shell for onboarding, auth, and focused decision
@@ -201,6 +200,8 @@ class _AdaptiveActionPageState extends State<AdaptiveActionPage> {
                         onNotification: _onScrollNotification,
                         child: SingleChildScrollView(
                           controller: _controller,
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
                           physics: const ClampingScrollPhysics(),
                           padding: EdgeInsets.only(
                             top: topInset,
@@ -264,9 +265,7 @@ class _AdaptiveActionPageState extends State<AdaptiveActionPage> {
           ),
         ),
         if (widget.bottomAction != null)
-          AnimatedPadding(
-            duration: AppMotion.respecting(context, AppMotion.state),
-            curve: AppMotion.settle,
+          Padding(
             padding: EdgeInsets.only(bottom: keyboardInset),
             child: ColoredBox(
               color: widget.backgroundDecoration == null
@@ -291,12 +290,7 @@ class _AdaptiveActionPageState extends State<AdaptiveActionPage> {
             ),
           )
         else if (keyboardInset > 0)
-          AnimatedPadding(
-            duration: AppMotion.respecting(context, AppMotion.state),
-            curve: AppMotion.settle,
-            padding: EdgeInsets.only(bottom: keyboardInset),
-            child: const SizedBox.shrink(),
-          ),
+          SizedBox(height: keyboardInset),
       ],
     );
 

@@ -63,11 +63,15 @@ class LogbookOdometerCard extends StatelessWidget {
               autofocus: true,
               style: AppType.section.copyWith(
                 fontWeight: FontWeight.w700,
+                fontFeatures: AppType.tabular,
                 color: AppColor.ink,
               ),
               decoration: InputDecoration(
                 suffixText: 'km',
-                hintText: 'e.g. 45,200',
+                hintText: '0',
+                hintStyle: AppType.numericHint(
+                  AppType.section.copyWith(fontWeight: FontWeight.w700),
+                ),
                 filled: true,
                 fillColor: AppColor.canvas,
                 border: OutlineInputBorder(

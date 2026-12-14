@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../../widgets/layout/keyboard_inset_padding.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../core/theme/app_color.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../services/tracking/hardware_bluetooth_service.dart';
+import '../../../../services/tracking/location_permission_service.dart';
 import '../../../../state/app_state.dart';
 import '../../../widgets/app_bottom_sheet.dart';
 
@@ -104,13 +107,8 @@ class _HardwareBluetoothModalSheetState
     final currentBt = vehicle?.bluetoothDeviceName ?? '';
 
     return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 16,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-        ),
+      child: KeyboardInsetPadding(
+        basePadding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -175,6 +173,75 @@ class _HardwareBluetoothModalSheetState
                 ],
               ),
               const SizedBox(height: 18),
+
+              StreamBuilder<BluetoothAdapterState>(
+                stream: FlutterBluePlus.adapterState,
+                builder: (context, snapshot) {
+                  final adapterState = snapshot.data;
+                  final isOff = adapterState == BluetoothAdapterState.off;
+                  final isUnauthorized =
+                      adapterState == BluetoothAdapterState.unauthorized;
+                  if (!isOff && !isUnauthorized) {
+                    return const SizedBox.shrink();
+                  }
+                  final isAndroid =
+                      defaultTargetPlatform == TargetPlatform.android;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColor.attentionTint,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColor.attention),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          LucideIcons.bluetoothOff,
+                          size: 20,
+                          color: AppColor.attentionStrong,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                isUnauthorized
+                                    ? 'Bluetooth permission needed'
+                                    : 'Bluetooth is off',
+                                style: AppType.bodyStrong.copyWith(
+                                  color: AppColor.attentionStrong,
+                                ),
+                              ),
+                              Text(
+                                isAndroid
+                                    ? 'Turn on Bluetooth to find your car'
+                                    : 'Turn on Bluetooth in Settings to find your car',
+                                style: AppType.secondary,
+                              ),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () async {
+                            if (isAndroid && isOff) {
+                              await FlutterBluePlus.turnOn();
+                              if (mounted) _startScan();
+                            } else {
+                              await LocationPermissionService()
+                                  .openAppSettings();
+                            }
+                          },
+                          child: Text(
+                            isAndroid && isOff ? 'Turn on' : 'Settings',
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
 
               if (_devices.isNotEmpty) ...[
                 Text(

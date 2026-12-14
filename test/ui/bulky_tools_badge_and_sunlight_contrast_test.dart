@@ -143,12 +143,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Heavy Tools & Gear (>20kg)'), findsOneWidget);
-      expect(find.text('ATO s 8-1 · Bulky Tools'), findsOneWidget);
-      expect(find.text('ATO Audit Trail Confirmed (s 8-1 & TR 2021/1)'),
-          findsOneWidget);
-      expect(
-          find.textContaining('Tools >20kg carried essential for trade duties'),
-          findsOneWidget);
+      expect(find.text('ATO guidance'), findsOneWidget);
+      expect(find.text('Tools on Board'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('ATO guidance'));
+      await tester.tap(find.text('ATO guidance'));
+      await tester.pumpAndSettle();
       expect(find.textContaining('Vogt\'s Case'), findsOneWidget);
     });
   });
@@ -179,7 +179,7 @@ void main() {
     });
 
     testWidgets(
-        'ExpenseDetailScreen displays amber warning card for low-confidence OCR',
+        'ExpenseDetailScreen displays draft review guidance for extracted OCR',
         (tester) async {
       final lowConfOcr = ReceiptOcrResult(
         merchant: 'Bunnings Warehouse',
@@ -211,12 +211,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-          find.byKey(const ValueKey('receipt-review-guidance-low-confidence')),
+          find.byKey(const ValueKey('receipt-review-guidance')),
           findsOneWidget);
-      expect(find.text('Low OCR Confidence (62%)'), findsOneWidget);
       expect(
           find.textContaining(
-              'Faded ink, crumpled thermal paper, or glare was detected'),
+              'Draft extracted from photo, not saved. Check the merchant, date, amount and category.'),
           findsOneWidget);
     });
   });

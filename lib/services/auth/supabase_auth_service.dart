@@ -180,16 +180,18 @@ class SupabaseAuthService {
     }
   }
 
-  static final GoogleSignIn _googleSignIn = GoogleSignIn(
-    clientId: defaultTargetPlatform == TargetPlatform.iOS
-        ? AppConstants.googleIosClientId
-        : null,
-    serverClientId: AppConstants.googleWebClientId,
-    scopes: const [
-      'email',
-      'profile',
-    ],
-  );
+  static bool _googleSignInInitialized = false;
+
+  static Future<void> _ensureGoogleSignInInitialized() async {
+    if (_googleSignInInitialized) return;
+    await GoogleSignIn.instance.initialize(
+      clientId: defaultTargetPlatform == TargetPlatform.iOS
+          ? AppConstants.googleIosClientId
+          : null,
+      serverClientId: AppConstants.googleWebClientId,
+    );
+    _googleSignInInitialized = true;
+  }
 
   /// Native Sign in with Google (Uses Google In-App Sheet, no Safari)
   /// If [onLocalSuccess] is provided, it is invoked immediately after the user selects
@@ -207,13 +209,10 @@ class SupabaseAuthService {
     }
 
     try {
-      final googleUser = await _googleSignIn.signIn();
-      if (googleUser == null) {
-        return const AuthResult(
-            success: false, errorMessage: 'Google sign in was cancelled.');
-      }
+      await _ensureGoogleSignInInitialized();
+      final googleUser = await GoogleSignIn.instance.authenticate();
 
-      final googleAuth = await googleUser.authentication;
+      final googleAuth = googleUser.authentication;
       final idToken = googleAuth.idToken;
 
       if (idToken == null) {
@@ -329,7 +328,7 @@ class SupabaseAuthService {
 
   Future<void> signOut() async {
     try {
-      await _googleSignIn.signOut();
+      await GoogleSignIn.instance.signOut();
     } catch (e, stack) {
       debugPrint(
           '[SupabaseAuth] Warning signing out of Google Sign-In: $e\n$stack');

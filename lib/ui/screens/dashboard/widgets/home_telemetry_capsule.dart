@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_color.dart';
 import '../../../../core/theme/app_motion.dart';
@@ -81,28 +80,23 @@ class HomeTelemetryCapsule extends StatelessWidget {
           if (!background && !configured) {
             dotColor = AppColor.brand;
             title = 'Auto-tracking is off';
-            subtitle = defaultTargetPlatform == TargetPlatform.android
-                ? 'Allow location all the time & physical activity so drives log automatically'
-                : 'Enable Always Location & Motion so drives log automatically';
+            subtitle = 'Tap to enable automatic drives';
           } else if (!background) {
             dotColor = AppColor.attention;
             title = 'Location setup incomplete';
-            subtitle = 'Background location access is needed';
+            subtitle = 'Allow background location';
           } else if (!appState.isPreciseLocationEnabled) {
             dotColor = AppColor.attention;
             title = 'Precise Location is off';
-            subtitle =
-                'Turn on Precise Location in Settings for accurate auto-tracking';
+            subtitle = 'Turn on in Settings';
           } else if (appState.isLowPowerModeActive) {
             dotColor = AppColor.attention;
             title = 'Low Power Mode active';
-            subtitle =
-                'Background GPS wakeups may be delayed while battery saver is on';
+            subtitle = 'Background GPS may delay';
           } else if (!configured) {
             dotColor = AppColor.positiveBright;
             title = 'Auto-tracking active';
-            subtitle =
-                'Listening for drives · Pair car Bluetooth for higher accuracy';
+            subtitle = 'Listening · Pair car Bluetooth';
           } else if (!connected) {
             dotColor = AppColor.positiveBright;
             title = 'Auto-tracking active';

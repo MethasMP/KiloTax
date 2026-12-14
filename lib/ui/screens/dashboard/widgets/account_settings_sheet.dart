@@ -49,6 +49,8 @@ class AccountSettingsSheet {
                           : double.infinity,
                     ),
                     child: SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     key: ValueKey(section),
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                     child: Column(
@@ -561,7 +563,7 @@ class AccountSettingsSheet {
           20,
           16,
           20,
-          MediaQuery.of(dCtx).padding.bottom + 16,
+          MediaQuery.paddingOf(dCtx).bottom + 16,
         ),
         decoration: const BoxDecoration(
           color: Colors.white,
@@ -959,7 +961,7 @@ class AccountSettingsSheet {
           20,
           16,
           20,
-          MediaQuery.of(dialogCtx).padding.bottom + 16,
+          MediaQuery.paddingOf(dialogCtx).bottom + 16,
         ),
         decoration: const BoxDecoration(
           color: Colors.white,
@@ -972,146 +974,17 @@ class AccountSettingsSheet {
             ),
           ],
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColor.line,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            Center(
-              child: Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: AppColor.criticalTint,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(
-                  LucideIcons.trash2,
-                  color: AppColor.critical,
-                  size: 24,
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            Text(
-              'Reset all local data?',
-              textAlign: TextAlign.center,
-              style: AppType.titleSmall.copyWith(
-                letterSpacing: -0.4,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                'All vehicle profiles, trip logs, and receipt photos on this phone will be permanently erased.',
-                textAlign: TextAlign.center,
-                style: AppType.secondary.copyWith(
-                  color: AppColor.inkSubtle,
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            SizedBox(
-              height: 52,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColor.brand,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                onPressed: () {
-                  Navigator.of(dialogCtx).pop();
-                  TaxPackShareHelper.shareTaxPack(context, appState);
-                },
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(LucideIcons.fileSpreadsheet, size: 18),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Send to accountant',
-                      style: AppType.cardTitle.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '(Recommended)',
-                      style: AppType.navLabel.copyWith(
-                        fontWeight: FontWeight.w500,
-                        color: Colors.white70,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            SizedBox(
-              height: 48,
-              child: OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: AppColor.ink,
-                  side: const BorderSide(color: AppColor.line, width: 1.1),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                onPressed: () => Navigator.of(dialogCtx).pop(),
-                child: Text(
-                  'Keep Data & Cancel',
-                  style: AppType.bodyStrong.copyWith(
-                    letterSpacing: -0.2,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            Center(
-              child: TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColor.critical,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                ),
-                onPressed: () async {
-                  Navigator.of(dialogCtx).pop();
-                  AppToast.show(context, 'Local data cleared', isError: true);
-                  await appState.resetLocalData();
-                },
-                child: Text(
-                  'Erase Everything Anyway',
-                  style: AppType.secondary.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: AppColor.critical,
-                    decoration: TextDecoration.underline,
-                  ),
-                ),
-              ),
-            ),
-          ],
+        child: _ResetLocalDataSheetContent(
+          onExportTaxPack: () {
+            Navigator.of(dialogCtx).pop();
+            TaxPackShareHelper.shareTaxPack(context, appState);
+          },
+          onKeepData: () => Navigator.of(dialogCtx).pop(),
+          onEraseAll: () async {
+            Navigator.of(dialogCtx).pop();
+            AppToast.show(context, 'Local data cleared', isError: true);
+            await appState.resetLocalData();
+          },
         ),
       ),
     );
@@ -1237,6 +1110,275 @@ class AccountSettingsSheet {
                 AppToast.show(context, 'Backup file ready');
               }
             },
+    );
+  }
+}
+
+
+class _ResetLocalDataSheetContent extends StatefulWidget {
+  const _ResetLocalDataSheetContent({
+    required this.onExportTaxPack,
+    required this.onKeepData,
+    required this.onEraseAll,
+  });
+
+  final VoidCallback onExportTaxPack;
+  final VoidCallback onKeepData;
+  final Future<void> Function() onEraseAll;
+
+  @override
+  State<_ResetLocalDataSheetContent> createState() =>
+      _ResetLocalDataSheetContentState();
+}
+
+class _ResetLocalDataSheetContentState
+    extends State<_ResetLocalDataSheetContent> {
+  bool _confirmEraseExpanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: Container(
+            width: 36,
+            height: 4,
+            decoration: BoxDecoration(
+              color: AppColor.line,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
+
+        // 1. Contextual Hierarchy: Icon badge + Title + 1-line subtitle
+        Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: AppColor.criticalTint,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(
+                LucideIcons.trash2,
+                color: AppColor.critical,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Reset local data?',
+                    style: AppType.titleSmall.copyWith(letterSpacing: -0.4),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'This permanently removes data on this device.',
+                    style: AppType.secondary.copyWith(color: AppColor.inkSubtle),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+
+        // 2. Grouping & Card Architecture: Scannable impact summary card
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColor.line),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'WHAT WILL BE ERASED',
+                style: AppType.navLabel.copyWith(
+                  color: AppColor.inkSubtle,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
+                ),
+              ),
+              const SizedBox(height: 10),
+              const _EraseImpactRow(
+                icon: LucideIcons.car,
+                label: 'Vehicle profiles & odometer baselines',
+              ),
+              const SizedBox(height: 8),
+              const _EraseImpactRow(
+                icon: LucideIcons.route,
+                label: 'Recorded trip logs & GPS routes',
+              ),
+              const SizedBox(height: 8),
+              const _EraseImpactRow(
+                icon: LucideIcons.receipt,
+                label: 'Saved receipt photos & attachments',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+
+        // 3. Thumb-Friendly & Clear Action Hierarchy
+        SizedBox(
+          height: 52,
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColor.brand,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            onPressed: widget.onExportTaxPack,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(LucideIcons.fileSpreadsheet, size: 18),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Export Tax Pack First',
+                    style: AppType.cardTitle.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        SizedBox(
+          height: 48,
+          child: OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: AppColor.ink,
+              side: const BorderSide(color: AppColor.line, width: 1.1),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            onPressed: widget.onKeepData,
+            child: Text(
+              'Keep My Data',
+              style: AppType.bodyStrong.copyWith(letterSpacing: -0.2),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // 4. Progressive Disclosure & De-cluttering: 2-step destructive confirm
+        AnimatedCrossFade(
+          duration: const Duration(milliseconds: 200),
+          crossFadeState: _confirmEraseExpanded
+              ? CrossFadeState.showSecond
+              : CrossFadeState.showFirst,
+          firstChild: Center(
+            child: SizedBox(
+              height: 44,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColor.critical,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                ),
+                onPressed: () => setState(() => _confirmEraseExpanded = true),
+                child: Text(
+                  'Erase All Data',
+                  style: AppType.secondary.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: AppColor.critical,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          secondChild: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColor.criticalTint,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: AppColor.critical.withValues(alpha: 0.35),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'This action cannot be undone.',
+                  textAlign: TextAlign.center,
+                  style: AppType.secondary.copyWith(
+                    color: AppColor.critical,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 48,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColor.critical,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: widget.onEraseAll,
+                    child: Text(
+                      'Confirm & Erase Everything',
+                      style: AppType.bodyStrong.copyWith(
+                        color: Colors.white,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EraseImpactRow extends StatelessWidget {
+  const _EraseImpactRow({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: AppColor.critical),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            label,
+            style: AppType.secondary.copyWith(color: AppColor.ink),
+          ),
+        ),
+      ],
     );
   }
 }

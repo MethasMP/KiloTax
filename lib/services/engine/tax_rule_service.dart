@@ -25,6 +25,7 @@ class TaxRuleService {
 
   static const String _cacheKey = 'kiloclaim_cached_tax_rule_v1';
   static const String _cachedRatesKey = 'kiloclaim_cached_rates_map_v1';
+  static const String _cachedRulesListKey = 'kiloclaim_cached_tax_rules_v2';
 
   final LocalStorageService? _storageService;
   final http.Client _httpClient;
@@ -33,6 +34,8 @@ class TaxRuleService {
 
   AtoTaxRule _currentRule;
   final Map<int, double> _syncedRatesByStartYear = {};
+  final Map<String, AtoTaxRule> _rulesByYear = {};
+  bool _hasSyncedFromCloud = false;
 
   TaxRuleService({
     LocalStorageService? storageService,
@@ -43,13 +46,34 @@ class TaxRuleService {
         _httpClient = httpClient ?? http.Client(),
         _supabaseUrl = supabaseUrl ?? AppConstants.supabaseUrl,
         _anonKey = anonKey ?? AppConstants.supabaseAnonKey,
-        _currentRule = AppConstants.activeTaxRule;
+        _currentRule = AppConstants.activeTaxRule {
+    _rulesByYear[_normalizeFy(AppConstants.activeTaxRule.financialYear)] =
+        AppConstants.activeTaxRule;
+  }
 
   AtoTaxRule get currentRule => _currentRule;
+
+  /// All known ATO rules keyed by normalized financial year (e.g. '2026-27').
+  Map<String, AtoTaxRule> get rulesByYear => Map.unmodifiable(_rulesByYear);
+
+  bool get hasSyncedFromCloud => _hasSyncedFromCloud;
 
   /// Returns an unmodifiable map of all verified historical and active rates
   Map<int, double> get allKnownRates =>
       Map.unmodifiable(_syncedRatesByStartYear);
+
+  static String _normalizeFy(String fy) => fy.replaceAll('–', '-');
+
+  void _recordRule(AtoTaxRule rule, {int? startYear}) {
+    final normalizedFy = _normalizeFy(rule.financialYear);
+    _rulesByYear[normalizedFy] = rule;
+    final sy = startYear ?? _extractStartYearFromFy(normalizedFy);
+    if (sy != null &&
+        rule.centsPerKmRate >= 0.50 &&
+        rule.centsPerKmRate <= 2.00) {
+      _syncedRatesByStartYear[sy] = rule.centsPerKmRate;
+    }
+  }
 
   /// Initialize and load cached tax rules from persistent storage or bundled JSON asset
   Future<void> init() async {
@@ -60,10 +84,26 @@ class TaxRuleService {
       try {
         final data = jsonDecode(cachedJson) as Map<String, dynamic>;
         _currentRule = AtoTaxRule.fromJson(data);
+        _recordRule(_currentRule);
       } catch (e, stack) {
         debugPrint(
             '[TaxRuleService] Warning parsing cached single rule: $e\n$stack');
         _currentRule = AppConstants.activeTaxRule;
+      }
+    }
+
+    final cachedRulesListJson =
+        _storageService?.loadRawString(_cachedRulesListKey);
+    if (cachedRulesListJson != null && cachedRulesListJson.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(cachedRulesListJson) as List<dynamic>;
+        for (final item in decoded.whereType<Map<String, dynamic>>()) {
+          final rule = AtoTaxRule.fromJson(item);
+          _recordRule(rule);
+        }
+      } catch (e, stack) {
+        debugPrint(
+            '[TaxRuleService] Warning parsing cached rules list: $e\n$stack');
       }
     }
 
@@ -92,11 +132,9 @@ class TaxRuleService {
       if (decoded is List) {
         for (final item in decoded) {
           if (item is Map<String, dynamic>) {
+            final rule = AtoTaxRule.fromJson(item);
             final startYear = (item['startYear'] as num?)?.toInt();
-            final rate = (item['centsPerKmRate'] as num?)?.toDouble();
-            if (startYear != null && rate != null) {
-              _syncedRatesByStartYear.putIfAbsent(startYear, () => rate);
-            }
+            _recordRule(rule, startYear: startYear);
           }
         }
       }
@@ -133,7 +171,7 @@ class TaxRuleService {
               if (startYear != null &&
                   rule.centsPerKmRate >= 0.50 &&
                   rule.centsPerKmRate <= 2.00) {
-                _syncedRatesByStartYear[startYear] = rule.centsPerKmRate;
+                _recordRule(rule, startYear: startYear);
 
                 final isActive = item['is_active'] == true;
                 if (isActive || !updatedActiveRule) {
@@ -144,12 +182,8 @@ class TaxRuleService {
             }
           }
 
-          await _storageService?.saveRawString(
-              _cacheKey, jsonEncode(_currentRule.toJson()));
-          final stringKeyMap =
-              _syncedRatesByStartYear.map((k, v) => MapEntry(k.toString(), v));
-          await _storageService?.saveRawString(
-              _cachedRatesKey, jsonEncode(stringKeyMap));
+          _hasSyncedFromCloud = true;
+          await _persistCachedRules();
           return true;
         }
       }
@@ -176,7 +210,7 @@ class TaxRuleService {
               if (startYear != null &&
                   rule.centsPerKmRate >= 0.50 &&
                   rule.centsPerKmRate <= 2.00) {
-                _syncedRatesByStartYear[startYear] = rule.centsPerKmRate;
+                _recordRule(rule, startYear: startYear);
                 final isActive =
                     item['isActive'] == true || item['is_active'] == true;
                 if (isActive || !updatedActiveRule) {
@@ -187,12 +221,7 @@ class TaxRuleService {
             }
           }
           if (updatedActiveRule) {
-            await _storageService?.saveRawString(
-                _cacheKey, jsonEncode(_currentRule.toJson()));
-            final stringKeyMap = _syncedRatesByStartYear
-                .map((k, v) => MapEntry(k.toString(), v));
-            await _storageService?.saveRawString(
-                _cachedRatesKey, jsonEncode(stringKeyMap));
+            await _persistCachedRules();
             return true;
           }
         } else if (decoded is Map<String, dynamic>) {
@@ -219,6 +248,18 @@ class TaxRuleService {
     }
 
     return false;
+  }
+
+  Future<void> _persistCachedRules() async {
+    await _storageService?.saveRawString(
+        _cacheKey, jsonEncode(_currentRule.toJson()));
+    final stringKeyMap =
+        _syncedRatesByStartYear.map((k, v) => MapEntry(k.toString(), v));
+    await _storageService?.saveRawString(
+        _cachedRatesKey, jsonEncode(stringKeyMap));
+    final rulesList = _rulesByYear.values.map((r) => r.toJson()).toList();
+    await _storageService?.saveRawString(
+        _cachedRulesListKey, jsonEncode(rulesList));
   }
 
   /// Returns the exact statutory ATO rate for any given expense or trip date.

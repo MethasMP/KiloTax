@@ -1,3 +1,4 @@
+import 'package:kiloclaim/ui/screens/expenses/expense_detail_screen.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import 'package:kiloclaim/services/engine/evidence_review_service.dart';
 import 'package:kiloclaim/state/app_state.dart';
 import 'package:kiloclaim/ui/screens/evidence/evidence_review_screen.dart';
 import 'package:kiloclaim/ui/screens/tax/tax_summary_screen.dart';
+import 'package:kiloclaim/ui/screens/vehicle/vehicle_setup_flow.dart';
 import 'package:kiloclaim/ui/screens/home/widgets/trips_ledger_tab.dart';
 
 class _State extends AppState {
@@ -37,6 +39,17 @@ class _CountingInspection extends EvidenceReviewService {
     calls++;
     return {};
   }
+}
+
+class _AvailableReceipts extends EvidenceReviewService {
+  @override
+  Future<Map<String, ReceiptFileInspection>> inspectReceipts(
+          List<VehicleExpense> expenses) async =>
+      {
+        for (final expense in expenses)
+          expense.id:
+              const ReceiptFileInspection(status: ReceiptFileStatus.available),
+      };
 }
 
 class _FailOnceInspection extends EvidenceReviewService {
@@ -101,6 +114,81 @@ Widget _wrap(AppState state,
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets(
+      'Tax opens each missing record and updates the remaining count after save',
+      (tester) async {
+    final state = await _state(method: TaxMethod.centsPerKm);
+    for (final id in ['first', 'second']) {
+      state.recordTrip(Trip(
+          id: id,
+          vehicleId: 'tax-car',
+          date: DateTime.now(),
+          distanceKm: 8,
+          purpose: 'Business',
+          classification: TripClassification.business));
+    }
+    state.recordExpense(VehicleExpense(
+        id: 'receipt',
+        vehicleId: 'tax-car',
+        date: DateTime.now(),
+        amount: 12,
+        supplier: 'Parking',
+        receiptPath: 'assets/icon_master.png',
+        category: ExpenseCategory.tollsParking));
+    await tester.pumpWidget(_wrap(state, service: _AvailableReceipts()));
+    await tester.pumpAndSettle();
+    expect(find.text('3 items need attention'), findsOneWidget);
+    final expense = find.text('Confirm the expense details');
+    await tester.ensureVisible(expense);
+    await tester.tap(expense);
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<ExpenseDetailScreen>(find.byType(ExpenseDetailScreen))
+            .existingExpense
+            ?.id,
+        'receipt');
+    await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('3 items need attention'), findsOneWidget);
+    for (final remaining in [2, 1]) {
+      final action = find.text('Add a business purpose').first;
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.byType(TextField), 'Deliver timber to Bondi job site');
+      await tester.tap(find.text('Save review'));
+      await tester.pumpAndSettle();
+      expect(
+          find.text(remaining == 1
+              ? '1 item needs attention'
+              : '2 items need attention'),
+          findsOneWidget);
+    }
+    await tester.ensureVisible(expense);
+    await tester.tap(expense);
+    await tester.pumpAndSettle();
+    final confirm = find.byKey(const ValueKey('confirm-expense-details'));
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    final save = find.text('Save Changes');
+    await tester.ensureVisible(save);
+    await tester.runAsync(() async {
+      await tester.tap(save);
+    });
+    for (var i = 0;
+        i < 100 && find.byType(ExpenseDetailScreen).evaluate().isNotEmpty;
+        i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await tester.pumpAndSettle();
+    expect(state.expenses.single.receiptAudit?.reviewStatus,
+        ReceiptReviewStatus.confirmed);
+    expect(find.text('No records need attention'), findsOneWidget);
+  });
   testWidgets('Missing vehicle offers setup instead of a share action',
       (tester) async {
     final state = await _state();
@@ -108,13 +196,12 @@ void main() {
     await tester.pumpWidget(_wrap(state));
     await tester.pumpAndSettle();
     expect(find.text('Estimated deduction'), findsNothing);
-    expect(find.text('Set up vehicle'), findsNothing);
-    expect(
-        tester
-            .widget<FilledButton>(
-                find.byKey(const ValueKey('tax-primary-action')))
-            .onPressed,
-        isNull);
+    expect(find.text('Review pack'), findsNothing);
+    final addVehicle = find.widgetWithText(FilledButton, 'Add vehicle');
+    await tester.ensureVisible(addVehicle);
+    await tester.tap(addVehicle);
+    await tester.pumpAndSettle();
+    expect(find.byType(VehicleSetupFlow), findsOneWidget);
   });
 
   for (final method in TaxMethod.values) {
@@ -126,14 +213,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Estimated deduction'), findsNothing);
       expect(find.text('Add your first trip'), findsNothing);
-      expect(
-          tester
-              .widget<FilledButton>(
-                  find.byKey(const ValueKey('tax-primary-action')))
-              .onPressed,
-          isNull);
-      await tester.ensureVisible(find.text('View records'));
-      await tester.tap(find.text('View records'));
+      expect(find.text('Review pack'), findsNothing);
+      await tester.ensureVisible(find.text('Open Trips'));
+      await tester.tap(find.text('Open Trips'));
       await tester.pumpAndSettle();
       expect(find.byType(TripsLedgerTab), findsOneWidget);
     });
@@ -151,16 +233,16 @@ void main() {
       sentState = state;
     }));
     expect(find.text('Checking receipt files…'), findsOneWidget);
-    expect(find.text('No outstanding record checks'), findsNothing);
-    expect(find.text('Prepare pack'), findsOneWidget);
+    expect(find.text('No records need attention'), findsNothing);
+    expect(find.text('Review pack'), findsOneWidget);
     expect(find.text('Review records'), findsOneWidget);
-    await tester.tap(find.text('Prepare pack'));
+    await tester.tap(find.text('Review pack'));
     await tester.pump();
     expect(sentState, same(state));
     service.result.complete({});
     await tester.pumpAndSettle();
-    expect(find.text('No outstanding record checks'), findsOneWidget);
-    await tester.tap(find.text('Prepare pack'));
+    expect(find.text('No records need attention'), findsOneWidget);
+    await tester.tap(find.text('Review pack'));
     await tester.pumpAndSettle();
     expect(sentState, same(state));
     expect(find.byType(EvidenceReviewScreen), findsNothing);
@@ -175,14 +257,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         find.byKey(const ValueKey('accountant-pack-overview')), findsOneWidget);
-    expect(find.text('Prepare pack'), findsOneWidget);
+    expect(find.text('Review pack'), findsOneWidget);
     await Scrollable.ensureVisible(
         tester.element(find.text('Retry receipt check')),
         alignment: .5);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Retry receipt check'));
     await tester.pumpAndSettle();
-    expect(find.text('No outstanding record checks'), findsOneWidget);
+    expect(find.text('No records need attention'), findsOneWidget);
     expect(service.calls, 2);
     await tester.scrollUntilVisible(find.text('Estimated deduction'), 200,
         scrollable: find.byType(Scrollable).first);

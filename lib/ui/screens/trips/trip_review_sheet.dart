@@ -123,7 +123,7 @@ class TripReviewSheet extends StatelessWidget {
                         size: 48, color: AppColor.inkSubtle),
                     const SizedBox(height: 12),
                     const Text(
-                      'No trips logged for this vehicle yet',
+                      'No trips for this vehicle yet',
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         color: AppColor.ink,
@@ -131,7 +131,7 @@ class TripReviewSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Auto-GPS or manual trips appear here for ATO review.',
+                      'Add a past trip or record your next drive to see it here.',
                       textAlign: TextAlign.center,
                       style: AppType.navLabel.copyWith(
                           fontWeight: FontWeight.w400,

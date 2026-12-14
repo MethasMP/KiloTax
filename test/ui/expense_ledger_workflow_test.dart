@@ -48,9 +48,9 @@ void main() {
         child: MaterialApp(
             home:
                 EvidenceExpensesScreen(onOpenPack: () => packOpened = true))));
-    expect(find.text('1 to review'), findsOneWidget);
-    expect(find.text('2 saved · 1 record only'), findsOneWidget);
-    expect(find.text('Recorded spend · \$35.00'), findsOneWidget);
+    expect(find.text('1 expense needs review'), findsOneWidget);
+    expect(find.text('2 expenses'), findsOneWidget);
+    expect(find.text('Total shown · \$35.00'), findsOneWidget);
     expect(find.text('Linked trip · Depot → Work site'), findsOneWidget);
     expect(find.text('Timber shop'), findsOneWidget);
     final review = find.text('Review expense');
@@ -65,9 +65,22 @@ void main() {
         'first');
     await t.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
     await t.pumpAndSettle();
-    final pack = find.text('View tax pack');
+    final pack = find.text('View accountant pack');
     await t.ensureVisible(pack);
     await t.tap(pack);
     expect(packOpened, isTrue);
+
+    await t.tap(find.byTooltip('Filter and sort expenses'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Only expenses with receipts'));
+    await t.tap(find.text('Apply filters'));
+    await t.pumpAndSettle();
+    expect(find.text('No expenses match your filters'), findsOneWidget);
+    final showAll = find.text('Show all expenses');
+    await t.ensureVisible(showAll);
+    await t.tap(showAll);
+    await t.pumpAndSettle();
+    expect(find.text('2 expenses'), findsOneWidget);
+    expect(find.text('No expenses match your filters'), findsNothing);
   });
 }

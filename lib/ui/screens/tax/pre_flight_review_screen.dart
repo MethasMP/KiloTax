@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -23,7 +24,7 @@ import '../../widgets/adaptive_row.dart';
 import '../../widgets/layout/adaptive_action_page.dart';
 import '../logbook/logbook_progress_screen.dart';
 
-/// Pre-flight Review Screen
+/// Review tax records Screen
 /// Gives the taxpayer 100% confidence before handing off vehicle records to their accountant.
 /// Shows:
 /// 1. Vehicle & Tax Method summary
@@ -78,6 +79,8 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
   AccountantHandoffPackage? _package;
   late ValidationResult _validationResult;
   final Set<String> _acknowledgedWarningCodes = {};
+  int? _pdfBytes;
+  int? _dataBytes;
 
   bool get _allWarningsAcknowledged =>
       _validationResult.warnings.every((w) => _acknowledgedWarningCodes.contains(w.code));
@@ -93,9 +96,24 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
     if (widget.initialPackage != null) {
       _package = widget.initialPackage;
       _isLoading = false;
+      unawaited(_loadPackageFileSizes(widget.initialPackage!));
     } else {
       _preparePackage();
     }
+  }
+
+  Future<void> _loadPackageFileSizes(AccountantHandoffPackage package) async {
+    try {
+      final results = await Future.wait([
+        package.pdfFile.length(),
+        package.dataFile.length(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _pdfBytes = results[0];
+        _dataBytes = results[1];
+      });
+    } catch (_) {}
   }
 
   Future<void> _preparePackage() async {
@@ -126,11 +144,12 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
           _package = package;
           _isLoading = false;
         });
+        unawaited(_loadPackageFileSizes(package));
       }
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        AppToast.show(context, 'Error preparing tax records', isError: true);
+        AppToast.show(context, 'Couldn’t prepare tax records. Try again.', isError: true);
       }
     }
   }
@@ -276,7 +295,7 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      AppToast.show(context, 'Dispatch failed', isError: true);
+      AppToast.show(context, 'Couldn’t share the files. Try again.', isError: true);
     }
   }
 
@@ -288,10 +307,10 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
     if (vehicle == null) {
       return AdaptiveActionPage(
         backgroundColor: AppColor.canvas,
-        appBar: AppBar(title: const Text('Pre-flight Review')),
+        appBar: AppBar(title: const Text('Review tax records')),
         bodyBuilder: (context, budget) => SizedBox(
           height: budget.maxHeight,
-          child: const Center(child: Text('No active vehicle found.')),
+          child: const Center(child: Text('Add or select a vehicle to review its tax records.')),
         ),
       );
     }
@@ -304,7 +323,7 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
       centerWhenFits: false,
       appBar: AppBar(
         title: Text(
-          'Pre-flight Tax Review',
+          'Review tax records',
           style: AppType.section.copyWith(fontWeight: FontWeight.w700),
         ),
         centerTitle: true,
@@ -432,7 +451,7 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
                         ),
                       ),
                       child: Text(
-                        isCpk ? 'Cents/KM' : 'Logbook',
+                        isCpk ? 'Cents per kilometre' : 'Logbook',
                         style: AppType.navLabel.copyWith(
                           fontWeight: FontWeight.w700,
                           color: isCpk
@@ -461,7 +480,7 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
                         children: [
                           Flexible(
                             child: Text(
-                              'ESTIMATED BOX D1 DEDUCTION',
+                              'Estimated deduction · Box D1',
                               style: AppType.eyebrow.copyWith(
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: 0.6,
@@ -492,7 +511,7 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
                                   ),
                                   const SizedBox(width: S.xs),
                                   Text(
-                                    '100% ATO Compliant',
+                                    'Accountant-Ready',
                                     style: AppType.navLabel.copyWith(
                                       fontWeight: FontWeight.w700,
                                       color: AppColor.positive,
@@ -552,7 +571,7 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'Export Blocked: Fix Errors Before Hand-off',
+                              'Fix these items before sharing',
                               style: AppType.bodyStrong.copyWith(
                                 fontWeight: FontWeight.w700,
                                 color: AppColor.critical,
@@ -618,9 +637,9 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
                     margin: EdgeInsets.only(bottom: sectionGap),
                     padding: const EdgeInsets.all(S.lg),
                     decoration: BoxDecoration(
-                      color: AppColor.attention.withValues(alpha: 0.1),
+                      color: AppColor.attentionStrong.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColor.attention),
+                      border: Border.all(color: AppColor.attentionStrong),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -629,14 +648,14 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Icon(LucideIcons.triangleAlert,
-                                color: AppColor.attention, size: 20),
+                                color: AppColor.attentionStrong, size: 20),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Compliance Warning',
+                                    'Check before sharing',
                                     style: AppType.secondary.copyWith(
                                       fontWeight: FontWeight.w700,
                                       color: AppColor.ink,
@@ -654,7 +673,8 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
                             ),
                           ],
                         ),
-                        const Divider(height: 20, color: AppColor.attention),
+                        const Divider(
+                            height: 20, color: AppColor.attentionStrong),
                         Wrap(
                           alignment: WrapAlignment.spaceBetween,
                           crossAxisAlignment: WrapCrossAlignment.center,
@@ -701,7 +721,7 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
                                   minimumSize: const Size(48, 48),
                                 ),
                                 child: Text(
-                                  'View Progress',
+                                  'View logbook progress',
                                   style: AppType.secondary.copyWith(
                                     color: AppColor.attentionStrong,
                                     fontWeight: FontWeight.w700,
@@ -717,7 +737,7 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
               ],
 
               Text(
-                'Pre-flight Health Checklist',
+                'Records to check',
                 style: AppType.bodyStrong.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: S.sm),
@@ -735,10 +755,10 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
                           : LucideIcons.circleAlert,
                       iconColor: _package?.unspecifiedTripsCount == 0
                           ? AppColor.positive
-                          : AppColor.attention,
-                      title: 'Trip Purpose Specificity',
+                          : AppColor.attentionStrong,
+                      title: 'Work purposes',
                       subtitle: _package?.unspecifiedTripsCount == 0
-                          ? 'All business trips have stated business purpose'
+                          ? 'All business trips have a work purpose.'
                           : '${_package?.unspecifiedTripsCount} trips have unstated purpose (will be exported as [Unspecified])',
                     ),
                     const Divider(height: 1, indent: 48),
@@ -750,7 +770,7 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
                         iconColor: _package?.unverifiedReceiptsCount == 0
                             ? AppColor.positive
                             : AppColor.brand,
-                        title: 'Digital Tax Invoices Attached',
+                        title: 'Verified receipts',
                         subtitle:
                             '${_package?.verifiedReceiptsCount} of ${_package?.totalExpenses} expenses backed by verified receipts',
                       ),
@@ -762,8 +782,8 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
                           : LucideIcons.circleAlert,
                       iconColor: widget.appState.pendingOdometerGaps.isEmpty
                           ? AppColor.positive
-                          : AppColor.attention,
-                      title: 'Odometer Continuity',
+                          : AppColor.attentionStrong,
+                      title: 'Odometer gaps',
                       subtitle: widget.appState.pendingOdometerGaps.isEmpty
                           ? 'No unexplained odometer gaps detected'
                           : '${widget.appState.pendingOdometerGaps.length} odometer gaps pending review',
@@ -774,7 +794,7 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
               const SizedBox(height: S.lg),
 
               Text(
-                'Accountant Deliverables (Exact 2 Files)',
+                'Files for your accountant',
                 style: AppType.bodyStrong.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: S.sm),
@@ -794,10 +814,11 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
                         iconColor: const Color(0xFF2563EB),
                         fileName: _package!.pdfFile.uri.pathSegments.last,
                         fileDescription: isCpk
-                            ? 'ATO Box D1 Summary & Declaration (PDF)'
+                            ? 'PDF · Box D1 summary and declaration'
                             : 'Master Tax Report: 12-Wk Period & D1 401-406 (PDF)',
-                        fileSize:
-                            '${(_package!.pdfFile.lengthSync() / 1024).toStringAsFixed(0)} KB',
+                        fileSize: _pdfBytes != null
+                            ? '${(_pdfBytes! / 1024).toStringAsFixed(0)} KB'
+                            : 'PDF',
                       ),
                       const Divider(height: 16),
                       _buildFileDeliverableRow(
@@ -812,10 +833,11 @@ class _PreFlightReviewScreenState extends State<PreFlightReviewScreen> {
                             : const Color(0xFF16A34A),
                         fileName: _package!.dataFile.uri.pathSegments.last,
                         fileDescription: isCpk
-                            ? '2-Tab Workbook: Summary, Trip Ledger (XLSX)'
+                            ? 'Excel · summary and trip history'
                             : '3-Tab Workbook: Summary, Trips, Expenses (XLSX)',
-                        fileSize:
-                            '${(_package!.dataFile.lengthSync() / 1024).toStringAsFixed(0)} KB',
+                        fileSize: _dataBytes != null
+                            ? '${(_dataBytes! / 1024).toStringAsFixed(0)} KB'
+                            : 'XLSX',
                       ),
                     ],
                   ),
@@ -935,14 +957,16 @@ class _ClosingOdometerDialogState extends State<_ClosingOdometerDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Closing Odometer Reading'),
+      title: const Text('Closing odometer reading'),
       content: TextField(
         key: const Key('closing_odometer_input'),
         controller: _controller,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: const InputDecoration(
+        style: AppType.cardNumeric,
+        decoration: InputDecoration(
           labelText: 'Odometer (km)',
-          hintText: 'e.g. 84250',
+          hintText: '0',
+          hintStyle: AppType.numericHint(AppType.cardNumeric),
         ),
       ),
       actions: [

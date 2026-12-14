@@ -52,7 +52,7 @@ class _TrackingSetupScreenState extends State<TrackingSetupScreen> {
       await _refresh();
     } catch (_) {
       if (mounted) {
-        AppToast.show(context, 'Location check failed', isError: true);
+        AppToast.show(context, 'Couldn’t check location access. Try again.', isError: true);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -74,7 +74,7 @@ class _TrackingSetupScreenState extends State<TrackingSetupScreen> {
       await _refresh();
     } catch (_) {
       if (mounted) {
-        AppToast.show(context, 'Location check failed', isError: true);
+        AppToast.show(context, 'Couldn’t check location access. Try again.', isError: true);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -97,146 +97,289 @@ class _TrackingSetupScreenState extends State<TrackingSetupScreen> {
     final paired =
         state.primaryVehicle?.bluetoothDeviceName?.isNotEmpty ?? false;
     return Scaffold(
-      appBar: AppBar(title: const Text('Automatic trip setup')),
-      body: SafeArea(
-          child: ListView(padding: const EdgeInsets.all(24), children: [
-        const Text('Record trips when you drive',
-            style: AppType.title),
-        const SizedBox(height: 12),
-        Text(
-            'Automatic detection uses your location and motion, including when the app is not open. Pairing your car’s Bluetooth is optional and boosts accuracy for your ute. Review detected trips and add their purpose before relying on your records.',
-            style: AppType.secondary.copyWith(fontWeight: FontWeight.w500)),
-        const SizedBox(height: 16),
-        Card(
-          margin: EdgeInsets.zero,
-          child: SwitchListTile(
-            key: const ValueKey('tracking-enable-all-btn'),
-            title: const Text('Auto-tracking',
-                style: AppType.section),
-            subtitle: Text(
-              background
-                  ? 'Active · Drives log automatically'
-                  : 'Off · Enable location to log drives automatically',
-              style: AppType.secondary,
+      backgroundColor: AppColor.canvas,
+      appBar: AppBar(
+        backgroundColor: AppColor.canvas,
+        elevation: 0,
+        title: const Text('Auto-tracking', style: AppType.section),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColor.brand,
+              foregroundColor: AppColor.onNavy,
+              shape: const StadiumBorder(),
+              minimumSize: const Size.fromHeight(52),
             ),
-            value: background,
-            onChanged: _busy
+            onPressed: _busy
                 ? null
-                : (enable) {
-                    if (enable) {
+                : () {
+                    if (!background) {
                       _requestAllInOne();
                     } else {
-                      LocationPermissionService().openAppSettings();
+                      Navigator.of(context).pop();
                     }
                   },
+            child: Text(background ? 'Done' : 'Enable auto-tracking'),
           ),
         ),
-        const SizedBox(height: 24),
-        _step(
-            '1. Location access',
-            foreground
-                ? 'Location access granted'
-                : status == AppLocationPermissionStatus.serviceDisabled
-                    ? 'Location services are switched off'
-                    : 'Not granted',
-            FilledButton(
-                onPressed: _busy || foreground ? null : () => _request(false),
-                child: Text(foreground
-                    ? 'Granted'
-                    : status == AppLocationPermissionStatus.serviceDisabled
-                        ? 'Open location settings'
-                        : 'Continue to location access'))),
-        const SizedBox(height: 16),
-        _step(
-            '2. Background location',
-            background
-                ? 'Background access granted'
-                : defaultTargetPlatform == TargetPlatform.android
-                    ? 'Tap Permissions → Location → Allow all the time'
-                    : 'Tap Location → Always',
-            OutlinedButton(
-                onPressed: _busy || !foreground || background
-                    ? null
-                    : () => _request(true),
-                child: Text(background ? 'Granted' : 'Open app settings'))),
-        const SizedBox(height: 16),
-        _step(
-            '3. Car Bluetooth (optional)',
-            paired
-                ? '${state.primaryVehicle!.bluetoothDeviceName!} · Boosts accuracy for your ute'
-                : 'Boosts accuracy for your ute. Choose your car’s Bluetooth while parked, or skip if your vehicle doesn’t have Bluetooth.',
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          children: [
+            // Contextual Hierarchy: Hero + Status Pill
+            Row(
               children: [
-                OutlinedButton(
-                    onPressed: _busy
-                        ? null
-                        : () async {
-                            await HardwareBluetoothModalSheet.show(
-                                context, state);
-                            await _refresh();
-                          },
-                    child: Text(paired
-                        ? 'Change car connection'
-                        : 'Choose car Bluetooth')),
-                const SizedBox(height: 8),
-                TextButton(
-                  key: const ValueKey('tracking-no-bluetooth-btn'),
-                  onPressed: _busy
-                      ? null
-                      : () {
-                          if (paired) {
-                            state.updatePrimaryVehicleBluetoothDevice(null);
-                          }
-                          AppToast.show(
-                            context,
-                            background
-                                ? 'GPS & Motion active'
-                                : 'GPS & Motion selected',
-                            isError: false,
-                          );
-                          if (Navigator.of(context).canPop()) {
-                            Navigator.of(context).pop();
-                          }
-                        },
-                  child: const Text("My vehicle doesn't have Bluetooth"),
+                Expanded(
+                  child: Text(
+                    background ? 'Ready to log drives' : 'Log drives hands-free',
+                    style: AppType.title,
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: background
+                        ? AppColor.positiveTint
+                        : AppColor.surfaceMuted,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    background ? 'Active' : 'Off',
+                    style: AppType.navLabel.copyWith(
+                      color: background
+                          ? AppColor.positiveStrong
+                          : AppColor.inkMuted,
+                    ),
+                  ),
                 ),
               ],
-            )),
-        const SizedBox(height: 24),
-        Text(
-            background
-                ? (paired
-                    ? 'Auto-tracking active with ${state.primaryVehicle!.bluetoothDeviceName!} and GPS & Motion. Detection also depends on your car connection and phone settings.'
-                    : 'Auto-tracking active via GPS & Motion. Your drives log automatically — no Bluetooth required.')
-                : 'Automatic setup is incomplete. You can still add trips manually.',
-            style: AppType.secondary.copyWith(fontWeight: FontWeight.w500)),
-        const SizedBox(height: 16),
-        FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Back to Home')),
-      ])),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Detects trips in the background. Review and tag anytime.',
+              style: AppType.secondary,
+            ),
+            const SizedBox(height: 16),
+
+            // Card 1: Primary Toggle
+            Card(
+              margin: EdgeInsets.zero,
+              color: AppColor.surface,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: AppColor.hairline),
+              ),
+              child: SwitchListTile(
+                key: const ValueKey('tracking-enable-all-btn'),
+                title: const Text('Auto-tracking', style: AppType.section),
+                subtitle: Text(
+                  background ? 'Recording automatically' : 'Tap to turn on',
+                  style: AppType.secondary,
+                ),
+                value: background,
+                onChanged: _busy
+                    ? null
+                    : (enable) {
+                        if (enable) {
+                          _requestAllInOne();
+                        } else {
+                          LocationPermissionService().openAppSettings();
+                        }
+                      },
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // Card 2: Progressive Disclosure Permissions Checklist
+            Card(
+              margin: EdgeInsets.zero,
+              color: AppColor.surface,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: AppColor.hairline),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: background
+                    ? const Row(
+                        children: [
+                          Icon(Icons.check_circle,
+                              color: AppColor.positiveStrong, size: 20),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Location & background permissions ready',
+                              style: AppType.bodyStrong,
+                            ),
+                          ),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _permissionRow(
+                            title: '1. Location access',
+                            subtitle: foreground
+                                ? 'Granted'
+                                : status ==
+                                        AppLocationPermissionStatus
+                                            .serviceDisabled
+                                    ? 'Location services off'
+                                    : 'Required',
+                            done: foreground,
+                            actionLabel: foreground
+                                ? null
+                                : (status ==
+                                        AppLocationPermissionStatus
+                                            .serviceDisabled
+                                    ? 'Settings'
+                                    : 'Allow'),
+                            onTap: _busy || foreground
+                                ? null
+                                : () => _request(false),
+                          ),
+                          const Divider(height: 16, color: AppColor.hairline),
+                          _permissionRow(
+                            title: '2. Background access',
+                            subtitle: background
+                                ? 'Granted'
+                                : defaultTargetPlatform ==
+                                        TargetPlatform.android
+                                    ? 'Allow all the time'
+                                    : 'Set Location to Always',
+                            done: background,
+                            actionLabel:
+                                (!foreground || background) ? null : 'Settings',
+                            onTap: _busy || !foreground || background
+                                ? null
+                                : () => _request(true),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // Card 3: Car Bluetooth (Optional)
+            Card(
+              margin: EdgeInsets.zero,
+              color: AppColor.surface,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: AppColor.hairline),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text('Car Bluetooth (optional)',
+                              style: AppType.cardTitle),
+                        ),
+                        if (paired)
+                          const Icon(Icons.check_circle,
+                              color: AppColor.positiveStrong, size: 18),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      paired
+                          ? state.primaryVehicle!.bluetoothDeviceName!
+                          : 'Boosts accuracy for your ute',
+                      style: AppType.secondary,
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _busy
+                                ? null
+                                : () async {
+                                    await HardwareBluetoothModalSheet.show(
+                                        context, state);
+                                    await _refresh();
+                                  },
+                            child: Text(paired ? 'Change' : 'Pair Bluetooth'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          key: const ValueKey('tracking-no-bluetooth-btn'),
+                          onPressed: _busy
+                              ? null
+                              : () {
+                                  if (paired) {
+                                    state.updatePrimaryVehicleBluetoothDevice(
+                                        null);
+                                  }
+                                  AppToast.show(
+                                    context,
+                                    background
+                                        ? 'Location and motion recording is on'
+                                        : 'Location and motion selected',
+                                    isError: false,
+                                  );
+                                  if (Navigator.of(context).canPop()) {
+                                    Navigator.of(context).pop();
+                                  }
+                                },
+                          child: const Text('No Bluetooth'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _step(String title, String description, Widget action) => Card(
-        margin: EdgeInsets.zero,
-        color: AppColor.surface,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: AppColor.hairline)),
-        child: Padding(
-            padding: const EdgeInsets.all(16),
+  Widget _permissionRow({
+    required String title,
+    required String subtitle,
+    required bool done,
+    String? actionLabel,
+    VoidCallback? onTap,
+  }) =>
+      Row(
+        children: [
+          Icon(
+            done ? Icons.check_circle : Icons.radio_button_unchecked,
+            color: done ? AppColor.positiveStrong : AppColor.inkMuted,
+            size: 20,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: AppType.section),
-                const SizedBox(height: 8),
-                Text(description),
-                const SizedBox(height: 12),
-                action
+                Text(title, style: AppType.bodyStrong),
+                Text(subtitle, style: AppType.secondary),
               ],
-            )),
+            ),
+          ),
+          if (actionLabel != null)
+            TextButton(
+              onPressed: onTap,
+              child: Text(actionLabel),
+            ),
+        ],
       );
+
 }

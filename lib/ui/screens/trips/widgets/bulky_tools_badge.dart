@@ -120,7 +120,7 @@ class _BulkyToolsExplanationModal extends StatelessWidget {
         20,
         16,
         20,
-        MediaQuery.of(context).padding.bottom + 20,
+        MediaQuery.paddingOf(context).bottom + 20,
       ),
       child: SingleChildScrollView(
         child: Column(

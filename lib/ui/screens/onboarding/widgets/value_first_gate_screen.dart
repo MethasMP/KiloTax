@@ -41,7 +41,7 @@ class _ValueFirstGateScreenState extends State<ValueFirstGateScreen> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
-          'Authentication Error',
+          'Couldn’t sign in',
           style: AppType.section.copyWith(fontWeight: FontWeight.w700),
         ),
         content: Text(
@@ -167,7 +167,7 @@ class _ValueFirstGateScreenState extends State<ValueFirstGateScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Optional. Sign in to keep your records across devices.',
+                'Sign in to back up your records and access them on other devices.',
                 textAlign: TextAlign.center,
                 style: AppType.body.copyWith(color: AppColor.inkMuted),
               ),
@@ -294,7 +294,7 @@ class _ValueFirstGateScreenState extends State<ValueFirstGateScreen> {
                       widget.onContinue();
                     },
               child: Text(
-                'Start using DriveLog',
+                'Go to Home',
                 style: AppType.cardTitle.copyWith(color: AppColor.surface),
               ),
             ),

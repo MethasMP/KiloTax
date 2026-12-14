@@ -10,6 +10,8 @@ import '../../data/models/in_flight_trip.dart';
 import '../../data/models/user_profile.dart';
 import '../../data/models/job_site.dart';
 import '../../data/models/logbook_period.dart';
+import '../../data/models/supplier_rule.dart';
+import '../../data/models/bank_transaction.dart';
 
 /// Production-ready local persistent storage service.
 /// Ensures all records (Vehicles, Trips, Expenses) survive app termination.
@@ -25,6 +27,8 @@ class LocalStorageService {
   static const String _keyLogbookPeriods = 'kiloclaim_logbook_periods_v1';
   static const String _keyHasSeenOnboarding = 'kiloclaim_has_seen_onboarding_v1';
   static const String _keyIsGuestMode = 'kiloclaim_is_guest_mode_v1';
+  static const String _keySupplierRules = 'kiloclaim_supplier_rules_v1';
+  static const String _keyBankTransactions = 'kiloclaim_bank_transactions_v1';
 
   final SharedPreferences _prefs;
   bool _expenseReadCorrupt = false;
@@ -125,6 +129,47 @@ class LocalStorageService {
     if (_expenseReadCorrupt) return Future.value(false);
     final raw = jsonEncode(expenses.map((e) => e.toJson()).toList());
     return _prefs.setString(_keyExpenses, raw);
+  }
+
+  List<SupplierRule> loadSupplierRules() {
+    final raw = _prefs.getString(_keySupplierRules);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .map((item) => SupplierRule.fromJson(item as Map<String, dynamic>))
+          .toList();
+    } catch (e, stack) {
+      debugPrint(
+          '[LocalStorageService] Warning loading supplier rules: $e\n$stack');
+      return [];
+    }
+  }
+
+  Future<bool> saveSupplierRules(List<SupplierRule> rules) {
+    final raw = jsonEncode(rules.map((r) => r.toJson()).toList());
+    return _prefs.setString(_keySupplierRules, raw);
+  }
+
+  List<BankTransaction> loadBankTransactions() {
+    final raw = _prefs.getString(_keyBankTransactions);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .map((item) =>
+              BankTransaction.fromJson(item as Map<String, dynamic>))
+          .toList();
+    } catch (e, stack) {
+      debugPrint(
+          '[LocalStorageService] Warning loading bank transactions: $e\n$stack');
+      return [];
+    }
+  }
+
+  Future<bool> saveBankTransactions(List<BankTransaction> transactions) {
+    final raw = jsonEncode(transactions.map((t) => t.toJson()).toList());
+    return _prefs.setString(_keyBankTransactions, raw);
   }
 
   List<AuditEvidence> loadEvidence() {

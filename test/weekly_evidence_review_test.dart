@@ -102,7 +102,7 @@ void main() {
     await tester.tap(find.text('This week'));
     await tester.pumpAndSettle();
     expect(find.text('1 item needs attention'), findsOneWidget);
-    await tester.tap(find.text('All pending'));
+    await tester.tap(find.text('All to review'));
     await tester.pumpAndSettle();
     expect(find.text('2 items need attention'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -144,7 +144,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Weekly evidence review'));
       await tester.pumpAndSettle();
-      expect(find.text('Review evidence'), findsOneWidget);
+      expect(find.text('Review records'), findsOneWidget);
       expect(find.text('1 item needs attention'), findsOneWidget);
       expect(notifications.notifications.single.isRead, true);
       await tester.pumpWidget(const SizedBox());

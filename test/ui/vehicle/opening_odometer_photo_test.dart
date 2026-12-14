@@ -77,7 +77,7 @@ void main() {
     final attachedCard = find.byKey(const Key('odometer_photo_attached_card'));
     await tester.ensureVisible(attachedCard);
     expect(attachedCard, findsOneWidget);
-    expect(find.text('Photo Proof Attached'), findsOneWidget);
+    expect(find.text('Odometer photo attached'), findsOneWidget);
     expect(find.textContaining('SHA-256:'), findsOneWidget);
 
     // 4. Fill in required rego and odometer
@@ -89,8 +89,8 @@ void main() {
     await tester.enterText(odoField, '45000');
     await tester.pumpAndSettle();
 
-    // 5. Tap "Save & Continue" to advance to Tax Method
-    final saveButton = find.text('Save & Continue');
+    // 5. Tap "Save and continue" to advance to Tax Method
+    final saveButton = find.text('Save and continue');
     await tester.ensureVisible(saveButton);
     await tester.tap(saveButton);
     await tester.pumpAndSettle();

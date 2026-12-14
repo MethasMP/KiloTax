@@ -571,14 +571,20 @@ void main() {
       await tester.tap(find.text('Smith Reno').last);
       await tester.pump();
 
-      await tester.ensureVisible(find.text('Calculate Route'));
-      await tester.tap(find.text('Calculate Route'));
+      await tester.ensureVisible(find.text('Estimate route'));
+      await tester.tap(find.text('Estimate route'));
       await tester.pumpAndSettle();
 
       expect(find.text('22.4 km'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Save Trip'));
-      await tester.tap(find.text('Save Trip'));
+      final purpose = find.widgetWithText(TextField, 'Work purpose');
+      await tester.ensureVisible(purpose);
+      await tester.enterText(purpose, 'Deliver timber to the Smith renovation');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Save trip'));
+      await tester.tap(find.text('Save trip'));
       await tester.pump();
 
       expect(savedTrip, isNotNull);
@@ -652,13 +658,13 @@ void main() {
         ),
       );
 
-      expect(find.text('ATO Audit Shield'), findsOneWidget);
+      expect(find.text('Driving record checks'), findsOneWidget);
       expect(find.text('90% Score'), findsOneWidget);
       expect(find.text('1.034x'), findsOneWidget);
       expect(find.text('1 Found'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Recover Drive'));
-      await tester.tap(find.text('Recover Drive'));
+      await tester.ensureVisible(find.text('Add missing trip'));
+      await tester.tap(find.text('Add missing trip'));
       await tester.pump();
 
       expect(recovered?.id, 'g1');

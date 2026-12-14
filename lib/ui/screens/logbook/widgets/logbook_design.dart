@@ -34,14 +34,15 @@ class LogbookSection extends StatelessWidget {
       );
 }
 
-InputDecoration logbookInput(String label, {String? hint, String? suffix}) =>
+InputDecoration logbookInput(String label,
+        {String? hint, String? suffix, TextStyle? hintStyle}) =>
     InputDecoration(
       labelText: label,
       floatingLabelBehavior: FloatingLabelBehavior.always,
       hintText: hint,
       suffixText: suffix,
       labelStyle: AppType.secondary,
-      hintStyle: AppType.body.copyWith(color: AppColor.inkSubtle),
+      hintStyle: hintStyle ?? AppType.body.copyWith(color: AppColor.inkSubtle),
       suffixStyle: AppType.bodyStrong,
       filled: true,
       fillColor: AppColor.surfaceMuted,
@@ -97,7 +98,7 @@ AppBar logbookAppBar(BuildContext context, String title) => AppBar(
               icon: const Icon(AppIcons.back, size: AppIconSize.navigation))
           : null,
       title: Text(title, style: AppType.cardTitle),
-      centerTitle: false,
+      centerTitle: true,
       backgroundColor: AppColor.canvas,
       foregroundColor: AppColor.ink,
       surfaceTintColor: Colors.transparent,

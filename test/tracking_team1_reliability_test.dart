@@ -540,8 +540,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Home commute trips show the ATO TR 2021/1 bulky tools notice
-      expect(find.textContaining('TR 2021/1'), findsOneWidget);
+      // Home commute trips show the bulky tools section and ATO TR 2021/1 guidance sheet
+      expect(find.text('Heavy Tools & Gear (>20kg)'), findsOneWidget);
+      final guidanceBtn = find.text('ATO guidance');
+      await tester.ensureVisible(guidanceBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(guidanceBtn);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('TR 2021/1'), findsAtLeastNWidgets(1));
       appState.dispose();
     });
   });

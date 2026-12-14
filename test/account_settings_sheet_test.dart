@@ -104,7 +104,7 @@ void main() {
       rootBundle.clear();
     });
 
-    testWidgets('Guest sign-in is separate from local data management',
+    testWidgets('Guest mode separates Sign in from Manage data and keeps Reset Local Data in Manage data',
         (tester) async {
       final storage = await LocalStorageService.init();
       final appState = AppState(
@@ -135,30 +135,47 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Sign in').hitTestable(), findsOneWidget);
+      expect(find.text('Account & sync'), findsNothing);
+      expect(find.text('Manage data'), findsOneWidget);
+
       await tester.tap(find.text('Sign in'));
       await tester.pumpAndSettle();
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(find.text('Back up across devices'), findsOneWidget);
       expect(find.text('Continue with Apple'), findsOneWidget);
       expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.text('Danger zone'), findsNothing);
+      expect(find.text('Reset Local Data'), findsNothing);
       expect(find.text('Export backup file'), findsNothing);
+
       await tester.tap(find.byTooltip('Back to Settings'));
       await tester.pumpAndSettle();
       expect(find.text('Backup & sync'), findsNothing);
-      expect(find.text('Account & sync'), findsNothing);
       expect(find.text('Continue with Apple'), findsNothing);
       expect(find.text('Reset Local Data'), findsNothing);
       expect(find.text('Export backup file'), findsNothing);
+
       await tester.tap(find.text('Manage data'));
       await tester.pumpAndSettle();
+      expect(
+          find.text('Manage the records stored on this device.'), findsOneWidget);
       expect(find.text('Export backup file'), findsOneWidget);
       expect(find.text('Restore backup file'), findsOneWidget);
-      expect(find.text('Include receipt images and pending drafts'),
+      expect(
+          find.text('Include receipt images and pending drafts'),
           findsOneWidget);
-      expect(find.text('Continue with Apple'), findsNothing);
+      expect(
+          find.text('Merge records, receipt images and pending drafts'),
+          findsOneWidget);
       expect(find.text('Reset Local Data'), findsOneWidget);
+      expect(find.text('Delete Account & All Data'), findsNothing);
+      expect(find.text('Continue with Apple'), findsNothing);
+
+      await tester.ensureVisible(find.text('Reset Local Data'));
       await tester.tap(find.text('Reset Local Data'));
       await tester.pumpAndSettle();
-      expect(find.text('Erase Everything Anyway'), findsOneWidget);
-      await tester.tap(find.text('Keep Data & Cancel'));
+      expect(find.text('Erase All Data'), findsOneWidget);
+      await tester.tap(find.text('Keep My Data'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Open Settings'));
       await tester.pumpAndSettle();
@@ -169,7 +186,7 @@ void main() {
     });
 
     testWidgets(
-        'Authenticated Google user sees profile card, initials, and Sign out in root Settings and Account & sync',
+        'Authenticated Google user sees profile card on root and Sign out inside Account & sync',
         (tester) async {
       final storage = await LocalStorageService.init();
       final auth = _FakeAuthService(const AuthUser(
@@ -208,15 +225,26 @@ void main() {
       await tester.tap(find.text('Open Settings'));
       await tester.pumpAndSettle();
 
-      // Root Settings shows profile card with initials, name, email, Google badge text, and Sign out
+      // Root Settings shows profile card with initials, name, email, Google badge text, Account & sync row
       expect(find.text('ST'), findsOneWidget);
       expect(find.text('Sam Tradie'), findsOneWidget);
       expect(find.text('sam.tradie@gmail.com'), findsOneWidget);
       expect(find.textContaining('Signed in with Google'), findsOneWidget);
-      expect(find.text('Sign out'), findsOneWidget);
+      expect(find.text('Account & sync'), findsOneWidget);
+      expect(find.text('Manage data'), findsOneWidget);
       expect(find.text('Sign in'), findsNothing);
 
-      // Tapping profile card opens Account & sync with profile card, Sync now, and Sign out
+      // Manage data shows backup/restore and Delete Account & All Data for authenticated users
+      await tester.tap(find.text('Manage data'));
+      await tester.pumpAndSettle();
+      expect(find.text('Export backup file'), findsOneWidget);
+      expect(find.text('Delete Account & All Data'), findsOneWidget);
+      expect(find.text('Reset Local Data'), findsNothing);
+
+      await tester.tap(find.byTooltip('Back to Settings'));
+      await tester.pumpAndSettle();
+
+      // Tapping profile card opens Account & sync with profile card, Sync now, Sign out
       await tester.tap(find.text('Sam Tradie'));
       await tester.pumpAndSettle();
       expect(find.text('Account & sync'), findsOneWidget);
@@ -226,17 +254,15 @@ void main() {
       expect(find.text('Sync now'), findsOneWidget);
       expect(find.text('Sign out'), findsOneWidget);
 
-      // Go back to root Settings and tap Sign out
-      await tester.tap(find.byTooltip('Back to Settings'));
-      await tester.pumpAndSettle();
+      // Tap Sign out inside Account & sync
       await tester.ensureVisible(find.text('Sign out'));
       await tester.tap(find.text('Sign out'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Keep on this iPhone'), findsOneWidget);
-      expect(find.text('Remove from this iPhone'), findsOneWidget);
+      expect(find.textContaining('Keep on this'), findsOneWidget);
+      expect(find.textContaining('Remove from this'), findsOneWidget);
 
-      await tester.tap(find.text('Keep on this iPhone'));
+      await tester.tap(find.textContaining('Keep on this'));
       await tester.pumpAndSettle();
 
       expect(auth.signedOutCalled, isTrue);
@@ -285,7 +311,47 @@ void main() {
       expect(find.text('P'), findsOneWidget);
       expect(find.text('pat@privaterelay.appleid.com'), findsOneWidget);
       expect(find.textContaining('Signed in with Apple'), findsOneWidget);
-      expect(find.text('Sign out'), findsOneWidget);
+    });
+
+    testWidgets(
+        'Tapping Sign in from Settings opens cloud backup sign-in options',
+        (tester) async {
+      final storage = await LocalStorageService.init();
+      final appState = AppState(
+        storageService: storage,
+        taxRuleService: TaxRuleService(
+          storageService: storage,
+          httpClient: MockClient((_) async => http.Response('[]', 200)),
+        ),
+      );
+      addTearDown(appState.dispose);
+      await tester.runAsync(() => appState.init());
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => AccountSettingsSheet.show(context, appState),
+                child: const Text('Open Settings'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Settings'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(find.text('Back up across devices'), findsOneWidget);
+      expect(find.text('Continue with Apple'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.text('Danger zone'), findsNothing);
+      expect(find.text('Reset Local Data'), findsNothing);
     });
   });
 }

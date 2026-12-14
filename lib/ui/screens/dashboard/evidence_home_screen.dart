@@ -19,8 +19,10 @@ class EvidenceHomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final isLogbook = appState.primaryVehicle?.taxMethod == TaxMethod.logbook;
+    final isLogbook = context.select<AppState, bool>(
+      (s) => s.primaryVehicle?.taxMethod == TaxMethod.logbook,
+    );
+    final appState = context.read<AppState>();
 
     return Scaffold(
       backgroundColor: AppColor.canvas,

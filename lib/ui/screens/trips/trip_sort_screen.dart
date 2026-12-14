@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/layout/keyboard_inset_padding.dart';
 import 'package:flutter/services.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -32,7 +33,8 @@ class TripSortProgress {
   int get processedCount => currentIndex.clamp(0, total);
   int get remainingCount => (total - processedCount).clamp(0, total);
   bool get isComplete => remainingCount == 0;
-  double get fraction => total == 0 ? 1.0 : (processedCount / total).clamp(0.0, 1.0);
+  double get fraction =>
+      total == 0 ? 1.0 : (processedCount / total).clamp(0.0, 1.0);
 }
 
 /// Immutable-style domain model tracking the active 1-tap sort queue.
@@ -53,8 +55,9 @@ class TripSortSession {
     return TripSortSession(queue: List<Trip>.from(trips));
   }
 
-  Trip? get currentTrip =>
-      currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
+  Trip? get currentTrip => currentIndex >= 0 && currentIndex < queue.length
+      ? queue[currentIndex]
+      : null;
 
   TripSortProgress get progress => TripSortProgress(
         total: queue.length,
@@ -225,13 +228,14 @@ class _TripSortScreenState extends State<TripSortScreen> {
     required bool classifyOnPick,
   }) async {
     final isBusiness = classification == TripClassification.business;
-    final presets = isBusiness ? _businessPurposePresets : _personalPurposePresets;
+    final presets =
+        isBusiness ? _businessPurposePresets : _personalPurposePresets;
     final selected = await AppBottomSheet.show<String>(
       context,
       builder: (ctx) => _PurposePickerSheet(
         title: isBusiness ? 'Business purpose' : 'Personal note',
         subtitle: isBusiness
-            ? 'Select an ATO-ready purpose or enter your own.'
+            ? 'Choose a work purpose or describe why you drove.'
             : 'Add an optional note for this private drive.',
         presets: presets,
         initialValue: trip.purpose,
@@ -261,9 +265,8 @@ class _TripSortScreenState extends State<TripSortScreen> {
       appState: widget.appState,
     );
     if (!mounted) return;
-    final refreshed = widget.appState.trips
-        .where((t) => t.id == trip.id)
-        .firstOrNull;
+    final refreshed =
+        widget.appState.trips.where((t) => t.id == trip.id).firstOrNull;
     if (refreshed == null) return;
 
     setState(() {
@@ -334,7 +337,8 @@ class _TripSortScreenState extends State<TripSortScreen> {
                     trip: trip,
                     assessment: assessment,
                     onApplySuggestion: () {
-                      final isPersonal = assessment.suggestedPurpose == 'Personal' ||
+                      final isPersonal = assessment.suggestedPurpose ==
+                              'Personal' ||
                           assessment.suggestedPurpose.startsWith('Personal (');
                       _classifyAndAdvance(
                         trip,
@@ -357,9 +361,10 @@ class _TripSortScreenState extends State<TripSortScreen> {
                   purpose: trip.purpose,
                   onTapNote: () => _openPurposeSheet(
                     trip,
-                    classification: trip.classification == TripClassification.personal
-                        ? TripClassification.personal
-                        : TripClassification.business,
+                    classification:
+                        trip.classification == TripClassification.personal
+                            ? TripClassification.personal
+                            : TripClassification.business,
                     classifyOnPick: false,
                   ),
                 ),
@@ -441,14 +446,13 @@ class _TopSortBar extends StatelessWidget {
                   vertical: S.xs + 2,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColor.surfaceMuted,
-                  borderRadius: R.chipR,
-                  border: Border.all(color: AppColor.hairline),
+                  color: AppColor.surfaceNavy,
+                  borderRadius: R.cardR,
                 ),
                 child: Text(
                   counterText,
                   style: AppType.eyebrow.copyWith(
-                    color: AppColor.inkMuted,
+                    color: AppColor.onNavy,
                     letterSpacing: 0.2,
                   ),
                 ),
@@ -459,7 +463,8 @@ class _TopSortBar extends StatelessWidget {
         ),
         LinearProgressIndicator(
           value: fraction,
-          minHeight: 3,
+          semanticsLabel: counterText,
+          minHeight: 5,
           backgroundColor: AppColor.surfaceSunken,
           valueColor: const AlwaysStoppedAnimation<Color>(AppColor.brand),
         ),
@@ -635,8 +640,8 @@ class _SortMapCard extends StatelessWidget {
 
     final isPersonalSuggestion = assessment.suggestedPurpose == 'Personal' ||
         assessment.suggestedPurpose.startsWith('Personal (');
-    final hasSuggestion = assessment.isHighConfidence ||
-        assessment.suggestedPurpose.isNotEmpty;
+    final hasSuggestion =
+        assessment.isHighConfidence || assessment.suggestedPurpose.isNotEmpty;
     final pillLabel = isPersonalSuggestion
         ? 'Looks personal'
         : assessment.suggestedPurpose.isNotEmpty
@@ -1183,96 +1188,95 @@ class _PurposePickerSheetState extends State<_PurposePickerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     return Material(
       color: AppColor.surface,
       borderRadius: R.sheetTopR,
       clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(S.xl, S.lg, S.xl, S.xl + bottomInset),
+      child: KeyboardInsetPadding(
+        basePadding: const EdgeInsets.fromLTRB(S.xl, S.lg, S.xl, S.xl),
         child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: AppColor.line,
-                borderRadius: BorderRadius.circular(2),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColor.line,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: S.lg),
-          Text(widget.title, style: AppType.section),
-          const SizedBox(height: S.xs),
-          Text(widget.subtitle, style: AppType.secondary),
-          const SizedBox(height: S.lg),
-          for (final preset in widget.presets) ...[
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: S.md),
-              shape: RoundedRectangleBorder(
-                borderRadius: R.controlR,
-                side: const BorderSide(color: AppColor.hairline),
+            const SizedBox(height: S.lg),
+            Text(widget.title, style: AppType.section),
+            const SizedBox(height: S.xs),
+            Text(widget.subtitle, style: AppType.secondary),
+            const SizedBox(height: S.lg),
+            for (final preset in widget.presets) ...[
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: S.md),
+                shape: RoundedRectangleBorder(
+                  borderRadius: R.controlR,
+                  side: const BorderSide(color: AppColor.hairline),
+                ),
+                title: Text(preset, style: AppType.bodyStrong),
+                trailing: const Icon(
+                  LucideIcons.chevronRight,
+                  size: 16,
+                  color: AppColor.inkSubtle,
+                ),
+                onTap: () => Navigator.of(context).pop(preset),
               ),
-              title: Text(preset, style: AppType.bodyStrong),
-              trailing: const Icon(
-                LucideIcons.chevronRight,
-                size: 16,
-                color: AppColor.inkSubtle,
+              const SizedBox(height: S.sm),
+            ],
+            if (!_showCustomField)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: S.md),
+                shape: RoundedRectangleBorder(
+                  borderRadius: R.controlR,
+                  side: const BorderSide(color: AppColor.brandTintStrong),
+                ),
+                tileColor: AppColor.brandTint,
+                title: Text(
+                  'Custom...',
+                  style: AppType.bodyStrong.copyWith(color: AppColor.brand),
+                ),
+                trailing: const Icon(
+                  LucideIcons.pencil,
+                  size: 16,
+                  color: AppColor.brand,
+                ),
+                onTap: () => setState(() => _showCustomField = true),
+              )
+            else ...[
+              TextField(
+                controller: _controller,
+                autofocus: true,
+                decoration: InputDecoration(
+                  hintText: 'Enter trip purpose...',
+                  border: OutlineInputBorder(borderRadius: R.controlR),
+                ),
+                onSubmitted: (value) {
+                  final trimmed = value.trim();
+                  if (trimmed.isNotEmpty) Navigator.of(context).pop(trimmed);
+                },
               ),
-              onTap: () => Navigator.of(context).pop(preset),
-            ),
-            const SizedBox(height: S.sm),
+              const SizedBox(height: S.md),
+              FilledButton(
+                onPressed: () {
+                  final trimmed = _controller.text.trim();
+                  if (trimmed.isNotEmpty) Navigator.of(context).pop(trimmed);
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColor.brand,
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(borderRadius: R.controlR),
+                ),
+                child: const Text('Save purpose'),
+              ),
+            ],
           ],
-          if (!_showCustomField)
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: S.md),
-              shape: RoundedRectangleBorder(
-                borderRadius: R.controlR,
-                side: const BorderSide(color: AppColor.brandTintStrong),
-              ),
-              tileColor: AppColor.brandTint,
-              title: Text(
-                'Custom...',
-                style: AppType.bodyStrong.copyWith(color: AppColor.brand),
-              ),
-              trailing: const Icon(
-                LucideIcons.pencil,
-                size: 16,
-                color: AppColor.brand,
-              ),
-              onTap: () => setState(() => _showCustomField = true),
-            )
-          else ...[
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: 'Enter trip purpose...',
-                border: OutlineInputBorder(borderRadius: R.controlR),
-              ),
-              onSubmitted: (value) {
-                final trimmed = value.trim();
-                if (trimmed.isNotEmpty) Navigator.of(context).pop(trimmed);
-              },
-            ),
-            const SizedBox(height: S.md),
-            FilledButton(
-              onPressed: () {
-                final trimmed = _controller.text.trim();
-                if (trimmed.isNotEmpty) Navigator.of(context).pop(trimmed);
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColor.brand,
-                minimumSize: const Size.fromHeight(48),
-                shape: RoundedRectangleBorder(borderRadius: R.controlR),
-              ),
-              child: const Text('Save purpose'),
-            ),
-          ],
-        ],
         ),
       ),
     );

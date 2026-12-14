@@ -66,9 +66,9 @@ void main() {
         reason: 'Canonical evidence queue flags this record');
     await tester.pumpWidget(wrap(s, TripsLedgerTab(appState: s)));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Needs review'));
+    await tester.tap(find.textContaining('Needs review'));
     await tester.pumpAndSettle();
-    expect(find.text('Review'), findsOneWidget,
+    expect(find.text('Review trip'), findsOneWidget,
         reason: 'The same record must remain visible in the review filter');
   });
 
@@ -179,9 +179,8 @@ void main() {
             merchant: 'Wilson Parking')));
     await tester.pumpAndSettle();
     expect(find.text('Ready for tax'), findsNothing);
-    expect(find.text('Amount entered'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ato-substantiation-score')), findsOneWidget);
     expect(find.text('Business Account'), findsNothing);
-    expect(find.text('Not specified'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -208,7 +207,7 @@ void main() {
     expect(find.text('Wilson Parking'), findsOneWidget);
     expect(find.text('Other vehicle expense'), findsNothing);
     expect(find.text('Old year expense'), findsNothing);
-    expect(find.text('Expense ledger'), findsOneWidget);
+    expect(find.text('Saved expenses'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -245,7 +244,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Position receipt within frame'), findsNothing);
     expect(find.bySemanticsLabel('Turn flash on'), findsNothing);
-    await tester.tap(find.text('Open camera scanner'));
+    await tester.tap(find.text('Take a photo'));
     await tester.pumpAndSettle();
     expect(scanner.calls, 1);
   });
@@ -341,10 +340,10 @@ void main() {
     addTearDown(s.dispose);
     await tester.pumpWidget(wrap(s, TripsLedgerTab(appState: s)));
     await tester.pumpAndSettle();
-    expect(find.text('Review'), findsOneWidget);
+    expect(find.text('Review trip'), findsOneWidget);
     s.resolveTripPurpose('pending', 'Deliver materials to Smith renovation');
     await tester.pumpAndSettle();
-    expect(find.text('Review'), findsNothing);
+    expect(find.text('Review trip'), findsNothing);
     expect(find.text('Unclassified trip'), findsNothing);
     expect(tester.takeException(), isNull);
   });

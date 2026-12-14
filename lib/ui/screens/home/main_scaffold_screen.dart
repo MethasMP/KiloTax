@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../core/layout/viewport_budget.dart';
 import '../../../core/theme/app_color.dart';
 import '../../../core/theme/app_icons.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../state/app_state.dart';
@@ -25,8 +25,11 @@ class MainScaffoldScreen extends StatefulWidget {
 
 class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
   MainDestination _destination = MainDestination.home;
+  final Set<int> _visitedTabs = {MainDestination.home.index};
   String? _packVehicleId;
   String? _packYear;
+  DateTime? _ledgerDay;
+  void _selectLedgerDay(DateTime? day) => setState(() => _ledgerDay = day);
   int _packRequest = 0;
   String _tripsFilter = 'All';
   String? _tripsVehicleId;
@@ -78,86 +81,153 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
     super.dispose();
   }
 
+  void _selectDestination(int index) {
+    setState(() {
+      _visitedTabs.add(index);
+      _destination = MainDestination.values[index];
+    });
+  }
+
+  void _switchToTripsTab({String filter = 'All'}) {
+    final appState = context.read<AppState>();
+    setState(() {
+      _visitedTabs.add(MainDestination.trips.index);
+      _tripsFilter = filter;
+      _tripsVehicleId = appState.primaryVehicle?.id;
+      _tripsFinancialYear = appState.activeTaxRule.financialYear;
+      _tripsRequest++;
+      _destination = MainDestination.trips;
+    });
+  }
+
+  void _openPack() {
+    final appState = context.read<AppState>();
+    setState(() {
+      _visitedTabs.add(MainDestination.tax.index);
+      _packVehicleId = appState.primaryVehicle?.id;
+      _packYear = appState.activeTaxRule.financialYear;
+      _packRequest++;
+      _destination = MainDestination.tax;
+    });
+  }
+
+  void _openReview() {
+    final appState = context.read<AppState>();
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => EvidenceReviewScreen(
+          appState: appState,
+          vehicleId: appState.primaryVehicle?.id,
+          financialYear: appState.activeTaxRule.financialYear,
+          onOpenPack: _openPack,
+          allPendingRequest: 0,
+        ),
+      ),
+    );
+  }
+
+  void _openScanReceipt() {
+    final appState = context.read<AppState>();
+    ScanReceiptScreen.show(context, appState, stayOnCancel: true);
+  }
+
+  Widget _buildTabLayer({
+    required int index,
+    required int activeIndex,
+    required Duration fadeDuration,
+    required Widget Function() builder,
+  }) {
+    if (!_visitedTabs.contains(index)) {
+      return const SizedBox.shrink();
+    }
+    final isActive = index == activeIndex;
+    return RepaintBoundary(
+      child: IgnorePointer(
+        ignoring: !isActive,
+        child: AnimatedOpacity(
+          opacity: isActive ? 1.0 : 0.0,
+          duration: fadeDuration,
+          curve: AppMotion.enterCurve,
+          child: builder(),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final taxMethod =
-        appState.primaryVehicle?.taxMethod ?? TaxMethod.centsPerKm;
-    if (_lastPrimaryVehicleId != appState.primaryVehicle?.id ||
-        _lastFinancialYear != appState.activeTaxRule.financialYear) {
-      _lastPrimaryVehicleId = appState.primaryVehicle?.id;
-      _lastFinancialYear = appState.activeTaxRule.financialYear;
+    final (primaryVehicleId, taxMethod, financialYear) = context.select<
+        AppState, (String?, TaxMethod, String)>(
+      (s) => (
+        s.primaryVehicle?.id,
+        s.primaryVehicle?.taxMethod ?? TaxMethod.centsPerKm,
+        s.activeTaxRule.financialYear,
+      ),
+    );
+    if (_lastPrimaryVehicleId != primaryVehicleId ||
+        _lastFinancialYear != financialYear) {
+      _ledgerDay = null;
+      _lastPrimaryVehicleId = primaryVehicleId;
+      _lastFinancialYear = financialYear;
       _tripsVehicleId = null;
       _tripsFinancialYear = null;
       _tripsFilter = 'All';
       _tripsRequest++;
     }
 
-    void switchToTripsTab({String filter = 'All'}) {
-      setState(() {
-        _tripsFilter = filter;
-        _tripsVehicleId = appState.primaryVehicle?.id;
-        _tripsFinancialYear = appState.activeTaxRule.financialYear;
-        _tripsRequest++;
-        _destination = MainDestination.trips;
-      });
-    }
-
-    void openPack() => setState(() {
-          _packVehicleId = appState.primaryVehicle?.id;
-          _packYear = appState.activeTaxRule.financialYear;
-          _packRequest++;
-          _destination = MainDestination.tax;
-        });
-
-    void openReview() {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => EvidenceReviewScreen(
-            appState: appState,
-            vehicleId: appState.primaryVehicle?.id,
-            financialYear: appState.activeTaxRule.financialYear,
-            onOpenPack: openPack,
-            allPendingRequest: 0,
-          ),
-        ),
-      );
-    }
-
-    final screens = <Widget>[
-      EvidenceHomeScreen(
-        onViewAll: () => switchToTripsTab(),
-        onReviewTrips: openReview,
-        onViewTax: openPack,
-      ),
-      TripsLedgerTab(
-        key: ValueKey(_tripsRequest),
-        appState: appState,
-        initialFilter: _tripsFilter,
-        initialVehicleId: _tripsVehicleId,
-        financialYear: _tripsFinancialYear,
-      ),
-      EvidenceExpensesScreen(onOpenPack: openPack),
-      TaxSummaryScreen(
-          onViewTrips: () => switchToTripsTab(),
-          initialVehicleId: _packVehicleId,
-          initialFinancialYear: _packYear,
-          scopeRequest: _packRequest),
-    ];
     final safeIndex = _destination.index;
-
-    void selectDestination(int index) {
-      setState(() => _destination = MainDestination.values[index]);
-    }
-
-    void openScanReceipt() {
-      ScanReceiptScreen.show(context, appState, stayOnCancel: true);
-    }
+    final fadeDuration = AppMotion.respecting(context, AppMotion.state);
 
     final indexedBody = IndexedStack(
       key: _indexedStackKey,
       index: safeIndex,
-      children: screens,
+      children: [
+        _buildTabLayer(
+          index: MainDestination.home.index,
+          activeIndex: safeIndex,
+          fadeDuration: fadeDuration,
+          builder: () => EvidenceHomeScreen(
+            onViewAll: _switchToTripsTab,
+            onReviewTrips: _openReview,
+            onViewTax: _openPack,
+          ),
+        ),
+        _buildTabLayer(
+          index: MainDestination.trips.index,
+          activeIndex: safeIndex,
+          fadeDuration: fadeDuration,
+          builder: () => TripsLedgerTab(
+            key: ValueKey(_tripsRequest),
+            selectedDay: _ledgerDay,
+            onDayChanged: _selectLedgerDay,
+            appState: context.read<AppState>(),
+            initialFilter: _tripsFilter,
+            initialVehicleId: _tripsVehicleId,
+            financialYear: _tripsFinancialYear,
+          ),
+        ),
+        _buildTabLayer(
+          index: MainDestination.expenses.index,
+          activeIndex: safeIndex,
+          fadeDuration: fadeDuration,
+          builder: () => EvidenceExpensesScreen(
+            onOpenPack: _openPack,
+            selectedDay: _ledgerDay,
+            onDayChanged: _selectLedgerDay,
+          ),
+        ),
+        _buildTabLayer(
+          index: MainDestination.tax.index,
+          activeIndex: safeIndex,
+          fadeDuration: fadeDuration,
+          builder: () => TaxSummaryScreen(
+            onViewTrips: _switchToTripsTab,
+            initialVehicleId: _packVehicleId,
+            initialFinancialYear: _packYear,
+            scopeRequest: _packRequest,
+          ),
+        ),
+      ],
     );
 
     return LayoutBuilder(
@@ -172,8 +242,8 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
             bottomNavigationBar: ScaffoldBottomNavBar(
               currentIndex: safeIndex,
               taxMethod: taxMethod,
-              onTabSelected: selectDestination,
-              onCenterActionTap: openScanReceipt,
+              onTabSelected: _selectDestination,
+              onCenterActionTap: _openScanReceipt,
             ),
           );
         }
@@ -189,12 +259,11 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
                   right: false,
                   child: _buildNavigationRail(
                     selectedIndex: safeIndex,
-                    taxMethod: taxMethod,
                     onDestinationSelected: (index) {
-                      HapticFeedback.selectionClick();
-                      selectDestination(index);
+                      AppHaptic.select();
+                      _selectDestination(index);
                     },
-                    onCaptureTap: openScanReceipt,
+                    onCaptureTap: _openScanReceipt,
                   ),
                 ),
               ),
@@ -223,7 +292,6 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
 
   Widget _buildNavigationRail({
     required int selectedIndex,
-    required TaxMethod taxMethod,
     required ValueChanged<int> onDestinationSelected,
     required VoidCallback onCaptureTap,
   }) {
@@ -251,17 +319,15 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
                     AppType.navLabel.copyWith(color: AppColor.brand),
                 unselectedLabelTextStyle:
                     AppType.navLabel.copyWith(color: AppColor.inkMuted),
-                leading: taxMethod == TaxMethod.logbook
-                    ? null
-                    : Padding(
-                        padding: const EdgeInsets.only(top: 8, bottom: 12),
-                        child: ScanReceiptNavButton(
-                          onTap: onCaptureTap,
-                          dimension: 52,
-                          radius: 18,
-                          iconSize: AppIconSize.navigation,
-                        ),
-                      ),
+                leading: Padding(
+                  padding: const EdgeInsets.only(top: 8, bottom: 12),
+                  child: ScanReceiptNavButton(
+                    onTap: onCaptureTap,
+                    dimension: 52,
+                    radius: 18,
+                    iconSize: AppIconSize.navigation,
+                  ),
+                ),
                 destinations: [
                   for (final destination in MainDestination.values)
                     NavigationRailDestination(

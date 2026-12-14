@@ -19,7 +19,7 @@ class LiveDriveController extends ChangeNotifier {
   bool _isPaused = false;
   bool _isGpsLocked = false;
   bool _disposed = false;
-  String _gpsStatusMessage = 'CONNECTING TO SATELLITES...';
+  String _gpsStatusMessage = 'Finding GPS signal…';
 
   Position? _startPosition;
   Position? _lastPosition;
@@ -68,7 +68,7 @@ class LiveDriveController extends ChangeNotifier {
         _breadcrumbs.add(initialPosition);
       }
       _isGpsLocked = true;
-      _gpsStatusMessage = 'GPS SIGNAL AVAILABLE';
+      _gpsStatusMessage = 'GPS ready';
     }
 
     _driveTimer ??= Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -95,8 +95,8 @@ class LiveDriveController extends ChangeNotifier {
           final update = _fusionEngine.processFix(position);
           _isGpsLocked = true;
           _gpsStatusMessage = update.isAnomalousJumpDiscarded
-              ? 'GPS DEAD RECKONING • FILTER ACTIVE'
-              : 'GPS LOCKED • SENSOR FUSION';
+              ? 'Weak GPS · smoothing route'
+              : 'GPS locked';
 
           _currentSpeedKmh = update.instantaneousSpeedKmh;
           _distanceKm += update.distanceDeltaKm;
@@ -115,7 +115,7 @@ class LiveDriveController extends ChangeNotifier {
         onError: (Object err) {
           if (_disposed) return;
           _isGpsLocked = false;
-          _gpsStatusMessage = 'GPS SIGNAL LOST';
+          _gpsStatusMessage = 'GPS signal lost · tap to fix';
           onStreamError?.call(err);
           notifyListeners();
         },
@@ -123,7 +123,7 @@ class LiveDriveController extends ChangeNotifier {
           _positionStreamSub = null;
           if (_disposed) return;
           _isGpsLocked = false;
-          _gpsStatusMessage = 'GPS SIGNAL LOST';
+          _gpsStatusMessage = 'GPS signal lost · tap to fix';
           notifyListeners();
         },
       );

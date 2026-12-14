@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -11,6 +11,7 @@ import '../../../core/theme/app_space.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../data/models/tax_summary.dart';
+import '../../../data/models/trip.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../data/models/vehicle_expense.dart';
 import '../../../services/engine/accountant_export_scope.dart';
@@ -22,6 +23,7 @@ import '../../../state/app_state.dart';
 import '../../widgets/layout/adaptive_action_page.dart';
 import '../evidence/evidence_review_screen.dart';
 import '../home/widgets/trips_ledger_tab.dart';
+import '../vehicle/vehicle_setup_flow.dart';
 
 class TaxSummaryScreen extends StatefulWidget {
   final EvidenceReviewService evidenceService;
@@ -69,18 +71,77 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
   String? _inspectedVehicleId;
   String? _inspectedFinancialYear;
 
+  EvidenceReviewReport? _cachedReport;
+  String? _memoVehicleId;
+  TaxMethod? _memoTaxMethod;
+  bool? _memoAutoCompare;
+  String? _memoYear;
+  bool? _memoHasGaps;
+  List<Trip> _memoTrips = const [];
+  List<VehicleExpense> _memoExpenses = const [];
+  Map<String, ReceiptFileInspection> _memoReceiptFiles = const {};
+
+  TaxSummary? _cachedSummary;
+  EvidenceReviewReport? _memoSummaryReport;
+  AtoTaxRule? _memoRule;
+  double? _memoSavedWorkUse;
+
   EvidenceReviewReport get _report {
     final state = _appState!;
     final vehicle = _selectedVehicle;
-    return widget.evidenceService.evaluate(
+    final hasGaps =
+        vehicle != null && state.odometerGapsForVehicle(vehicle.id).isNotEmpty;
+    if (_cachedReport != null &&
+        _memoVehicleId == vehicle?.id &&
+        _memoTaxMethod == vehicle?.taxMethod &&
+        _memoAutoCompare == vehicle?.autoCompareBoth &&
+        _memoYear == _year &&
+        _memoHasGaps == hasGaps &&
+        identical(_memoReceiptFiles, _receiptFiles) &&
+        listEquals(_memoTrips, state.trips) &&
+        listEquals(_memoExpenses, state.expenses)) {
+      return _cachedReport!;
+    }
+    final evaluated = widget.evidenceService.evaluate(
       vehicle: vehicle,
       financialYear: _year,
       trips: state.trips,
       expenses: state.expenses,
       receiptFiles: _receiptFiles,
-      hasOdometerGaps: vehicle != null &&
-          state.odometerGapsForVehicle(vehicle.id).isNotEmpty,
+      hasOdometerGaps: hasGaps,
     );
+    _cachedReport = evaluated;
+    _memoVehicleId = vehicle?.id;
+    _memoTaxMethod = vehicle?.taxMethod;
+    _memoAutoCompare = vehicle?.autoCompareBoth;
+    _memoYear = _year;
+    _memoHasGaps = hasGaps;
+    _memoReceiptFiles = _receiptFiles;
+    _memoTrips = List.of(state.trips);
+    _memoExpenses = List.of(state.expenses);
+    return evaluated;
+  }
+
+  TaxSummary? _summaryFor(EvidenceReviewReport report, AtoTaxRule? rule) {
+    if (rule == null) return null;
+    final workUse = _appState!.savedWorkUseFor(report.vehicle?.id, _year);
+    if (_cachedSummary != null &&
+        identical(_memoSummaryReport, report) &&
+        _memoRule == rule &&
+        _memoSavedWorkUse == workUse) {
+      return _cachedSummary;
+    }
+    final evaluated = TaxCalculatorService.evaluateSummary(
+      trips: report.trips,
+      expenses: report.expenses,
+      taxRule: rule,
+      logbookWorkUse: workUse,
+    );
+    _cachedSummary = evaluated;
+    _memoSummaryReport = report;
+    _memoRule = rule;
+    _memoSavedWorkUse = workUse;
+    return evaluated;
   }
 
   @override
@@ -94,8 +155,9 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
     _financialYear = AccountantExportScope.normalizeYear(
         widget.initialFinancialYear ?? state.activeTaxRule.financialYear);
     _rules = {
+      ...state.taxRuleService.rulesByYear,
       AccountantExportScope.normalizeYear(state.activeTaxRule.financialYear):
-          state.activeTaxRule
+          state.activeTaxRule,
     };
     state.addListener(_refresh);
     _loadRules(state);
@@ -121,6 +183,16 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
 
   void _refresh() {
     if (!mounted) return;
+    final state = _appState!;
+    final serviceRules = state.taxRuleService.rulesByYear;
+    if (serviceRules.isNotEmpty) {
+      _rules = {
+        ..._rules,
+        ...serviceRules,
+        AccountantExportScope.normalizeYear(state.activeTaxRule.financialYear):
+            state.activeTaxRule,
+      };
+    }
     final report = _report;
     if (_inspectedVehicleId != report.vehicle?.id ||
         _inspectedFinancialYear != report.financialYear ||
@@ -161,7 +233,9 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
 
   Future<void> _loadRules(AppState state) async {
     final rules = await AccountantExportScope.loadRules(state);
-    if (mounted && identical(state, _appState)) setState(() => _rules = rules);
+    if (mounted && identical(state, _appState)) {
+      setState(() => _rules = rules);
+    }
   }
 
   Future<void> _primaryAction(EvidenceReviewReport report) async {
@@ -194,6 +268,24 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
             onOpenPack: () => Navigator.of(context).pop()),
       ));
 
+  Future<void> _addVehicle() async {
+    final state = _appState!;
+    final vehicle = await Navigator.of(context).push<Vehicle>(
+      MaterialPageRoute(
+        builder: (routeContext) => VehicleSetupFlow(
+          onVehicleCreated: (created) =>
+              Navigator.of(routeContext).pop(created),
+          onCancel: () => Navigator.of(routeContext).pop(),
+        ),
+      ),
+    );
+    if (!mounted || vehicle == null) return;
+    await state.addVehicle(vehicle);
+    if (!mounted) return;
+    setState(() => _vehicleId = vehicle.id);
+    _inspect();
+  }
+
   void _viewRecords() {
     if (_selectedVehicle?.id == _appState!.primaryVehicle?.id &&
         _year ==
@@ -211,28 +303,41 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
     }
   }
 
-  Widget _scopeSelectors() {
-    final state = _appState!;
+  List<String> _availableYears(AppState state) {
     const periods = AtoTaxPeriodEngine();
-    final currentStart =
-        int.parse(state.activeTaxRule.financialYear.substring(0, 4));
     final years = <String>{
       _year,
-      AccountantExportScope.normalizeYear(
-          AtoFinancialYear(currentStart - 1).shortLabel),
-      ..._rules.keys,
+      AccountantExportScope.normalizeYear(state.activeTaxRule.financialYear),
+      ..._rules.keys.map(AccountantExportScope.normalizeYear),
       ...state.trips.map((t) => AccountantExportScope.normalizeYear(
           periods.forDate(t.date).shortLabel)),
       ...state.expenses.map((e) => AccountantExportScope.normalizeYear(
           periods.forDate(e.date).shortLabel)),
     }.toList()
       ..sort((a, b) => b.compareTo(a));
+    return years;
+  }
+
+  Widget _scopeSelectors() {
+    final state = _appState!;
+    final years = _availableYears(state);
     final yearPicker = DropdownButtonFormField<String>(
       key: ValueKey('export-year-$_year'),
       initialValue: _year,
       isExpanded: true,
-      decoration: const InputDecoration(
-          labelText: 'Financial year', border: OutlineInputBorder()),
+      decoration: InputDecoration(
+        labelText: 'Financial year',
+        filled: true,
+        fillColor: AppColor.surfaceMuted,
+        border: OutlineInputBorder(
+          borderRadius: R.controlR,
+          borderSide: const BorderSide(color: AppColor.hairline),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: R.controlR,
+          borderSide: const BorderSide(color: AppColor.hairline),
+        ),
+      ),
       items: years
           .map((year) => DropdownMenuItem(
               value: year,
@@ -251,8 +356,19 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
       key: ValueKey('export-vehicle-${_selectedVehicle?.id}'),
       initialValue: _selectedVehicle?.id,
       isExpanded: true,
-      decoration: const InputDecoration(
-          labelText: 'Vehicle', border: OutlineInputBorder()),
+      decoration: InputDecoration(
+        labelText: 'Vehicle',
+        filled: true,
+        fillColor: AppColor.surfaceMuted,
+        border: OutlineInputBorder(
+          borderRadius: R.controlR,
+          borderSide: const BorderSide(color: AppColor.hairline),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: R.controlR,
+          borderSide: const BorderSide(color: AppColor.hairline),
+        ),
+      ),
       hint: const Text('No vehicles'),
       items: state.vehicles
           .map((vehicle) => DropdownMenuItem(
@@ -269,15 +385,17 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
             },
     );
     return LayoutBuilder(builder: (context, constraints) {
-      if (constraints.maxWidth < 360 ||
-          AppTextScale.isAccessibility(context)) {
-        return Column(
-            children: [yearPicker, const SizedBox(height: 16), vehiclePicker]);
+      if (constraints.maxWidth < 360 || AppTextScale.isAccessibility(context)) {
+        return Column(children: [
+          yearPicker,
+          const SizedBox(height: S.md),
+          vehiclePicker,
+        ]);
       }
       return Row(children: [
         Expanded(child: yearPicker),
-        const SizedBox(width: 12),
-        Expanded(child: vehiclePicker)
+        const SizedBox(width: S.md),
+        Expanded(child: vehiclePicker),
       ]);
     });
   }
@@ -287,82 +405,70 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
     final report = _report;
     final vehicle = report.vehicle;
     final rule = _rule;
-    final summary = rule == null
-        ? null
-        : TaxCalculatorService.evaluateSummary(
-            trips: report.trips,
-            expenses: report.expenses,
-            taxRule: rule,
-            logbookWorkUse: _appState!.savedWorkUseFor(vehicle?.id, _year));
+    final summary = _summaryFor(report, rule);
     final isCpk =
         (vehicle?.taxMethod ?? TaxMethod.centsPerKm) == TaxMethod.centsPerKm;
     final showAutoCompare = vehicle != null &&
         (vehicle.isAutoCompareEnabled ||
             (vehicle.autoCompareBoth &&
                 vehicle.taxMethod != TaxMethod.actualExpenses));
-    const actionLabel = 'Prepare pack';
+    final needsVehicle = _appState!.vehicles.isEmpty;
+    final needsRecords = vehicle != null && !report.hasRecords;
+    final showReviewFirst = report.hasRecords &&
+        (_checking || _checkFailed || report.items.isNotEmpty);
+    final (actionLabel, actionIcon, VoidCallback? action) = switch ((
+      needsVehicle,
+      needsRecords,
+    )) {
+      (true, _) => ('Add vehicle', Icons.add, _addVehicle),
+      (_, true) => ('Open Trips', Icons.route_outlined, _viewRecords),
+      _ => (
+          'Review pack',
+          Icons.folder_zip_outlined,
+          !report.canExport || rule == null
+              ? null
+              : () => _primaryAction(report),
+        ),
+    };
     return AdaptiveActionPage(
       backgroundColor: AppColor.canvas,
       centerWhenFits: false,
-      appBar: AppBar(
-        backgroundColor: AppColor.canvas,
-        systemOverlayStyle: SystemUiOverlayStyle.dark,
-        title: const Text('Reports & export'),
-        centerTitle: false,
-      ),
       footerPadding: const EdgeInsets.fromLTRB(S.xl, S.md, S.xl, S.lg),
-      bottomAction: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FilledButton.icon(
-            key: const ValueKey('tax-primary-action'),
-            onPressed: _exporting || !report.canExport || rule == null
-                ? null
-                : () => _primaryAction(report),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColor.brand,
-              foregroundColor: AppColor.onNavy,
-              elevation: 0,
-              minimumSize: const Size.fromHeight(56),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              textStyle: AppType.bodyStrong.copyWith(
-                fontFamily:
-                    Theme.of(context).textTheme.bodyMedium?.fontFamily,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -0.2,
-              ),
-            ),
-            icon: _exporting
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: AppColor.onNavy,
-                    ),
-                  )
-                : const Icon(Icons.folder_zip_outlined, size: 22),
-            label: Text(_exporting ? 'Preparing pack…' : actionLabel,
-                textAlign: TextAlign.center),
+      bottomAction: FilledButton.icon(
+        key: const ValueKey('tax-primary-action'),
+        onPressed: _exporting ? null : action,
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColor.brand,
+          foregroundColor: AppColor.onNavy,
+          elevation: 0,
+          minimumSize: const Size.fromHeight(56),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
           ),
-          if (report.hasRecords && report.vehicle != null) ...[
-            const SizedBox(height: 6),
-            Center(
-              child: Text(
-                'Review before sharing.',
-                style: AppType.secondary.copyWith(
-                  color: AppColor.inkSubtle,
+          textStyle: AppType.bodyStrong.copyWith(
+            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.2,
+          ),
+        ),
+        icon: _exporting
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColor.onNavy,
                 ),
-              ),
-            ),
-          ],
-        ],
+              )
+            : Icon(actionIcon, size: 22),
+        label: Text(_exporting ? 'Preparing pack…' : actionLabel,
+            textAlign: TextAlign.center),
       ),
       bodyBuilder: (context, budget) {
-        final sectionSpacing = budget.isCompact ? S.lg : S.xl;
+        final sectionSpacing = budget.isCompact ? S.md : S.lg;
+        final prioritizeSummary =
+            budget.isCompact && budget.isAccessibilityText && vehicle != null;
+        final scope = _buildScopeCard(report: report, rule: rule);
         return Padding(
           padding: EdgeInsets.fromLTRB(
             S.xl,
@@ -373,24 +479,50 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _scopeSelectors(),
-              const SizedBox(height: S.lg),
-              if (rule == null) ...[
-                const Text(
-                    'Tax settings are unavailable for this year. Choose another year or try again later.',
-                    style: AppType.secondary),
-                const SizedBox(height: S.md),
+              if (!needsVehicle && !prioritizeSummary) ...[
+                scope,
+                SizedBox(height: sectionSpacing),
               ],
-              _buildPackOverview(report, showAutoCompare: showAutoCompare),
-              SizedBox(height: sectionSpacing),
-              if (report.hasRecords) ...[
+              if (rule == null) ...[
+                _sectionCard(
+                  const ListTile(
+                    leading: Icon(Icons.info_outline, color: AppColor.inkMuted),
+                    title: Text('Tax settings are unavailable for this year',
+                        style: AppType.bodyStrong),
+                    subtitle: Text('Choose another year or try again later.',
+                        style: AppType.secondary),
+                  ),
+                ),
+                SizedBox(height: sectionSpacing),
+              ],
+              if (showReviewFirst) ...[
                 _buildReadiness(report),
                 SizedBox(height: sectionSpacing),
               ],
-              if (showAutoCompare &&
-                  report.hasRecords &&
+              _buildPackOverview(
+                report,
+                summary: summary,
+                rule: rule,
+                isCpk: isCpk,
+                budget: budget,
+                estimate: summary == null || !report.hasRecords
+                    ? null
+                    : (isCpk ? summary.centsPerKmClaim : summary.logbookClaim),
+                showAutoCompare: showAutoCompare,
+              ),
+              SizedBox(height: sectionSpacing),
+              if (report.hasRecords && !showReviewFirst) ...[
+                _buildReadiness(report),
+                SizedBox(height: sectionSpacing),
+              ],
+              if (!needsVehicle && prioritizeSummary) ...[
+                scope,
+                SizedBox(height: sectionSpacing),
+              ],
+              if (report.hasRecords &&
                   summary != null &&
-                  rule != null) ...[
+                  rule != null &&
+                  showAutoCompare) ...[
                 _buildAutoCompareCard(
                   summary: summary,
                   taxRule: rule,
@@ -402,42 +534,38 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
               ],
               _buildPackContents(hasRecords: report.hasRecords),
               if (report.hasRecords && summary != null && rule != null) ...[
-                const SizedBox(height: S.lg),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text('Estimated deduction',
-                      style: AppType.bodyStrong),
-                  subtitle: const Text(
-                      'View the estimate and calculation basis',
-                      style: AppType.secondary),
-                  children: [
-                    _buildCompactTaxClaimStrip(
-                      taxRule: rule,
-                      businessKm: summary.businessKm,
-                      totalClaim: isCpk
-                          ? summary.centsPerKmClaim
-                          : summary.logbookClaim,
-                      isCpk: isCpk,
-                      primaryVehicle: vehicle,
-                    ),
-                    if (!showAutoCompare &&
-                        vehicle?.taxMethod != TaxMethod.actualExpenses)
-                      _buildArbitrageAdvisorCard(summary: summary),
-                  ],
-                ),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text('More report options',
-                      style: AppType.bodyStrong),
-                  children: [
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Detailed record checks',
+                SizedBox(height: sectionSpacing),
+                _sectionCard(
+                  Theme(
+                    data: Theme.of(context)
+                        .copyWith(dividerColor: Colors.transparent),
+                    child: ExpansionTile(
+                      leading: const Icon(Icons.calculate_outlined,
+                          color: AppColor.inkMuted),
+                      childrenPadding:
+                          const EdgeInsets.fromLTRB(S.md, 0, S.md, S.md),
+                      title: const Text('Calculation details',
                           style: AppType.bodyStrong),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: _reviewRecords,
+                      subtitle: Text(
+                        '${(rule.centsPerKmRate * 100).round()}¢/km · ${rule.legislativeRef ?? 'ATO rate'}',
+                        style: AppType.secondary,
+                      ),
+                      children: [
+                        _buildCompactTaxClaimStrip(
+                          taxRule: rule,
+                          businessKm: summary.businessKm,
+                          totalClaim: isCpk
+                              ? summary.centsPerKmClaim
+                              : summary.logbookClaim,
+                          isCpk: isCpk,
+                          primaryVehicle: vehicle,
+                        ),
+                        if (!showAutoCompare &&
+                            vehicle?.taxMethod != TaxMethod.actualExpenses)
+                          _buildArbitrageAdvisorCard(summary: summary),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ],
             ],
@@ -447,31 +575,161 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
     );
   }
 
+  Widget _buildScopeCard({
+    required EvidenceReviewReport report,
+    required AtoTaxRule? rule,
+  }) {
+    final vehicle = report.vehicle;
+    final rateLabel = rule == null
+        ? null
+        : '${(rule.centsPerKmRate * 100).round()}¢/km';
+    final syncLabel = _appState!.taxRuleService.hasSyncedFromCloud
+        ? 'Cloud synced'
+        : 'Offline cache';
+    return _sectionCard(
+      Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          key: const PageStorageKey('tax-report-scope'),
+          initiallyExpanded: vehicle == null,
+          leading: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: AppColor.brandTint,
+              borderRadius: R.controlR,
+            ),
+            child: const Icon(
+              Icons.tune_rounded,
+              color: AppColor.brand,
+              size: 18,
+            ),
+          ),
+          title: const Text('Vehicle and year', style: AppType.bodyStrong),
+          subtitle: Text(
+            vehicle == null
+                ? 'FY ${report.financialYear}${rateLabel != null ? ' · $rateLabel' : ''}'
+                : '${vehicle.displayName} · FY ${report.financialYear}${rateLabel != null ? ' · $rateLabel' : ''}',
+            style: AppType.secondary,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(S.md, S.xs, S.md, S.md),
+          children: [
+            _scopeSelectors(),
+            if (rule != null) ...[
+              const SizedBox(height: S.sm),
+              Row(
+                children: [
+                  Icon(
+                    _appState!.taxRuleService.hasSyncedFromCloud
+                        ? Icons.cloud_done_outlined
+                        : Icons.storage_outlined,
+                    size: 14,
+                    color: AppColor.inkSubtle,
+                  ),
+                  const SizedBox(width: S.xs),
+                  Expanded(
+                    child: Text(
+                      '$syncLabel · ATO ${rule.financialYear} ($rateLabel)',
+                      style: AppType.navLabel.copyWith(
+                        color: AppColor.inkSubtle,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionCard(Widget child, {Key? key}) => Material(
+        key: key,
+        color: AppColor.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(R.card)),
+          side: BorderSide(color: AppColor.hairline),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      );
+
   Widget _buildPackOverview(
     EvidenceReviewReport report, {
+    required TaxSummary? summary,
+    required AtoTaxRule? rule,
+    required bool isCpk,
+    required ViewportBudget budget,
+    double? estimate,
     bool showAutoCompare = false,
-  }) =>
-      Container(
+  }) {
+    final vehicle = report.vehicle;
+    final needsVehicle = _appState!.vehicles.isEmpty;
+    if (vehicle == null || !report.hasRecords || estimate == null) {
+      return _sectionCard(
+        Padding(
+          padding: const EdgeInsets.all(S.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                switch (vehicle) {
+                  null => needsVehicle
+                      ? 'Add a vehicle to get started'
+                      : 'Choose a vehicle',
+                  _ when !report.hasRecords =>
+                    'No records for this financial year',
+                  _ => 'Your vehicle records',
+                },
+                style: AppType.section,
+              ),
+              const SizedBox(height: S.xs),
+              Text(
+                vehicle == null
+                    ? 'Your accountant pack covers one vehicle and one financial year.'
+                    : 'Open Trips to add a record, or choose another vehicle or year.',
+                style: AppType.secondary,
+              ),
+            ],
+          ),
+        ),
         key: const ValueKey('accountant-pack-overview'),
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-            color: AppColor.surfaceNavy,
-            borderRadius: BorderRadius.circular(24)),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            Expanded(
-              child: Wrap(
-                spacing: S.sm,
-                runSpacing: S.xs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text('YOUR ACCOUNTANT PACK',
-                      style:
-                          AppType.eyebrow.copyWith(color: AppColor.onNavyMuted)),
-                  if (showAutoCompare)
+      );
+    }
+
+    final maxKm = rule?.centsPerKmMaxKm ?? 5000.0;
+    final businessKm = summary?.businessKm ?? 0.0;
+    final cpkProgress = maxKm > 0 ? (businessKm / maxKm).clamp(0.0, 1.0) : 0.0;
+
+    return Material(
+      key: const ValueKey('accountant-pack-overview'),
+      color: AppColor.surfaceNavy,
+      borderRadius: R.cardR,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(S.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: S.sm,
+              runSpacing: S.xs,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Estimated deduction',
+                  style: AppType.secondary.copyWith(color: AppColor.onNavyMuted),
+                ),
+                Wrap(
+                  spacing: S.xs,
+                  runSpacing: S.xs,
+                  children: [
                     Container(
-                      key: const ValueKey('auto-compare-badge'),
                       padding: const EdgeInsets.symmetric(
                           horizontal: S.sm, vertical: S.xxs),
                       decoration: BoxDecoration(
@@ -480,107 +738,184 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
                         border: Border.all(color: AppColor.navyLine),
                       ),
                       child: Text(
-                        'Auto-compare',
+                        '${vehicle.taxMethod.title} · FY ${report.financialYear}',
                         style: AppType.navLabel.copyWith(
-                          color: AppColor.onNavy,
-                          fontWeight: FontWeight.w700,
+                          color: AppColor.onNavyMuted,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-                ],
+                    if (showAutoCompare)
+                      Container(
+                        key: const ValueKey('auto-compare-badge'),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: S.sm, vertical: S.xxs),
+                        decoration: BoxDecoration(
+                          color: AppColor.brand.withValues(alpha: 0.25),
+                          borderRadius: R.chipR,
+                        ),
+                        child: Text(
+                          'Auto-compare',
+                          style: AppType.navLabel.copyWith(
+                            color: AppColor.brandTint,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: S.sm),
+            DisplayTextClamp(
+              child: Text(
+                Formatters.currency(estimate),
+                style: AppType.metricHero.copyWith(color: AppColor.onNavy),
               ),
             ),
-            const ExcludeSemantics(
-                child: Icon(Icons.folder_copy_outlined,
-                    color: AppColor.onNavyMuted, size: 32)),
-          ]),
-          const SizedBox(height: 20),
-          DisplayTextClamp(
-            child: Text(
-                report.vehicle == null
-                    ? 'Choose a vehicle.'
-                    : report.hasRecords
-                        ? 'Your vehicle records.\nOne clear handover.'
-                        : 'No records in this period.',
-                style: AppType.title.copyWith(color: AppColor.onNavy)),
-          ),
-          const SizedBox(height: 12),
-          Text(
-              report.vehicle == null
-                  ? 'Select a vehicle to prepare its records for your accountant.'
-                  : report.hasRecords
-                      ? 'Prepare one ZIP with your report, spreadsheet and available receipts.'
-                      : 'No records for this vehicle and financial year. Choose another scope or view your records.',
-              style: AppType.secondary.copyWith(color: AppColor.onNavyMuted)),
-          if (!report.hasRecords) ...[
-            const SizedBox(height: 12),
-            Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: _viewRecords,
-                  style: TextButton.styleFrom(
-                      foregroundColor: AppColor.onNavy,
-                      minimumSize: const Size(48, 48)),
-                  child: const Text('View records'),
-                )),
-          ],
-          if (report.hasRecords) ...[
-            const SizedBox(height: 20),
+            if (isCpk && rule != null) ...[
+              const SizedBox(height: S.md),
+              Wrap(
+                spacing: S.md,
+                runSpacing: S.xxs,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '${Formatters.distance(businessKm)} business',
+                    style: AppType.navLabel.copyWith(
+                      color: AppColor.onNavyMuted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    '${maxKm.toStringAsFixed(0)} km cap',
+                    style: AppType.navLabel.copyWith(
+                      color: AppColor.navy300,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: S.xs),
+              ClipRRect(
+                borderRadius: R.chipR,
+                child: LinearProgressIndicator(
+                  value: cpkProgress,
+                  minHeight: 6,
+                  backgroundColor: AppColor.navyRaised,
+                  color: cpkProgress >= 1.0
+                      ? AppColor.attention
+                      : AppColor.brandBright,
+                ),
+              ),
+            ],
+            const SizedBox(height: S.md),
             const Divider(height: 1, color: AppColor.navyLine),
-            const SizedBox(height: 16),
-            Wrap(spacing: 24, runSpacing: 12, children: [
-              Text(
-                  '${report.trips.length} ${report.trips.length == 1 ? 'trip' : 'trips'}',
-                  style: AppType.bodyStrong.copyWith(color: AppColor.onNavy)),
-              Text(
-                  '${report.expenses.length} ${report.expenses.length == 1 ? 'expense' : 'expenses'}',
-                  style: AppType.bodyStrong.copyWith(color: AppColor.onNavy)),
-            ]),
+            const SizedBox(height: S.md),
+            if (budget.isAccessibilityText || budget.isCompact)
+              Wrap(
+                spacing: S.lg,
+                runSpacing: S.md,
+                children: [
+                  _heroStat(
+                    'Trips',
+                    '${report.trips.length} ${report.trips.length == 1 ? 'trip' : 'trips'}',
+                  ),
+                  _heroStat(
+                    'Expenses',
+                    '${report.expenses.length} ${report.expenses.length == 1 ? 'expense' : 'expenses'}',
+                  ),
+                  _heroStat(
+                    isCpk ? 'ATO Rate' : 'Business use',
+                    isCpk && rule != null
+                        ? '${(rule.centsPerKmRate * 100).round()}¢/km'
+                        : '${(summary?.businessPercentage ?? 0).toStringAsFixed(0)}%',
+                  ),
+                ],
+              )
+            else
+              Row(
+                children: [
+                  Expanded(
+                    child: _heroStat(
+                      'Trips',
+                      '${report.trips.length} ${report.trips.length == 1 ? 'trip' : 'trips'}',
+                    ),
+                  ),
+                  Expanded(
+                    child: _heroStat(
+                      'Expenses',
+                      '${report.expenses.length} ${report.expenses.length == 1 ? 'expense' : 'expenses'}',
+                    ),
+                  ),
+                  Expanded(
+                    child: _heroStat(
+                      isCpk ? 'ATO Rate' : 'Business use',
+                      isCpk && rule != null
+                          ? '${(rule.centsPerKmRate * 100).round()}¢/km'
+                          : '${(summary?.businessPercentage ?? 0).toStringAsFixed(0)}%',
+                    ),
+                  ),
+                ],
+              ),
           ],
-        ]),
-      );
+        ),
+      ),
+    );
+  }
 
-  Widget _buildPackContents({required bool hasRecords}) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _heroStat(String label, String value) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(hasRecords ? 'Inside your pack' : 'Your pack will include',
-              style: AppType.section),
-          const SizedBox(height: 12),
-          Material(
-            color: AppColor.surface,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: AppColor.hairline)),
-            child: Column(children: [
-              _packFile(Icons.picture_as_pdf_outlined, 'Summary report',
-                  'PDF · overview and review notes'),
-              const Divider(
-                  height: 1,
-                  indent: 16,
-                  endIndent: 16,
-                  color: AppColor.hairline),
-              _packFile(Icons.table_chart_outlined, 'Detailed records',
-                  'Excel · trips and expenses'),
-              const Divider(
-                  height: 1,
-                  indent: 16,
-                  endIndent: 16,
-                  color: AppColor.hairline),
-              _packFile(Icons.receipt_long_outlined, 'Receipt files',
-                  'Available attachments only'),
-            ]),
+          Text(
+            label,
+            style: AppType.navLabel.copyWith(color: AppColor.navy300),
+          ),
+          const SizedBox(height: S.xxs),
+          Text(
+            value,
+            style: AppType.bodyStrong.copyWith(
+              color: AppColor.onNavy,
+              fontFeatures: AppType.tabular,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
+      );
+
+  Widget _buildPackContents({required bool hasRecords}) => _sectionCard(
+        Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            leading:
+                const Icon(Icons.folder_outlined, color: AppColor.inkMuted),
+            title: Text(
+              hasRecords ? 'What’s in the pack' : 'What the pack includes',
+              style: AppType.bodyStrong,
+            ),
+            subtitle: const Text('PDF, spreadsheet and available receipts',
+                style: AppType.secondary),
+            children: [
+              _packFile(Icons.picture_as_pdf_outlined, 'Summary report',
+                  'PDF · summary and items to review'),
+              _packFile(Icons.table_chart_outlined, 'Detailed records',
+                  'Excel · trips and expenses'),
+              _packFile(Icons.receipt_long_outlined, 'Receipt files',
+                  'Copies of available receipt files'),
+            ],
+          ),
+        ),
       );
 
   Widget _packFile(IconData icon, String title, String detail) => ListTile(
         dense: true,
         minVerticalPadding: 8,
-        minTileHeight: 64,
-        leading: Icon(icon, color: AppColor.brand, size: 24),
+        minTileHeight: 56,
+        leading: Icon(icon, color: AppColor.brand, size: 22),
         title: Text(title, style: AppType.bodyStrong),
         subtitle: Text(detail, style: AppType.secondary),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+        contentPadding: const EdgeInsets.symmetric(horizontal: S.md),
       );
 
   Widget _buildReadiness(EvidenceReviewReport report) {
@@ -592,17 +927,13 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
             (item is SetupReviewItem &&
                 item.reason != SetupReviewReason.noRecords))
         .length;
-    final headline = report.vehicle == null
-        ? 'Start with your vehicle'
-        : !report.hasRecords
-            ? 'Your evidence starts here'
-            : _checking
-                ? 'Checking your records'
-                : _checkFailed
-                    ? 'Receipt check needs another try'
-                    : report.items.isEmpty
-                        ? 'No outstanding record checks'
-                        : '${report.items.length} ${report.items.length == 1 ? 'item needs' : 'items need'} attention';
+    final headline = _checking
+        ? 'Checking receipt files…'
+        : _checkFailed
+            ? 'Couldn’t check receipt files'
+            : report.items.isEmpty
+                ? 'No records need attention'
+                : '${report.items.length} ${report.items.length == 1 ? 'item needs' : 'items need'} attention';
     final checksComplete = report.hasRecords &&
         !_checking &&
         !_checkFailed &&
@@ -617,70 +948,49 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
               : AppColor.hairline,
           width: checksComplete ? 1.5 : 1.0,
         ),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: R.cardR,
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(S.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Text('Evidence check', style: AppType.secondary),
-                if (checksComplete)
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColor.positiveTint,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: AppColor.positive.withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.check_circle_outline,
-                          size: 14,
-                          color: AppColor.positiveStrong,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Checks complete',
-                          style: AppType.navLabel.copyWith(
-                            color: AppColor.positiveStrong,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: S.sm, vertical: S.xxs),
+                  decoration: BoxDecoration(
+                    color: checksComplete
+                        ? AppColor.positiveTint
+                        : report.items.isNotEmpty || _checkFailed
+                            ? AppColor.attentionTint
+                            : AppColor.surfaceMuted,
+                    borderRadius: R.chipR,
+                  ),
+                  child: Text(
+                    checksComplete ? 'Checks complete' : 'Record check',
+                    style: AppType.navLabel.copyWith(
+                      color: checksComplete
+                          ? AppColor.positiveInk
+                          : report.items.isNotEmpty || _checkFailed
+                              ? AppColor.attentionInk
+                              : AppColor.inkMuted,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
+                ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: S.sm),
             Text(headline, style: AppType.cardTitle),
-            const SizedBox(height: 8),
-            Text(
-                report.vehicle == null
-                    ? 'Add your vehicle to keep trips and reports together.'
-                    : !report.hasRecords
-                        ? 'Add your first trip. Your deduction estimate will grow from the records you enter.'
-                        : 'Review your records and receipt files before sharing with your accountant.',
-                style: AppType.body),
             if (_checking && report.hasRecords) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: S.md),
               const LinearProgressIndicator(),
-              const SizedBox(height: 8),
-              const Text('Checking receipt files…', style: AppType.secondary),
             ],
             if (_checkFailed && report.hasRecords) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: S.sm),
               const Text(
                   'Could not check receipt files. Your records are still available to review.',
                   style: AppType.secondary),
@@ -693,8 +1003,42 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
                 ),
               ),
             ],
+            for (final item in report.items.take(3))
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(item.description, style: AppType.bodyStrong),
+                subtitle: switch (item) {
+                  TripReviewItem() => Text(
+                      Formatters.dateTime(report.trips
+                          .firstWhere((t) => t.id == item.tripId)
+                          .date),
+                      style: AppType.secondary,
+                    ),
+                  ExpenseReviewItem() => Builder(builder: (_) {
+                      final expense = report.expenses
+                          .firstWhere((e) => e.id == item.expenseId);
+                      return Text(
+                        '${expense.supplier ?? expense.category.displayName} · ${Formatters.date(expense.date)}',
+                        style: AppType.secondary,
+                      );
+                    }),
+                  _ => null,
+                },
+                trailing:
+                    const Icon(Icons.chevron_right, color: AppColor.inkSubtle),
+                onTap: () async {
+                  final generation = _generation;
+                  await openEvidenceItem(context, _appState!, report, item);
+                  if (!mounted) return;
+                  if (item is ExpenseReviewItem && generation == _generation) {
+                    await _inspect();
+                  } else {
+                    _refresh();
+                  }
+                },
+              ),
             if (report.hasRecords) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: S.xs),
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
@@ -708,55 +1052,60 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
               ),
             ],
             if (report.vehicle != null) ...[
-              const SizedBox(height: 8),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: EdgeInsets.zero,
-                title:
-                    const Text('Record checklist', style: AppType.bodyStrong),
-                subtitle: const Text('View the records behind this summary',
-                    style: AppType.secondary),
-                children: [
-                  const SizedBox(height: 16),
-                  _statusRow(Icons.route_outlined, 'Trip details', tripCount,
-                      'to review'),
-                  _statusRow(
-                      Icons.receipt_long_outlined,
-                      'Receipts',
-                      expenseCount,
-                      _checking || _checkFailed
-                          ? 'awaiting file check'
-                          : 'to review',
-                      unresolved: _checking || _checkFailed),
-                  if (setupCount > 0)
-                    _statusRow(Icons.directions_car_outlined,
-                        'Vehicle & odometer', setupCount, 'to review'),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Recorded trip history',
-                        style: AppType.bodyStrong),
-                    subtitle: Text('${report.trips.length} drives recorded',
-                        style: AppType.secondary),
-                    trailing: TextButton(
-                      onPressed: _viewRecords,
-                      child: const Text('View'),
+              const SizedBox(height: S.xs),
+              Theme(
+                data: Theme.of(context)
+                    .copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: EdgeInsets.zero,
+                  title:
+                      const Text('Record checklist', style: AppType.bodyStrong),
+                  subtitle: const Text('View the records behind this summary',
+                      style: AppType.secondary),
+                  children: [
+                    const SizedBox(height: S.sm),
+                    _statusRow(Icons.route_outlined, 'Trip details', tripCount,
+                        'to review'),
+                    _statusRow(
+                        Icons.receipt_long_outlined,
+                        'Receipts',
+                        expenseCount,
+                        _checking || _checkFailed
+                            ? 'awaiting file check'
+                            : 'to review',
+                        unresolved: _checking || _checkFailed),
+                    if (setupCount > 0)
+                      _statusRow(Icons.directions_car_outlined,
+                          'Vehicle & odometer', setupCount, 'to review'),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title:
+                          const Text('Trip history', style: AppType.bodyStrong),
+                      subtitle: Text('${report.trips.length} drives recorded',
+                          style: AppType.secondary),
+                      trailing: TextButton(
+                        onPressed: _viewRecords,
+                        child: const Text('View'),
+                      ),
                     ),
-                  ),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Business trip details',
-                        style: AppType.bodyStrong),
-                    subtitle: Text(
-                        report.trips.isEmpty
-                            ? 'Awaiting Drives'
-                            : '$tripCount trips to review',
-                        style: AppType.secondary),
-                    onTap: report.trips.isEmpty ? null : () => _reviewRecords(),
-                    trailing: report.trips.isEmpty
-                        ? null
-                        : const Icon(Icons.chevron_right),
-                  ),
-                ],
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Business trip details',
+                          style: AppType.bodyStrong),
+                      subtitle: Text(
+                          report.trips.isEmpty
+                              ? 'No trips recorded yet'
+                              : '$tripCount trips to review',
+                          style: AppType.secondary),
+                      onTap:
+                          report.trips.isEmpty ? null : () => _reviewRecords(),
+                      trailing: report.trips.isEmpty
+                          ? null
+                          : const Icon(Icons.chevron_right),
+                    ),
+                  ],
+                ),
               ),
             ],
           ],
@@ -795,28 +1144,28 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
   }) {
     final rateCents = (taxRule.centsPerKmRate * 100).toInt();
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(S.lg),
       decoration: BoxDecoration(
-          color: AppColor.surface,
+          color: AppColor.surfaceMuted,
           border: Border.all(color: AppColor.hairline),
-          borderRadius: BorderRadius.circular(16)),
+          borderRadius: R.cardR),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('Estimated deduction', style: AppType.bodyStrong),
-        const SizedBox(height: 8),
+        const SizedBox(height: S.sm),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
           child: Text(Formatters.currency(totalClaim),
               style: AppType.title.copyWith(fontFeatures: AppType.tabular)),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: S.sm),
         Text(
             isCpk
                 ? 'Cents per kilometre · $rateCents¢/km'
                 : '${primaryVehicle?.taxMethod.title ?? 'Logbook'} · Recorded expenses',
             style: AppType.secondary),
         if (isCpk) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: S.sm),
           Text(
               '${Formatters.distance(businessKm)} business recorded · Calculation limited to ${taxRule.centsPerKmMaxKm.toStringAsFixed(0)} km',
               style: AppType.secondary),
@@ -825,7 +1174,7 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
                 style:
                     AppType.secondary.copyWith(color: AppColor.attentionInk)),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: S.sm),
         const Text(
             'Based on the records entered so far. This is a deduction estimate, not a tax refund.',
             style: AppType.secondary),
@@ -882,7 +1231,7 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
       decoration: BoxDecoration(
         color: AppColor.surface,
         borderRadius: R.cardR,
-        border: Border.all(color: AppColor.line),
+        border: Border.all(color: AppColor.hairline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1052,27 +1401,30 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
   Widget _buildArbitrageAdvisorCard({
     required TaxSummary summary,
   }) {
-    return ExpansionTile(
-      tilePadding: EdgeInsets.zero,
-      title: const Text('Compare method estimates', style: AppType.bodyStrong),
-      subtitle: const Text('View amounts and evidence requirements',
-          style: AppType.secondary),
-      childrenPadding: const EdgeInsets.only(bottom: 16),
-      children: [
-        ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Cents / km estimate'),
-            subtitle: Text(Formatters.currency(summary.centsPerKmClaim),
-                style: AppType.cardNumeric)),
-        ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Logbook estimate'),
-            subtitle: Text(Formatters.currency(summary.logbookClaim),
-                style: AppType.cardNumeric)),
-        const Text(
-            'These estimates use the records available. A different method may require additional evidence. Review the method and records with your accountant before changing.',
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: const Text('Compare method estimates', style: AppType.bodyStrong),
+        subtitle: const Text('View amounts and evidence requirements',
             style: AppType.secondary),
-      ],
+        childrenPadding: const EdgeInsets.only(bottom: S.md),
+        children: [
+          ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Cents / km estimate'),
+              subtitle: Text(Formatters.currency(summary.centsPerKmClaim),
+                  style: AppType.cardNumeric)),
+          ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Logbook estimate'),
+              subtitle: Text(Formatters.currency(summary.logbookClaim),
+                  style: AppType.cardNumeric)),
+          const Text(
+              'These estimates use the records available. A different method may require additional evidence. Review the method and records with your accountant before changing.',
+              style: AppType.secondary),
+        ],
+      ),
     );
   }
 }

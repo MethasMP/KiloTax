@@ -1,5 +1,6 @@
 import '../../../services/engine/evidence_review_service.dart';
 import 'package:flutter/material.dart';
+import '../../widgets/layout/keyboard_inset_padding.dart';
 import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -11,6 +12,7 @@ import '../../../data/models/vehicle.dart';
 import '../../../services/engine/trip_confidence_classifier.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_space.dart';
 import '../../../core/theme/app_typography.dart';
 import '../workflow/workflow_trip_editor.dart';
 import 'widgets/trade_gear_registration_sheet.dart';
@@ -108,10 +110,18 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
         ? TripClassification.personal
         : TripClassification.business;
 
-    final initialPurpose = widget.trip.purpose
+    final rawInitialPurpose = widget.trip.purpose
         .replaceAll(' (Bulky Tools Carried)', '')
         .replaceAll('Bulky Tools Carried', '')
         .trim();
+    final hasMeaningfulInitial =
+        EvidenceReviewService.hasMeaningfulBusinessPurpose(rawInitialPurpose);
+    final suggested = _assessment.suggestedPurpose.trim();
+    final initialPurpose = hasMeaningfulInitial
+        ? rawInitialPurpose
+        : (suggested.isNotEmpty
+            ? suggested
+            : (rawInitialPurpose == '?' ? '' : rawInitialPurpose));
 
     _purposeController = TextEditingController(text: initialPurpose);
   }
@@ -229,19 +239,20 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
 
     final claimEst =
         widget.trip.distanceKm * widget.appState.activeTaxRule.centsPerKmRate;
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom +
-        MediaQuery.paddingOf(context).bottom;
+    final bottomPadding = MediaQuery.paddingOf(context).bottom;
     final recentPurposes = widget.appState.recentPurposes;
 
     return SafeArea(
       top: false,
       child: Container(
-        padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
         decoration: const BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
-        child: SingleChildScrollView(
+        child: KeyboardInsetPadding(
+          basePadding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomPadding),
+          child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -487,8 +498,16 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  GestureDetector(
-                    onTap: _saveAndClose,
+                  TextButton(
+                    onPressed: _saveAndClose,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: S.md,
+                        vertical: S.sm,
+                      ),
+                    ),
                     child: Text(
                       'Save',
                       style: AppType.bodyStrong.copyWith(
@@ -528,14 +547,23 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
                       ),
                     ),
                     if (_purposeController.text.isNotEmpty)
-                      GestureDetector(
-                        onTap: () {
+                      IconButton(
+                        tooltip: 'Clear purpose',
+                        icon: const Icon(
+                          Icons.cancel,
+                          size: 18,
+                          color: AppColor.inkMuted,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        padding: EdgeInsets.zero,
+                        onPressed: () {
                           setState(() {
                             _purposeController.clear();
                           });
                         },
-                        child: const Icon(Icons.cancel,
-                            size: 16, color: AppColor.inkMuted),
                       ),
                   ],
                 ),
@@ -599,6 +627,7 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

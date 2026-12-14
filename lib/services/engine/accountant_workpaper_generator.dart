@@ -95,7 +95,9 @@ class AccountantWorkpaperGenerator {
     final resolvedVehicleId = vehicleId ??
         (trips.isNotEmpty
             ? trips.first.vehicleId
-            : (expenses.isNotEmpty ? expenses.first.vehicleId : 'vehicle'));
+            : (expenses.isNotEmpty
+                ? (expenses.first.vehicleId ?? 'vehicle')
+                : 'vehicle'));
     for (final expense in expenses) {
       final trip = tripsById[expense.linkedTripId];
       final tripDate = trip != null

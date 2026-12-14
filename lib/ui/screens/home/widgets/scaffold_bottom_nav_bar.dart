@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
 import '../../../../core/theme/app_color.dart';
 import '../../../../core/theme/app_icons.dart';
+import '../../../../core/theme/app_motion.dart';
+import '../../../../core/theme/app_space.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../data/models/vehicle.dart';
 
@@ -29,9 +31,9 @@ class ScanReceiptNavButton extends StatelessWidget {
   const ScanReceiptNavButton({
     super.key,
     required this.onTap,
-    this.dimension = 60,
-    this.radius = 20,
-    this.iconSize = AppIconSize.feature,
+    this.dimension = 48,
+    this.radius = 24,
+    this.iconSize = AppIconSize.control,
   });
 
   @override
@@ -39,7 +41,7 @@ class ScanReceiptNavButton extends StatelessWidget {
     final borderRadius = BorderRadius.all(Radius.circular(radius));
 
     void handleTap() {
-      HapticFeedback.mediumImpact();
+      AppHaptic.commit();
       onTap();
     }
 
@@ -50,18 +52,26 @@ class ScanReceiptNavButton extends StatelessWidget {
       excludeSemantics: true,
       child: SizedBox.square(
         dimension: dimension,
-        child: Material(
-          color: AppColor.brand,
-          elevation: 3,
-          borderRadius: borderRadius,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: handleTap,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: AppColor.brand,
             borderRadius: borderRadius,
-            child: Icon(
-              AppIcons.scan,
-              color: AppColor.onNavy,
-              size: iconSize,
+            boxShadow: AppElevation.accentGlow(AppColor.brand),
+          ),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: borderRadius,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: handleTap,
+              borderRadius: borderRadius,
+              child: Center(
+                child: Icon(
+                  AppIcons.scan,
+                  color: AppColor.onNavy,
+                  size: iconSize,
+                ),
+              ),
             ),
           ),
         ),
@@ -83,7 +93,7 @@ class ScaffoldBottomNavBar extends StatelessWidget {
     this.taxMethod = TaxMethod.centsPerKm,
   });
 
-  static const double barContentHeight = 72;
+  static const double barContentHeight = 64;
   static const double barBottomGap = 0;
   static double clearanceFor(BuildContext context, {TaxMethod? taxMethod}) =>
       16;
@@ -97,10 +107,13 @@ class ScaffoldBottomNavBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Container(
-          constraints: BoxConstraints(
-              minHeight:
-                  taxMethod == TaxMethod.logbook ? 56 : barContentHeight),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+          constraints: const BoxConstraints(
+            minHeight: barContentHeight,
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: S.sm,
+            vertical: S.xs,
+          ),
           decoration: const BoxDecoration(
             color: AppColor.surface,
             border: Border(top: BorderSide(color: AppColor.hairline)),
@@ -110,8 +123,7 @@ class ScaffoldBottomNavBar extends StatelessWidget {
             children: [
               Expanded(child: _destination(context, destinations[0], 0)),
               Expanded(child: _destination(context, destinations[1], 1)),
-              if (taxMethod != TaxMethod.logbook)
-                Expanded(child: _captureAction()),
+              Expanded(child: _captureAction()),
               Expanded(child: _destination(context, destinations[2], 2)),
               Expanded(child: _destination(context, destinations[3], 3)),
             ],
@@ -124,39 +136,65 @@ class ScaffoldBottomNavBar extends StatelessWidget {
   Widget _destination(
       BuildContext context, MainDestination destination, int index) {
     final selected = currentIndex == index;
+    final foreground = selected ? AppColor.brand : AppColor.inkMuted;
+    final duration = AppMotion.respecting(context, AppMotion.state);
+
     return Semantics(
       selected: selected,
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: R.cardR,
         onTap: () {
-          HapticFeedback.selectionClick();
+          AppHaptic.select();
           onTabSelected(index);
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: S.xxs, vertical: S.xs),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               SizedBox(
                 width: 48,
-                height: 32,
-                child: Icon(destination.icon,
-                    size: 22,
-                    color: selected ? AppColor.brand : AppColor.inkMuted),
+                height: 30,
+                child: Center(
+                  child: AnimatedContainer(
+                    duration: duration,
+                    curve: AppMotion.pressIn,
+                    width: selected ? 48 : 32,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppColor.brandTint
+                          : Colors.transparent,
+                      borderRadius: R.chipR,
+                    ),
+                    child: Center(
+                      child: Icon(
+                        destination.icon,
+                        size: 22,
+                        color: foreground,
+                      ),
+                    ),
+                  ),
+                ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: S.xxs),
               FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text(
-                  destination.label,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
+                child: AnimatedDefaultTextStyle(
+                  duration: duration,
+                  curve: AppMotion.pressIn,
                   style: AppType.navLabel.copyWith(
-                      height: 1.3,
-                      color: selected ? AppColor.brand : AppColor.inkMuted),
+                    color: foreground,
+                    fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+                  ),
+                  child: Text(
+                    destination.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                  ),
                 ),
               ),
             ],

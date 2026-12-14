@@ -39,12 +39,11 @@ void main() {
         classification: TripClassification.unclassified));
     await t.pumpWidget(wrap(Scaffold(body: CpkHomeBody(appState: state))));
     await t.pumpAndSettle();
-    expect(find.text('Review 1 trip'), findsOneWidget);
-    await t.scrollUntilVisible(find.text('Recent trips'), 150,
-        scrollable: find.byType(Scrollable).first);
+    expect(find.text('Review 1 record'), findsOneWidget);
+    await t.ensureVisible(find.text('Recent trips'));
     expect(find.text('Recent trips'), findsOneWidget);
     expect(find.byType(CpkQuotaArcMeter), findsNothing);
-    expect(t.getTopLeft(find.text('Review 1 trip')).dy,
+    expect(t.getTopLeft(find.text('Review 1 record')).dy,
         lessThan(t.getTopLeft(find.text('Recent trips')).dy));
   });
 
@@ -52,15 +51,14 @@ void main() {
       (t) async {
     await t.pumpWidget(wrap(const MainScaffoldScreen()));
     await t.pumpAndSettle();
-    await t.scrollUntilVisible(
-        find.text('Add your first trip').hitTestable(), 150,
-        scrollable: find.byType(Scrollable).first);
+    final manualFallback = find.text('Add a past trip').hitTestable();
+    await t.ensureVisible(manualFallback);
     await t.pumpAndSettle();
-    await t.tap(find.text('Add your first trip').hitTestable());
+    await t.tap(manualFallback);
     await t.pumpAndSettle();
     expect(find.text('Record with GPS'), findsOneWidget);
-    expect(find.text('Add a past trip'), findsOneWidget);
-    await t.tap(find.text('Add a past trip'));
+    expect(find.text('Add a past trip'), findsWidgets);
+    await t.tap(find.text('Add a past trip').last);
     await t.pumpAndSettle();
     expect(find.byType(CpkTripEntryScreen), findsOneWidget);
   });
@@ -78,9 +76,10 @@ void main() {
     await t.pumpWidget(wrap(const TaxSummaryScreen()));
     await t.pumpAndSettle();
     expect(find.text('Cents / km estimate'), findsNothing);
-    await t.scrollUntilVisible(
-        find.text('Compare method estimates').hitTestable(), 200,
-        scrollable: find.byType(Scrollable).first);
+    await t.ensureVisible(find.text('Calculation details'));
+    await t.tap(find.text('Calculation details'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Compare method estimates'));
     await t.tap(find.text('Compare method estimates'));
     await t.pumpAndSettle();
     expect(find.text('Cents / km estimate'), findsOneWidget);
@@ -106,30 +105,34 @@ void main() {
     await t.enterText(find.byType(TextField).at(0), '40');
     await t.enterText(find.byType(TextField).at(1), 'Workshop');
     await t.enterText(find.byType(TextField).at(2), 'Client site');
+    await t.enterText(find.byType(TextField).at(3), 'Kitchen fit-out');
     await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.ensureVisible(find.byIcon(Icons.calendar_today_outlined));
     await t.tap(find.byIcon(Icons.calendar_today_outlined));
     await t.pumpAndSettle();
     await t.tap(find.text('1').last);
     await t.tap(find.text('OK'));
     await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Save trip'));
     await t.tap(find.text('Save trip'));
     await t.pumpAndSettle();
     expect(state.trips, hasLength(1));
     expect(state.trips.single.date.day, 1);
     expect(state.trips.single.distanceKm, 40);
     expect(state.trips.single.destinationAddress, 'Client site');
-    expect(find.textContaining('Work trip saved'), findsOneWidget);
+    expect(find.textContaining('Trip saved'), findsOneWidget);
   });
 
   testWidgets('Blank route fields never become fabricated location records',
       (t) async {
     await t.pumpWidget(wrap(CpkTripEntryScreen(appState: state)));
     await t.enterText(find.byType(TextField).first, '10');
+    await t.ensureVisible(find.text('Save trip'));
     await t.tap(find.text('Save trip'));
     await t.pump();
     expect(state.trips, isEmpty);
     expect(
-        find.text('Add the starting and destination locations before saving.'),
+        find.text('Enter the start and destination'),
         findsOneWidget);
   });
   testWidgets(
@@ -171,8 +174,8 @@ void main() {
         classification: TripClassification.business));
     await t.pumpWidget(wrap(const TaxSummaryScreen()));
     await t.pumpAndSettle();
-    expect(find.text('Kilometre limit reached for this estimate.'),
-        findsOneWidget);
+    expect(find.text('5000 km cap'), findsOneWidget);
+    expect(find.textContaining('km business'), findsOneWidget);
     expect(find.text(Formatters.currency(state.taxSummary.centsPerKmClaim)),
         findsOneWidget);
   });

@@ -21,6 +21,10 @@ import '../../trips/trip_detail_screen.dart';
 /// Money-first recent trip feed showing per-trip AUD tax-back and vector ATO
 /// verification status.
 class HomeRecentActivity extends StatelessWidget {
+  static const BorderRadius _ledgerRadius = BorderRadius.all(
+    Radius.circular(20),
+  );
+
   final AppState appState;
   final VoidCallback? onViewAll;
   final VoidCallback? onLogDrive;
@@ -35,7 +39,7 @@ class HomeRecentActivity extends StatelessWidget {
     this.onLogDrive,
     this.forensicReport,
     this.marginalTaxRate = 0.325,
-    this.maxTrips = 5,
+    this.maxTrips = 3,
   });
 
   String _place(String? value, String fallback) =>
@@ -87,56 +91,76 @@ class HomeRecentActivity extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: S.sm),
-        if (trips.isEmpty) ...[
-          const Text(
-            'No trips logged for this vehicle yet. Auto-GPS or manual trips appear here.',
-            style: AppType.body,
-          ),
-          const SizedBox(height: S.sm),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton(
-              onPressed: onLogDrive ??
-                  () => QuickCaptureBottomSheet.showTripCaptureModeSheet(
-                        context,
-                        appState,
-                      ),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(S.huge, S.huge),
-              ),
-              child: const Text('Add a trip'),
+        const SizedBox(height: S.xs),
+        if (trips.isEmpty)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: AppColor.surface,
+              borderRadius: _ledgerRadius,
+              border: Border.all(color: AppColor.hairline),
+              boxShadow: AppElevation.card,
             ),
-          ),
-        ] else
-          Material(
-            color: AppColor.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: R.cardR,
-              side: const BorderSide(color: AppColor.hairline),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                for (var i = 0; i < visibleTrips.length; i++) ...[
-                  if (i > 0)
-                    const Divider(
-                      height: 1,
-                      indent: S.lg,
-                      endIndent: S.lg,
-                      color: AppColor.hairline,
+            child: Padding(
+              padding: S.cardPad,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Log your first trip to see it here.',
+                    style: AppType.body.copyWith(color: AppColor.inkMuted),
+                  ),
+                  const SizedBox(height: S.md),
+                  OutlinedButton(
+                    onPressed: onLogDrive ??
+                        () => QuickCaptureBottomSheet.showTripCaptureModeSheet(
+                              context,
+                              appState,
+                            ),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(S.huge, S.huge),
                     ),
-                  _buildTripRow(
-                    context: context,
-                    trip: visibleTrips[i],
-                    isLogbook: isLogbook,
-                    businessPct: taxSummary.businessPercentage,
-                    annualRunningCostsAud: taxSummary.totalRunningExpenses,
-                    annualTotalKm: taxSummary.totalKm,
-                    isFlagged: flaggedTripIds.contains(visibleTrips[i].id),
+                    child: const Text('Add a trip'),
                   ),
                 ],
-              ],
+              ),
+            ),
+          )
+        else
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: AppColor.surface,
+              borderRadius: _ledgerRadius,
+              border: Border.all(color: AppColor.hairline),
+              boxShadow: AppElevation.card,
+            ),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: _ledgerRadius,
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (var i = 0; i < visibleTrips.length; i++) ...[
+                    if (i > 0)
+                      const Divider(
+                        height: 1,
+                        thickness: 1,
+                        indent: S.lg,
+                        endIndent: S.lg,
+                        color: AppColor.hairline,
+                      ),
+                    _buildTripRow(
+                      context: context,
+                      trip: visibleTrips[i],
+                      isLogbook: isLogbook,
+                      businessPct: taxSummary.businessPercentage,
+                      annualRunningCostsAud: taxSummary.totalRunningExpenses,
+                      annualTotalKm: taxSummary.totalKm,
+                      isFlagged: flaggedTripIds.contains(visibleTrips[i].id),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
       ],
@@ -154,6 +178,8 @@ class HomeRecentActivity extends StatelessWidget {
   }) {
     final isBusiness = trip.classification == TripClassification.business;
     final isPersonal = trip.classification == TripClassification.personal;
+    final isUnclassified =
+        trip.classification == TripClassification.unclassified;
     final dest = _place(
       trip.destinationAddress,
       trip.purpose.trim().isEmpty ? 'Trip' : trip.purpose.trim(),
@@ -167,7 +193,6 @@ class HomeRecentActivity extends StatelessWidget {
       annualTotalKm: annualTotalKm,
       marginalTaxRate: marginalTaxRate,
     );
-
     final hasTaxBack = estimate.estimatedTaxRefundAud > 0;
     final amountText = hasTaxBack
         ? '+${Formatters.currency(estimate.estimatedTaxRefundAud)}'
@@ -178,10 +203,14 @@ class HomeRecentActivity extends StatelessWidget {
     final amountWidget = FittedBox(
       fit: BoxFit.scaleDown,
       alignment: isLargeText ? Alignment.centerLeft : Alignment.centerRight,
-      child: Text(
-        amountText,
-        style: AppType.cardNumeric.copyWith(color: amountColor),
-      ),
+      child: Column(
+          crossAxisAlignment:
+              isLargeText ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+          children: [
+            Text(amountText,
+                style: AppType.cardNumeric.copyWith(color: amountColor)),
+            if (hasTaxBack) const Text('Est. tax back', style: AppType.eyebrow),
+          ]),
     );
 
     return InkWell(
@@ -200,125 +229,233 @@ class HomeRecentActivity extends StatelessWidget {
             horizontal: S.lg,
             vertical: S.md,
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: AppColor.surfaceMuted,
-                  borderRadius: R.controlR,
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: isFlagged
+                        ? AppColor.attentionTintSoft
+                        : AppColor.surfaceMuted,
+                    borderRadius: R.controlR,
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    isBusiness ? LucideIcons.route : LucideIcons.carFront,
+                    size: AppIconSize.control,
+                    color: isFlagged
+                        ? AppColor.attentionStrong
+                        : AppColor.inkMuted,
+                  ),
                 ),
-                alignment: Alignment.center,
-                child: Icon(
-                  isBusiness ? LucideIcons.route : LucideIcons.carFront,
-                  size: AppIconSize.control,
-                  color:
-                      isFlagged ? AppColor.attentionStrong : AppColor.inkMuted,
-                ),
-              ),
-              const SizedBox(width: S.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      dest,
-                      style: AppType.cardTitle,
-                      maxLines: isLargeText ? 2 : 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: S.xs),
-                    Wrap(
-                      spacing: S.sm,
-                      runSpacing: S.xxs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          '${trip.distanceKm.toStringAsFixed(1)} km · ${Formatters.date(trip.date)}',
-                          style: AppType.secondary.copyWith(
-                            fontFeatures: AppType.tabular,
-                          ),
-                        ),
-                        if (isFlagged)
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                LucideIcons.circleAlert,
-                                size: AppIconSize.inline,
-                                color: AppColor.attentionStrong,
-                              ),
-                              const SizedBox(width: S.xs),
-                              Flexible(
-                                child: Text(
-                                  'Fix needed',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppType.eyebrow.copyWith(
-                                    color: AppColor.attentionInk,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          )
-                        else if (isBusiness)
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                LucideIcons.shieldCheck,
-                                size: AppIconSize.inline,
-                                color: AppColor.positive,
-                              ),
-                              const SizedBox(width: S.xs),
-                              Flexible(
-                                child: Text(
-                                  'Verified',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppType.eyebrow.copyWith(
-                                    color: AppColor.positiveInk,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          )
-                        else
+                const SizedBox(width: S.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        dest,
+                        style: AppType.cardTitle,
+                        maxLines: isLargeText ? 2 : 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: S.xs),
+                      Wrap(
+                        spacing: S.sm,
+                        runSpacing: S.xxs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
                           Text(
-                            isPersonal ? 'Personal' : 'Unclassified',
-                            style: AppType.eyebrow.copyWith(
-                              color: AppColor.inkSubtle,
+                            '${trip.distanceKm.toStringAsFixed(1)} km · ${Formatters.date(trip.date)}',
+                            style: AppType.secondary.copyWith(
+                              fontFeatures: AppType.tabular,
                             ),
                           ),
-                        if (trip.linkedExpenseIds.isNotEmpty)
-                          const Icon(
-                            LucideIcons.paperclip,
-                            size: AppIconSize.inline,
-                            color: AppColor.inkSubtle,
-                          ),
+                          if (isFlagged && !isUnclassified)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  LucideIcons.circleAlert,
+                                  size: AppIconSize.inline,
+                                  color: AppColor.attentionStrong,
+                                ),
+                                const SizedBox(width: S.xs),
+                                Flexible(
+                                  child: Text(
+                                    'Needs review',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppType.eyebrow.copyWith(
+                                      color: AppColor.attentionInk,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          else if (isBusiness)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  LucideIcons.shieldCheck,
+                                  size: AppIconSize.inline,
+                                  color: AppColor.positive,
+                                ),
+                                const SizedBox(width: S.xs),
+                                Flexible(
+                                  child: Text(
+                                    'Verified',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppType.eyebrow.copyWith(
+                                      color: AppColor.positiveInk,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          else
+                            Text(
+                              isPersonal ? 'Personal' : 'Work or personal?',
+                              style: AppType.eyebrow.copyWith(
+                                color: AppColor.inkSubtle,
+                              ),
+                            ),
+                          if (trip.linkedExpenseIds.isNotEmpty)
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: AppColor.surfaceMuted,
+                                borderRadius: R.chipR,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: S.sm,
+                                  vertical: S.xxs,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      LucideIcons.paperclip,
+                                      size: 12,
+                                      color: AppColor.inkSubtle,
+                                    ),
+                                    const SizedBox(width: S.xs),
+                                    Flexible(
+                                      child: Text(
+                                        trip.linkedExpenseIds.length == 1
+                                            ? 'Receipt'
+                                            : '${trip.linkedExpenseIds.length} receipts',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppType.eyebrow.copyWith(
+                                          color: AppColor.inkMuted,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (isLargeText && !isUnclassified) ...[
+                        const SizedBox(height: S.xs),
+                        amountWidget,
                       ],
-                    ),
-                    if (isLargeText) ...[
-                      const SizedBox(height: S.xs),
-                      amountWidget,
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              if (!isLargeText) ...[
-                const SizedBox(width: S.sm),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 112),
-                  child: amountWidget,
-                ),
+                if (!isLargeText && !isUnclassified) ...[
+                  const SizedBox(width: S.sm),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 112),
+                    child: amountWidget,
+                  ),
+                ],
               ],
+            ),
+            if (isUnclassified) ...[
+              const SizedBox(height: S.sm),
+              _InlineQuickSortButtons(
+                onMarkWork: () {
+                  AppHaptic.commit();
+                  final defaultPurpose = trip.purpose.trim().isNotEmpty
+                      ? trip.purpose.trim()
+                      : ((trip.destinationAddress ?? '').trim().isNotEmpty
+                          ? trip.destinationAddress!.trim()
+                          : 'Work trip');
+                  appState.updateTrip(
+                    trip.copyWith(
+                      classification: TripClassification.business,
+                      purpose: defaultPurpose,
+                    ),
+                  );
+                },
+                onMarkPersonal: () {
+                  AppHaptic.select();
+                  appState.updateTrip(
+                    trip.copyWith(
+                      classification: TripClassification.personal,
+                      purpose: trip.purpose.trim().isEmpty
+                          ? 'Personal'
+                          : trip.purpose.trim(),
+                    ),
+                  );
+                },
+              ),
             ],
-          ),
+          ]),
         ),
       ),
+    );
+  }
+}
+
+class _InlineQuickSortButtons extends StatelessWidget {
+  final VoidCallback onMarkWork;
+  final VoidCallback onMarkPersonal;
+
+  const _InlineQuickSortButtons({
+    required this.onMarkWork,
+    required this.onMarkPersonal,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: S.sm,
+      runSpacing: S.xs,
+      children: [
+        FilledButton.tonal(
+          onPressed: onMarkWork,
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColor.brandTint,
+            foregroundColor: AppColor.brand,
+            minimumSize: const Size(S.huge, S.huge),
+            padding: const EdgeInsets.symmetric(horizontal: S.md),
+            textStyle: AppType.bodyStrong.copyWith(fontFamily: 'Inter'),
+          ),
+          child: const Text('Work'),
+        ),
+        OutlinedButton(
+          onPressed: onMarkPersonal,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColor.inkMuted,
+            side: const BorderSide(color: AppColor.line),
+            minimumSize: const Size(S.huge, S.huge),
+            padding: const EdgeInsets.symmetric(horizontal: S.md),
+            textStyle: AppType.bodyStrong.copyWith(fontFamily: 'Inter'),
+          ),
+          child: const Text('Personal'),
+        ),
+      ],
     );
   }
 }

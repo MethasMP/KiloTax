@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kiloclaim/data/models/trip.dart';
 import 'package:kiloclaim/data/models/vehicle.dart';
 import 'package:kiloclaim/state/app_state.dart';
 import 'package:kiloclaim/ui/screens/compliance/compliance_center_screen.dart';
@@ -112,25 +113,29 @@ void main() {
     testWidgets(
         'TaxSummaryScreen displays CPK checklist items without penalising for no odometer',
         (tester) async {
+      appState.recordTrip(Trip(
+          id: 'cpk-trip-1',
+          vehicleId: appState.primaryVehicle!.id,
+          distanceKm: 12.0,
+          date: DateTime.now(),
+          purpose: ''));
       await tester.pumpWidget(wrap(const TaxSummaryScreen()));
 
-      await tester.scrollUntilVisible(find.text('Record checklist'), 200,
-          scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Record checklist'));
       await tester.tap(find.text('Record checklist'));
       await tester.pumpAndSettle();
 
       // Should display CPK specific items
-      expect(find.text('Recorded trip history'), findsOneWidget);
+      expect(find.text('Trip history'), findsOneWidget);
       expect(find.text('Business trip details'), findsOneWidget);
       expect(find.text('Odometer recorded'), findsNothing);
 
-      // Verify ZERO duplicate 'Log drive' labels. The trailing arrow is now a
-      // Lucide chevron icon rather than a raw "→" glyph in the label.
-      expect(find.text('Log drive'), findsOneWidget);
-      expect(find.text('Awaiting Drives'), findsOneWidget);
+      // Verify ZERO duplicate 'Log drive' labels.
+      expect(find.text('View'), findsOneWidget);
 
-      // Readiness score should be exactly 50% (Deterministic: 2 of 4 pillars complete - Vehicle 25% + Tax Method 25%)
-      expect(appState.taxReadinessScore, 50);
+      // Readiness score should be 75% (Vehicle 25% + Tax Method 25% + Trip History 25%)
+      expect(appState.taxReadinessScore, 75);
     });
 
     testWidgets('record checks describe setup without asserting readiness',
@@ -141,7 +146,7 @@ void main() {
       expect(find.textContaining('Tax-Ready'), findsNothing);
       expect(find.text('Trips recorded'), findsOneWidget);
       expect(find.text('Items to review'), findsOneWidget);
-      expect(find.text('Review records and files'), findsOneWidget);
+      expect(find.text('Review records'), findsOneWidget);
     });
   });
 }

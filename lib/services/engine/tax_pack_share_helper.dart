@@ -46,7 +46,8 @@ class TaxPackShareHelper {
         trips: appState.trips,
         expenses: appState.expenses);
     if (!scoped.canExport) {
-      AppToast.show(context, 'Add vehicle and records first', isError: true);
+      AppToast.show(context, 'Add a vehicle and record a trip or expense first',
+          isError: true);
       return;
     }
     final vehicle = candidate!;
@@ -62,7 +63,8 @@ class TaxPackShareHelper {
         (await AccountantExportScope.loadRules(appState))[selectedYear];
     if (!context.mounted || !isCurrent()) return;
     if (rule == null) {
-      AppToast.show(context, 'Tax settings unavailable', isError: true);
+      AppToast.show(context, 'Tax settings are unavailable for this year',
+          isError: true);
       return;
     }
     final profile = appState.userProfile;
@@ -103,6 +105,7 @@ class TaxPackShareHelper {
         logbookPeriods: logbookPeriods,
         hasOdometerGaps: hasOdometerGaps,
         receiptResolver: resolver,
+        includeAccountingCsvExports: true,
         outputDirectory: await getTemporaryDirectory(),
       );
       if (!context.mounted || !isCurrent()) throw AccountantExportCancelled();
@@ -138,7 +141,7 @@ class TaxPackShareHelper {
                           '${prepared.report.trips.length} trips · ${prepared.report.expenses.length} expenses · ${prepared.receiptCount} receipt pages'),
                       const SizedBox(height: 8),
                       const Text(
-                          'Your summary, spreadsheet and available receipts are included together.'),
+                          'The pack includes a PDF summary, a spreadsheet and available receipt files.'),
                       if (prepared.issueCount > 0) ...[
                         const SizedBox(height: 16),
                         Text('${prepared.issueCount} items for review',
@@ -155,7 +158,7 @@ class TaxPackShareHelper {
                                   'The remaining items are listed in your report.')),
                         const SizedBox(height: 8),
                         const Text(
-                            'These items stay visible for your accountant. The pack is labelled as a draft.'),
+                            'Your accountant will see these items in the draft pack.'),
                       ],
                     ]),
                 actions: [
@@ -248,7 +251,8 @@ class TaxPackShareHelper {
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        AppToast.show(context, 'Could not prepare pack', isError: true);
+        AppToast.show(context, 'Couldn’t prepare the accountant pack. Try again.',
+            isError: true);
       }
     } finally {
       resolver.close();

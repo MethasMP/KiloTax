@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiloclaim/data/models/trip.dart';
 import 'package:kiloclaim/data/models/vehicle.dart';
+import 'package:kiloclaim/data/models/vehicle_expense.dart';
 import 'package:kiloclaim/state/app_state.dart';
 import 'package:kiloclaim/ui/screens/dashboard/widgets/driving_live_ticker.dart';
 import 'package:kiloclaim/ui/screens/expenses/expense_detail_screen.dart';
@@ -91,7 +92,7 @@ void main() {
       await t.pumpAndSettle();
       expect(scannerCalls, 1);
       expect(find.byType(ScanReceiptScreen), findsOneWidget);
-      expect(find.text('Choose from gallery'), findsOneWidget);
+      expect(find.text('Choose a photo'), findsOneWidget);
       expect(find.text('Add a past trip'), findsNothing);
       Navigator.of(t.element(find.byType(ScanReceiptScreen))).pop();
       await t.pumpAndSettle();
@@ -132,24 +133,30 @@ void main() {
       await t.pumpWidget(MaterialApp(
           home: ExpenseDetailScreen(
               appState: app,
-              merchant: 'Ampol',
+              merchant: 'Bunnings',
               amount: 82.4,
-              categoryName: 'Fuel',
+              categoryName: ExpenseCategory.toolsMaterials.displayName,
               receiptDate: DateTime.now(),
               initialLinkedTripId: 'suggested',
               autoMatchReason: 'Same day as your drive')));
+      await t.pumpAndSettle();
       final suggestion = find.byKey(const ValueKey('accept-suggested-trip'));
       await t.ensureVisible(suggestion);
-      expect(find.text('Linked trip'), findsNothing);
+      expect(find.textContaining('14.2 km'), findsNothing);
       if (accept) {
         await t.tap(suggestion);
         await t.pumpAndSettle();
-        expect(find.text('Linked trip'), findsOneWidget);
+        expect(find.textContaining('14.2 km'), findsOneWidget);
       }
-      final save = find.text('Save Expense to Vault');
+      final save = find.text('Save');
       await t.ensureVisible(save);
-      await t.tap(save);
-      await t.pumpAndSettle();
+      await t.runAsync(() async {
+        await t.tap(save);
+      });
+      for (var i = 0; i < 100 && app.expenses.isEmpty; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump(const Duration(milliseconds: 20));
+      }
       expect(app.expenses.single.linkedTripId, accept ? 'suggested' : isNull);
     });
   }

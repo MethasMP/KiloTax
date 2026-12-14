@@ -13,6 +13,7 @@ class HomeRecordSummary {
   final int reviewedExpenseCount;
   final int elapsedDays;
   final double? deduction;
+  final bool isEstimatedBenchmark;
 
   const HomeRecordSummary._({
     required this.report,
@@ -23,6 +24,7 @@ class HomeRecordSummary {
     required this.reviewedExpenseCount,
     required this.elapsedDays,
     required this.deduction,
+    required this.isEstimatedBenchmark,
   });
 
   factory HomeRecordSummary.fromReport(EvidenceReviewReport report,
@@ -58,8 +60,18 @@ class HomeRecordSummary {
     final isCpk = report.vehicle?.taxMethod == TaxMethod.centsPerKm;
     final hasLogbookBasis = report.vehicle?.taxMethod != TaxMethod.logbook ||
         (start != null && (report.vehicle?.initialOdometer ?? 0) > 0);
+    final useBenchmark = !isCpk &&
+        trips.isNotEmpty &&
+        hasLogbookBasis &&
+        expenses.isEmpty &&
+        reviewed.businessPercentage > 0;
     final hasBasis =
-        trips.isNotEmpty && hasLogbookBasis && (isCpk || expenses.isNotEmpty);
+        trips.isNotEmpty && hasLogbookBasis && (isCpk || expenses.isNotEmpty || useBenchmark);
+    final benchmarkDeduction = useBenchmark
+        ? TaxCalculatorService.estimateAnnualUteRunningCost(
+                reviewed.totalKm > 0 ? reviewed.totalKm : 15000.0) *
+            (reviewed.businessPercentage / 100.0)
+        : null;
     return HomeRecordSummary._(
       report: report,
       reviewed: reviewed,
@@ -68,10 +80,11 @@ class HomeRecordSummary {
       reviewedTripCount: trips.length,
       reviewedExpenseCount: expenses.length,
       elapsedDays: elapsed.clamp(0, AppConstants.statutoryLogbookDays),
+      isEstimatedBenchmark: useBenchmark,
       deduction: hasBasis
           ? isCpk
               ? reviewed.centsPerKmClaim
-              : reviewed.logbookClaim
+              : (useBenchmark ? benchmarkDeduction : reviewed.logbookClaim)
           : null,
     );
   }

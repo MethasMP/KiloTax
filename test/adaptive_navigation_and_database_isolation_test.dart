@@ -42,13 +42,11 @@ void main() {
       await tester.pumpWidget(createTestApp(appState));
       await tester.pumpAndSettle();
 
-      // Verify exactly 3 Tabs: Dashboard, Trips, Tax
+      // Verify 4-Tab Navigation: Home, Trips, Expenses, Tax
       expect(find.text('Home'), findsOneWidget);
       expect(find.text('Trips'), findsOneWidget);
+      expect(find.text('Expenses'), findsOneWidget);
       expect(find.text('Tax'), findsOneWidget);
-
-      // Verify ZERO Expenses / Receipts tab (No fuel receipt confusion)
-      expect(find.text('Expenses'), findsNothing);
       expect(find.text('Receipts'), findsNothing);
     });
 

@@ -84,7 +84,8 @@ class _TactilePrimaryButtonState extends State<TactilePrimaryButton>
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            textStyle: AppType.cardTitle.copyWith(color: foreground),
+            textStyle: AppType.cardTitle
+                .copyWith(color: foreground, fontFamily: 'Inter'),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

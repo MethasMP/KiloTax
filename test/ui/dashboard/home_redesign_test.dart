@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kiloclaim/core/theme/app_color.dart';
 import 'package:kiloclaim/core/theme/app_theme.dart';
+import 'package:kiloclaim/core/theme/app_typography.dart';
+import 'package:kiloclaim/ui/screens/dashboard/widgets/driving_live_ticker.dart';
 import 'package:kiloclaim/data/models/trip.dart';
 import 'package:kiloclaim/data/models/vehicle.dart';
 import 'package:kiloclaim/data/models/vehicle_expense.dart';
@@ -173,7 +176,7 @@ void main() {
   }
 
   testWidgets(
-      'Home renders branded single-vehicle header and Style 1 Fintech hero card',
+      'Home shows one vehicle and opens the tax summary at double text size',
       (tester) async {
     final state = await createPopulatedState();
     addTearDown(state.dispose);
@@ -201,8 +204,7 @@ void main() {
     expect(find.text('Cents per km'), findsNothing);
     expect(find.text('ESTIMATED TAX DEDUCTION'), findsOneWidget);
 
-    // 3-question Style 1 Hero Card: method + FY context line without Accountant pack button.
-    expect(find.textContaining('Cents per km · FY $fy · '), findsOneWidget);
+    expect(find.text('Cents per km · FY $fy'), findsOneWidget);
     expect(find.text('Accountant pack'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('home-record-summary-tap')));
@@ -242,7 +244,7 @@ void main() {
   );
 
   testWidgets(
-    'tapping ATO Audit Shield pill opens AtoAuditShieldSheet with ForensicAuditReport flags',
+    'tapping Driving record checks pill opens AtoAuditShieldSheet with ForensicAuditReport flags',
     (tester) async {
       final state = await createPopulatedState(
         taxMethod: TaxMethod.logbook,
@@ -271,7 +273,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(AtoAuditShieldSheet), findsOneWidget);
-      expect(find.text('ATO Audit Shield'), findsOneWidget);
+      expect(find.text('Driving record checks'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -304,11 +306,12 @@ void main() {
         passiveCandidates: [passiveCandidate],
       );
 
-      expect(find.byKey(const ValueKey('home-action-strip')), findsOneWidget);
-      expect(find.text('1 passive trip to swipe'), findsOneWidget);
-      expect(find.text('Swipe now'), findsOneWidget);
-
-      await tester.tap(find.text('Swipe now'));
+      final action =
+          find.byKey(const ValueKey('home-habit-next-reviewPassive'));
+      expect(action, findsOneWidget);
+      expect(find.text('Review 1 trip'), findsOneWidget);
+      await tester.ensureVisible(action);
+      await tester.tap(action);
       await tester.pumpAndSettle();
 
       expect(find.byType(WeeklySwipeReviewScreen), findsOneWidget);
@@ -372,7 +375,7 @@ void main() {
 
       final fy = state.activeTaxRule.financialYear;
       expect(find.text('ESTIMATED TAX DEDUCTION'), findsOneWidget);
-      expect(find.text('FY $fy · Add your vehicle to start'), findsOneWidget);
+      expect(find.text('FY $fy'), findsOneWidget);
       expect(find.text('Add your vehicle'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('home-manual-trip-fallback')),
@@ -395,7 +398,7 @@ void main() {
   );
 
   testWidgets(
-    'welcome hero with vehicle renders Style 1 layout cleanly at 320px and 2x textScale',
+    'welcome hero with vehicle renders logbook setup cleanly at 320px and 2x textScale',
     (tester) async {
       final state = AppState();
       addTearDown(state.dispose);
@@ -415,20 +418,19 @@ void main() {
       final fy = state.activeTaxRule.financialYear;
       expect(find.byType(HomeRecordHero), findsOneWidget);
       expect(find.text('ESTIMATED TAX DEDUCTION'), findsOneWidget);
-      expect(find.text('ATO Ready'), findsOneWidget);
+      expect(find.text('Checks clear'), findsNothing);
       expect(find.text(r'$0'), findsOneWidget);
-      expect(find.text('Logbook · FY $fy · No trips yet'), findsOneWidget);
-      expect(find.text('12-WEEK LOGBOOK'), findsOneWidget);
-      expect(find.text('Not started (0/12)'), findsOneWidget);
-      expect(find.text('Record your first trip'), findsNothing);
+      expect(find.text('Logbook · FY $fy'), findsOneWidget);
+      expect(find.text('Start your 12-week logbook'), findsOneWidget);
       expect(find.text('Auto-tracking is off'), findsOneWidget);
-      expect(find.text('Turn on auto-tracking'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-habit-next-fixTracking')),
+          findsNothing);
       await tester.scrollUntilVisible(
-        find.text('Or log a past trip manually'),
+        find.text('Add a past trip'),
         250,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Or log a past trip manually'), findsOneWidget);
+      expect(find.text('Add a past trip'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -471,6 +473,39 @@ void main() {
       expect(nameText.overflow, TextOverflow.ellipsis);
       expect(nameText.maxLines, 1);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Live Driving renders Obsidian Quiet Ledger capsule cleanly at 320px and 2x textScale',
+    (tester) async {
+      final state = await createPopulatedState(taxMethod: TaxMethod.centsPerKm);
+      addTearDown(state.dispose);
+      state.startLiveDrive();
+      state.updateLiveDriveDistance(12.8);
+
+      await pumpRedesign(tester, state, width: 320, textScale: 2.0);
+
+      final activeDrive = find.byKey(const ValueKey('home-active-drive'));
+      expect(find.byType(DrivingLiveTicker), findsOneWidget);
+      expect(activeDrive, findsOneWidget);
+      expect(find.byType(HomeRecordHero), findsNothing);
+
+      final container = tester.widget<Container>(activeDrive);
+      final decoration = container.decoration! as BoxDecoration;
+      expect(decoration.color, AppColor.surfaceNavy);
+
+      final distanceText = tester.widget<Text>(find.text('12.8 km'));
+      expect(distanceText.style?.fontSize, AppType.metricHero.fontSize);
+      expect(distanceText.style?.color, AppColor.onNavy);
+
+      expect(find.text('RECORDING YOUR DRIVE'), findsOneWidget);
+      expect(find.text('Finish & review'), findsOneWidget);
+      expect(find.text('Open tracking'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.endLiveDrive();
     },
   );
 }

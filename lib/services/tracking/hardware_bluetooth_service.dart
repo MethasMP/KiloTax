@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:audio_session/audio_session.dart';
@@ -236,12 +237,21 @@ class HardwareBluetoothService {
       }
 
       try {
-        final adapterState = await FlutterBluePlus.adapterState
+        var adapterState = await FlutterBluePlus.adapterState
             .firstWhere((s) => s != BluetoothAdapterState.unknown)
-            .timeout(const Duration(milliseconds: 1200), onTimeout: () => BluetoothAdapterState.on);
+            .timeout(const Duration(milliseconds: 1200),
+                onTimeout: () => BluetoothAdapterState.on);
+        if (adapterState == BluetoothAdapterState.off && Platform.isAndroid) {
+          await FlutterBluePlus.turnOn();
+          adapterState = await FlutterBluePlus.adapterState
+              .firstWhere((s) => s != BluetoothAdapterState.unknown)
+              .timeout(const Duration(milliseconds: 1500),
+                  onTimeout: () => BluetoothAdapterState.off);
+        }
         if (adapterState == BluetoothAdapterState.off ||
             adapterState == BluetoothAdapterState.unauthorized) {
-          debugPrint('[KiloClaim Bluetooth] Bluetooth adapter is not enabled ($adapterState)');
+          debugPrint(
+              '[KiloClaim Bluetooth] Bluetooth adapter is not enabled ($adapterState)');
           return;
         }
       } catch (e) {

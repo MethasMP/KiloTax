@@ -66,7 +66,7 @@ void main() {
 
       expect(find.byKey(const ValueKey('home-auto-detect-card')), findsOneWidget);
       expect(find.text('Location setup incomplete'), findsOneWidget);
-      expect(find.text('Background location access is needed'), findsOneWidget);
+      expect(find.text('Allow background location'), findsOneWidget);
       expect(find.byKey(const ValueKey('turn-on-auto-tracking-cta')), findsOneWidget);
       expect(find.text('Fix location access'), findsOneWidget);
       expect(find.text('Auto-Track Armed'), findsNothing);
@@ -81,9 +81,7 @@ void main() {
       expect(find.byKey(const ValueKey('home-auto-detect-card')), findsOneWidget);
       expect(find.text('Auto-tracking is off'), findsOneWidget);
       expect(
-        find.text(
-          'Allow location all the time & physical activity so drives log automatically',
-        ),
+        find.text('Tap to enable automatic drives'),
         findsOneWidget,
       );
       final cta = find.byKey(const ValueKey('turn-on-auto-tracking-cta'));
@@ -139,7 +137,7 @@ void main() {
       await tester.pumpWidget(createTestWidget());
       await tester.pump(const Duration(milliseconds: 200));
 
-      await tester.tap(find.byKey(const ValueKey('turn-on-auto-tracking-cta')));
+      await tester.tap(find.byKey(const ValueKey('home-auto-detect-card')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
@@ -158,8 +156,7 @@ void main() {
 
       expect(find.text('Auto-tracking active'), findsOneWidget);
       expect(
-        find.text(
-            'Listening for drives · Pair car Bluetooth for higher accuracy'),
+        find.text('Listening · Pair car Bluetooth'),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('turn-on-auto-tracking-cta')),

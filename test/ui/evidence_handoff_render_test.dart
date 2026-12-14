@@ -104,10 +104,10 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('Review evidence'), findsOneWidget);
+    expect(find.text('Review records'), findsOneWidget);
     expect(find.textContaining('2 items need attention'), findsOneWidget);
     expect(find.textContaining('Attach a receipt'), findsOneWidget);
-    expect(find.text('Send to accountant'), findsOneWidget);
+    expect(find.text('Open accountant pack'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await capture(tester, key, 'review-evidence');
   });
@@ -132,7 +132,9 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.text('Preview feedback'), findsOneWidget);
-    expect(find.textContaining('No records are attached.'), findsOneWidget);
+    expect(
+        find.textContaining('The app shares only the feedback you enter.'),
+        findsOneWidget);
     expect(tester.takeException(), isNull);
     await capture(tester, key, 'product-feedback');
   });
@@ -163,7 +165,7 @@ void main() {
     expect(find.text('1 expense needs review'), findsOneWidget);
     await tester.tap(find.text('Review missing details'));
     await tester.pumpAndSettle();
-    expect(find.text('Review evidence'), findsOneWidget);
+    expect(find.text('Review records'), findsOneWidget);
     expect(find.textContaining('Attach a receipt'), findsOneWidget);
   });
 }

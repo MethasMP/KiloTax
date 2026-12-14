@@ -48,6 +48,7 @@ class GapBridgeSheet extends StatelessWidget {
   Widget build(BuildContext context) => SafeArea(
       top: false,
       child: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.all(S.xxl),
         child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

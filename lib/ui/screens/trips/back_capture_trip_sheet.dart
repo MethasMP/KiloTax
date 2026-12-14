@@ -104,8 +104,7 @@ class _BackCaptureTripSheetState extends State<BackCaptureTripSheet> {
         _endLat == null ||
         _endLng == null) {
       setState(() {
-        _errorText =
-            'Select both a start and destination location (Home or Job Site) to calculate route distance.';
+        _errorText = 'Choose a start and destination to estimate the distance.';
       });
       return;
     }
@@ -193,6 +192,7 @@ class _BackCaptureTripSheetState extends State<BackCaptureTripSheet> {
         ),
         padding: const EdgeInsets.fromLTRB(S.xl, S.md, S.xl, S.xl),
         child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -217,8 +217,7 @@ class _BackCaptureTripSheetState extends State<BackCaptureTripSheet> {
                   ),
                   const SizedBox(width: S.sm),
                   Expanded(
-                    child: Text('Back-Capture Missed Trip',
-                        style: AppType.titleSmall),
+                    child: Text('Add a missed trip', style: AppType.titleSmall),
                   ),
                   IconButton(
                     icon: const Icon(AppIcons.close, size: AppIconSize.control),
@@ -237,7 +236,7 @@ class _BackCaptureTripSheetState extends State<BackCaptureTripSheet> {
                   border: Border.all(color: AppColor.attentionTintStrong),
                 ),
                 child: Text(
-                  'Stamped as Reconstructed Route (OSRM / Geodesic) — not live GPS.',
+                  'We’ll estimate the route from the locations you enter.',
                   style:
                       AppType.secondary.copyWith(color: AppColor.attentionInk),
                 ),
@@ -325,7 +324,7 @@ class _BackCaptureTripSheetState extends State<BackCaptureTripSheet> {
                     child: TextField(
                       controller: _purposeController,
                       decoration: InputDecoration(
-                        labelText: 'ATO Purpose',
+                        labelText: 'Work purpose',
                         border: OutlineInputBorder(borderRadius: R.controlR),
                         isDense: true,
                       ),
@@ -337,8 +336,11 @@ class _BackCaptureTripSheetState extends State<BackCaptureTripSheet> {
                       controller: _startOdoController,
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
+                      style: AppType.cardNumeric,
                       decoration: InputDecoration(
-                        labelText: 'Start Odo (opt)',
+                        labelText: 'Start odometer (optional)',
+                        hintText: '0',
+                        hintStyle: AppType.numericHint(AppType.cardNumeric),
                         border: OutlineInputBorder(borderRadius: R.controlR),
                         isDense: true,
                       ),
@@ -371,8 +373,8 @@ class _BackCaptureTripSheetState extends State<BackCaptureTripSheet> {
                           children: [
                             Text(
                               _routeResult!.isRoadSnapped
-                                  ? 'Road-Snapped Route (OSRM)'
-                                  : 'Offline Geodesic Estimate',
+                                  ? 'Estimated road route'
+                                  : 'Straight-line estimate',
                               style: AppType.bodyStrong
                                   .copyWith(color: AppColor.positiveInk),
                             ),
@@ -407,7 +409,7 @@ class _BackCaptureTripSheetState extends State<BackCaptureTripSheet> {
                               width: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Text('Calculate Route'),
+                          : const Text('Estimate route'),
                     ),
                   ),
                   const SizedBox(width: S.sm),
@@ -420,7 +422,7 @@ class _BackCaptureTripSheetState extends State<BackCaptureTripSheet> {
                         padding: const EdgeInsets.symmetric(vertical: S.md),
                         shape: RoundedRectangleBorder(borderRadius: R.controlR),
                       ),
-                      child: const Text('Save Trip'),
+                      child: const Text('Save trip'),
                     ),
                   ),
                 ],

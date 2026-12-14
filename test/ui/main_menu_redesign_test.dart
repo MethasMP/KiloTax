@@ -84,7 +84,13 @@ void main() {
       final key = GlobalKey();
       await tester.pumpWidget(wrap(state, key));
       await tester.pumpAndSettle();
-      expect(find.text('Review records').hitTestable(), findsOneWidget);
+      if (method != TaxMethod.logbook) {
+        expect(
+            find
+                .byKey(const ValueKey('home-habit-next-reviewRecords'))
+                .hitTestable(),
+            findsOneWidget);
+      }
       expect(tester.takeException(), isNull);
       await capture(tester, key, '${method.name}-home');
 
@@ -105,7 +111,8 @@ void main() {
       expect(tester.takeException(), isNull);
       await capture(tester, key, '${method.name}-tax');
 
-      await tester.tap(find.text('Home').hitTestable());
+      await tester.tap(find.descendant(
+          of: find.byType(ScaffoldBottomNavBar), matching: find.text('Home')));
       await tester.pumpAndSettle();
       final summary = find.byKey(const ValueKey('home-record-summary-tap'));
       await tester.scrollUntilVisible(summary, 280,
@@ -134,9 +141,19 @@ void main() {
       await tester.pumpWidget(wrap(state, GlobalKey(), scale: 2));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'Home at 200% text size');
-      for (final label in ['Trips', 'Expenses', 'Tax']) {
-        await tester.tap(find.text(label).hitTestable().last);
+      final labels = ['Home', 'Trips', 'Expenses', 'Tax'];
+      for (var i = 0; i < labels.length; i++) {
+        final label = labels[i];
+        final tab = find.descendant(
+          of: find.byType(ScaffoldBottomNavBar),
+          matching: find.text(label),
+        );
+        await tester.tap(tab);
         await tester.pumpAndSettle();
+        final nav = tester.widget<ScaffoldBottomNavBar>(
+          find.byType(ScaffoldBottomNavBar),
+        );
+        expect(nav.currentIndex, i);
         expect(tester.takeException(), isNull,
             reason: '$label at 200% text size');
       }

@@ -31,7 +31,7 @@ class ComplianceCenterScreen extends StatelessWidget {
           const SizedBox(height: 12),
           TaxReadinessCard(appState: appState),
           const SizedBox(height: 24),
-          const Text('Recorded details', style: AppType.section),
+          const Text('Your records', style: AppType.section),
           const SizedBox(height: 12),
           _detail('Vehicle', vehicle?.displayName ?? 'Not configured'),
           _detail('Tax method', vehicle?.taxMethod.title ?? 'Not configured'),
@@ -40,14 +40,14 @@ class ComplianceCenterScreen extends StatelessWidget {
           _detail('Items to review', '${report.items.length}'),
           const SizedBox(height: 20),
           Text(
-              'These checks help organise your records. Your accountant can review eligibility and any missing evidence.',
+              'Review missing details before sharing. Your accountant can confirm which expenses and trips are eligible.',
               style: AppType.secondary.copyWith(fontWeight: FontWeight.w500)),
           const SizedBox(height: 16),
           FilledButton.icon(
               onPressed: () =>
                   EvidenceReviewScreen.show(context, appState: appState),
               icon: const Icon(Icons.fact_check_outlined),
-              label: const Text('Review records and files')),
+              label: const Text('Review records')),
         ]),
       ),
     );

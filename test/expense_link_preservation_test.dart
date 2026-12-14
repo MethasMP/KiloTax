@@ -45,6 +45,9 @@ void main() {
 
   testWidgets('mixed bill editor keeps private amounts out of saved work total',
       (tester) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final state = AppState();
     await state.addVehicle(Vehicle(
         id: 'mixed-car',
@@ -60,35 +63,31 @@ void main() {
             amount: 110,
             categoryName: 'Fuel',
             receiptDate: DateTime.now())));
-    if (find.text('100% Business').evaluate().isEmpty) {
-      final taxDetails = find.text('Tax & audit details');
-      await tester.ensureVisible(taxDetails);
-      await tester.tap(taxDetails);
-      await tester.pumpAndSettle();
-    }
-    final allocRow = find.text('100% Business');
-    await tester.ensureVisible(allocRow);
-    await tester.tap(allocRow);
     await tester.pumpAndSettle();
     final split = find.byKey(const ValueKey('split-receipt'));
     await tester.ensureVisible(split);
+    await tester.pumpAndSettle();
     await tester.tap(split);
     await tester.pumpAndSettle();
-    expect(find.text('Not sure — excluded'), findsOneWidget);
-    await tester.enterText(
-        find.byKey(const ValueKey('allocation-amount-0-0')), '100');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('preset-100-work')));
+    await tester.tap(find.byKey(const ValueKey('preset-100-work')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('allocation-purpose-0')));
     await tester.pumpAndSettle();
+    expect(find.text('Not sure — excluded'), findsWidgets);
     await tester.tap(find.text('Vehicle / work').last);
     await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('allocation-amount-0-1')), '100');
     await tester.ensureVisible(find.byKey(const ValueKey('add-receipt-item')));
     await tester.tap(find.byKey(const ValueKey('add-receipt-item')));
     await tester.pumpAndSettle();
     await tester.enterText(
-        find.byKey(const ValueKey('allocation-description-1-0')),
+        find.byKey(const ValueKey('allocation-description-1-1')),
         'Personal groceries');
     await tester.enterText(
-        find.byKey(const ValueKey('allocation-amount-1-0')), '10');
+        find.byKey(const ValueKey('allocation-amount-1-1')), '10');
     await tester.ensureVisible(find.byKey(const ValueKey('allocation-purpose-1')));
     await tester.tap(find.byKey(const ValueKey('allocation-purpose-1')));
     await tester.pumpAndSettle();

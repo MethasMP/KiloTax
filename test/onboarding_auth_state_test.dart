@@ -142,13 +142,12 @@ void main() {
     await tester.pumpWidget(wrap(const TrackingSetupScreen()));
     await tester.pumpAndSettle();
     expect(find.text('1. Location access'), findsOneWidget);
-    final backgroundButton = tester.widget<OutlinedButton>(
-        find.widgetWithText(OutlinedButton, 'Open app settings'));
-    expect(backgroundButton.onPressed, isNull);
-    await tester.scrollUntilVisible(find.text('Back to Home'), 250,
-        scrollable: find.byType(Scrollable).first);
-    expect(find.textContaining('You can still add trips manually.'),
-        findsOneWidget);
+    expect(find.text('2. Background access'), findsOneWidget);
+    // Background access action is gated until foreground location is granted.
+    expect(find.text('Allow'), findsOneWidget);
+    expect(find.text('Settings'), findsNothing);
+    expect(find.text('Pair Bluetooth'), findsOneWidget);
+    expect(find.text('No Bluetooth'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

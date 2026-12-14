@@ -81,10 +81,12 @@ class LogbookHomeOverview extends StatelessWidget {
                         : 'Record work trips and their purpose as you go.';
     void openPeriod() {
       if (p == null || stale) {
-        Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-                builder: (_) => LogbookSetupScreen(appState: state)));
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            settings: const RouteSettings(name: '/logbook/setup'),
+            builder: (_) => LogbookSetupScreen(appState: state),
+          ),
+        );
         return;
       }
       showDialog<void>(
@@ -307,9 +309,12 @@ class _PeriodDialogState extends State<_PeriodDialog> {
                   TextField(
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
+                      style: AppType.cardNumeric,
                       onChanged: (v) => reading = v,
                       decoration: InputDecoration(
                           labelText: 'Closing odometer (km)',
+                          hintText: '0',
+                          hintStyle: AppType.numericHint(AppType.cardNumeric),
                           helperText: 'Dashboard reading on $end')),
                   CheckboxListTile(
                       contentPadding: EdgeInsets.zero,

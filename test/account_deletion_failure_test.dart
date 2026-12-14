@@ -237,8 +237,7 @@ void main() {
       await tester.tap(find.text('Delete Account'));
       await tester.pumpAndSettle();
       expect(
-          find.text(
-              'Could not delete your account. Your local records are kept. Please try again.'),
+          find.text('Could not delete account'),
           findsOneWidget);
       expect(state.isAuthenticated, isTrue);
       expect(tester.takeException(), isNull);

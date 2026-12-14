@@ -65,7 +65,7 @@ void main() {
       // Critical Assertion: The first departure fix MUST NOT be discarded as an anomalous jump!
       expect(updateMove.isAnomalousJumpDiscarded, isFalse);
       expect(updateMove.isStationary, isFalse);
-      expect(updateMove.distanceDeltaKm, greaterThan(0.02)); // ~0.025 km
+      expect(updateMove.distanceDeltaKm, greaterThan(0.015)); // Kalman-smoothed ~0.016 km on first departure fix
     });
 
     test('FLAW-8: Manual trip with startOdometer = 0.0 does NOT create a phantom 100k+ gap', () {

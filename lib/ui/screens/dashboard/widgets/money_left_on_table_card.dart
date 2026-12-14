@@ -509,11 +509,11 @@ class MoneyLeftOnTableCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: AppColor.brandBright.withValues(alpha: 0.15),
+                  color: AppColor.brand.withValues(alpha: 0.12),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(LucideIcons.calendarClock,
-                    size: 16, color: AppColor.brandBright),
+                    size: 16, color: AppColor.brand),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -580,7 +580,7 @@ class MoneyLeftOnTableCard extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: AppColor.surfaceSunken,
+                color: AppColor.surfaceMuted,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: AppColor.hairline),
               ),
@@ -601,13 +601,13 @@ class MoneyLeftOnTableCard extends StatelessWidget {
                   Text(
                     'Review',
                     style: AppType.eyebrow.copyWith(
-                      color: AppColor.brandBright,
+                      color: AppColor.brand,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(width: 2),
                   const Icon(LucideIcons.chevronRight,
-                      size: 13, color: AppColor.brandBright),
+                      size: 13, color: AppColor.brand),
                 ],
               ),
             ),
@@ -630,7 +630,7 @@ class MoneyLeftOnTableCard extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: AppColor.surfaceSunken,
+                color: AppColor.surfaceMuted,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: AppColor.hairline),
               ),
@@ -679,7 +679,7 @@ class MoneyLeftOnTableCard extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: AppColor.surfaceSunken,
+                color: AppColor.surfaceMuted,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: AppColor.hairline),
               ),
@@ -732,14 +732,14 @@ class MoneyLeftOnTableCard extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
-              color: AppColor.surfaceSunken,
+              color: AppColor.surfaceMuted,
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: AppColor.hairline),
             ),
             child: Row(
               children: [
                 const Icon(LucideIcons.calendarClock,
-                    size: 14, color: AppColor.brandBright),
+                    size: 14, color: AppColor.brand),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(

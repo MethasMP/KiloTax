@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:kiloclaim/data/models/trip.dart';
 import 'package:kiloclaim/data/models/vehicle.dart';
 import 'package:kiloclaim/state/app_state.dart';
@@ -47,7 +46,7 @@ void main() {
     });
 
     testWidgets(
-        '2. One toolbar add-trip action is available without a floating overlay',
+        '2. One footer add-trip action is available without a floating overlay',
         (tester) async {
       // Add a trip so that the screen is not in empty state
       appState.recordTrip(
@@ -72,13 +71,7 @@ void main() {
       // No FloatingActionButton
       expect(find.byType(FloatingActionButton), findsNothing);
 
-      // In AppBar actions, there should be no '+' icon button
-      final appBar = find.byType(AppBar);
-      expect(appBar, findsOneWidget);
-      expect(
-        find.descendant(of: appBar, matching: find.byIcon(LucideIcons.plus)),
-        findsOneWidget,
-      );
+      expect(find.widgetWithText(FilledButton, 'Add trip'), findsOneWidget);
     });
 
     testWidgets(
@@ -141,9 +134,18 @@ void main() {
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
 
-      // Should show 'Work Drive' badge, not arbitrary cents-per-km dollar amount
-      expect(find.text('Odometer  20000.0 → 20025.0 km'), findsOneWidget);
+      expect(find.text('20000.0 → 20025.0 km'), findsNothing);
       expect(find.text('+\$22.75'), findsNothing);
+      final trip = find.byKey(const ValueKey('trip-timeline-trip_logbook'));
+      await tester.ensureVisible(trip);
+      await tester
+          .tap(find.descendant(of: trip, matching: find.text('Site Delivery')));
+      await tester.pumpAndSettle();
+      final record = find.text('Trip record');
+      await tester.ensureVisible(record);
+      await tester.tap(record);
+      await tester.pumpAndSettle();
+      expect(find.text('20000.0 → 20025.0 km'), findsOneWidget);
     });
 
     testWidgets('5. Trip needing review displays Review button',
@@ -166,7 +168,56 @@ void main() {
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
 
-      expect(find.text('Review'), findsOneWidget);
+      expect(find.text('Review trip'), findsOneWidget);
+      expect(find.text('Sort all'), findsNothing);
+    });
+
+    testWidgets(
+        '6. Batch sort bar appears for >=2 unclassified trips and hides for 1',
+        (tester) async {
+      for (int i = 1; i <= 2; i++) {
+        appState.recordTrip(Trip(
+          id: 'auto_$i',
+          vehicleId: 'v_hilux',
+          distanceKm: 10.0,
+          date: DateTime(2026, 10, 30),
+          purpose: '',
+          startOdometer: 15000.0 + (i - 1) * 10,
+          endOdometer: 15010.0 + (i - 1) * 10,
+          classification: TripClassification.unclassified,
+          taxMethod: TaxMethod.centsPerKm,
+        ));
+      }
+
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+      expect(find.text('2 auto-trips ready to sort'), findsOneWidget);
+      expect(find.text('Sort all'), findsOneWidget);
+    });
+
+    testWidgets(
+        '7. CPK Business card shows deduction value while Logbook shows odometer span',
+        (tester) async {
+      appState.recordTrip(Trip(
+        id: 'cpk_biz',
+        vehicleId: 'v_hilux',
+        distanceKm: 20.0,
+        date: DateTime(2026, 10, 30),
+        purpose: 'Supply run',
+        startOdometer: 15000.0,
+        endOdometer: 15020.0,
+        classification: TripClassification.business,
+        taxMethod: TaxMethod.centsPerKm,
+      ));
+
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+      expect(find.textContaining('~\$'), findsOneWidget);
+
+      appState.updatePrimaryVehicleTaxMethod(TaxMethod.logbook);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('~\$'), findsNothing);
+      expect(find.text('15,000–15,020 km'), findsOneWidget);
     });
   });
 }

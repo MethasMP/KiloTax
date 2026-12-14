@@ -205,9 +205,7 @@ class AuditEvidenceStrip extends StatelessWidget {
                     Text(
                       caption!,
                       style: AppType.secondary.copyWith(
-                        color: textColor != null
-                            ? textColor!.withValues(alpha: 0.7)
-                            : AppColor.inkMuted,
+                        color: textColor ?? AppColor.inkMuted,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

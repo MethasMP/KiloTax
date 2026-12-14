@@ -103,7 +103,7 @@ void main() {
     await tester.tap(find.text('Save trip'));
     await tester.pumpAndSettle();
     expect(s.trips.length, 3);
-    expect(find.textContaining('must fit the current unrecorded span'),
+    expect(find.textContaining('Enter a distance within the odometer gap'),
         findsOneWidget);
   });
 
@@ -119,7 +119,7 @@ void main() {
     await tester.tap(find.text('Save trip'));
     await tester.pumpAndSettle();
     expect(s.trips.length, 2);
-    expect(find.textContaining('Choose the actual trip date.'), findsOneWidget);
+    expect(find.textContaining('Select the trip date'), findsOneWidget);
   });
 
   testWidgets(

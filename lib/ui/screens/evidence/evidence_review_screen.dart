@@ -154,56 +154,8 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
   }
 
   Future<void> _openItem(EvidenceReviewItem item) async {
-    final appState = widget.appState;
-    switch (item) {
-      case TripReviewItem():
-        final matching = _report.trips.where((trip) => trip.id == item.tripId);
-        if (matching.isEmpty) return;
-        await WorkflowTripEditor.show(context,
-            trip: matching.first, appState: appState);
-      case ExpenseReviewItem():
-        final matching =
-            _report.expenses.where((expense) => expense.id == item.expenseId);
-        if (matching.isEmpty) return;
-        await ExpenseDetailScreen.show(context,
-            appState: appState, expense: matching.first);
-      case OdometerReviewItem():
-        await _openOdometer();
-      case SetupReviewItem():
-        if (item.reason == SetupReviewReason.openingOdometer) {
-          await _openOdometer();
-        } else if (item.reason == SetupReviewReason.noRecords &&
-            _vehicle != null) {
-          final period =
-              AtoFinancialYear(int.parse(widget.financialYear.substring(0, 4)));
-          final now = DateTime.now();
-          final historical = !period.containsExpenseDate(now);
-          final initialDate = historical ? period.startDate : now;
-          await Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => _vehicle!.taxMethod == TaxMethod.logbook
-                ? LogbookTripEntryScreen(
-                    appState: appState,
-                    vehicleId: widget.vehicleId,
-                    initialDate: initialDate,
-                    requireDateConfirmation: historical)
-                : CpkTripEntryScreen(
-                    appState: appState,
-                    vehicleId: widget.vehicleId,
-                    initialDate: initialDate,
-                    requireDateConfirmation: historical),
-          ));
-        }
-    }
+    await openEvidenceItem(context, widget.appState, _report, item);
     if (mounted) _refresh();
-  }
-
-  Future<void> _openOdometer() async {
-    if (_vehicle == null) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => ScopedOdometerReviewScreen(
-            appState: widget.appState,
-            vehicleId: widget.vehicleId!,
-            financialYear: widget.financialYear)));
   }
 
   void _openPack() {
@@ -224,7 +176,7 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
         _thisWeek ? report.itemsForWeek(DateTime.now()) : report.items;
     return Scaffold(
       backgroundColor: AppColor.canvas,
-      appBar: AppBar(title: const Text('Review')),
+      appBar: AppBar(title: const Text('Review records')),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -236,7 +188,7 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
           const SizedBox(height: 12),
           Wrap(spacing: 8, children: [
             ChoiceChip(
-                label: const Text('All pending'),
+                label: const Text('All to review'),
                 selected: !_thisWeek,
                 onSelected: (_) => setState(() => _thisWeek = false)),
             ChoiceChip(
@@ -246,7 +198,7 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
           ]),
           if (_thisWeek)
             Text(
-                'Week of ${Formatters.dateTime(EvidenceReviewReport.weekStart(DateTime.now()))}. Other pending checks remain under All pending.'),
+                'Week of ${Formatters.dateTime(EvidenceReviewReport.weekStart(DateTime.now()))}. Other pending checks remain under All to review.'),
           const SizedBox(height: 20),
           if (_inspecting) ...[
             const LinearProgressIndicator(),
@@ -254,18 +206,18 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
             const Text('Checking receipt files…'),
           ] else if (_checkFailed) ...[
             const Text(
-                'Receipt files could not be checked. Your records are still available.'),
+                'Couldn’t check the receipt files. You can still review your records.'),
             TextButton(
                 onPressed: _inspect, child: const Text('Retry receipt check')),
           ] else if (_thisWeek && visibleItems.isEmpty && !report.isComplete)
             const Text(
-                'No pending trip or receipt checks this week. Check All pending for older records and odometer issues.')
+                'No pending trip or receipt checks this week. Check All to review for older records and odometer issues.')
           else if (report.isComplete && !_checkFailed)
             const Card(
               child: Padding(
                 padding: EdgeInsets.all(16),
                 child: Text(
-                    'No outstanding record checks. Your records are ready to share for review.'),
+                    'No records need attention. You can prepare your accountant pack.'),
               ),
             )
           else ...[
@@ -322,12 +274,12 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
                         children: [
                           Container(
                             padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: AppColor.attention.withValues(alpha: 0.15),
+                            decoration: const BoxDecoration(
+                              color: AppColor.surfaceSunken,
                               shape: BoxShape.circle,
                             ),
                             child: const Icon(LucideIcons.listTodo,
-                                size: 18, color: AppColor.attention),
+                                size: 18, color: AppColor.attentionInk),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -362,7 +314,7 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
           if (_thisWeek && report.items.length > visibleItems.length)
             TextButton(
                 onPressed: () => setState(() => _thisWeek = false),
-                child: const Text('View all pending')),
+                child: const Text('Show all to review')),
           const SizedBox(height: 20),
           FilledButton.icon(
             onPressed: _openPack,
@@ -459,7 +411,7 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
             const Padding(
                 padding: EdgeInsets.all(12),
                 child: Text(
-                    'Existing link needs review. Open the receipt to inspect or unlink it.')),
+                    'Check the linked trip. Open the receipt to review or remove the link.')),
           if (suggestion != null && suggestion.confidenceScore >= 0.80)
             Padding(
                 padding: const EdgeInsets.all(12),
@@ -505,7 +457,7 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
             '${expense.category.displayName} · ${Formatters.currency(expense.amount)}';
         icon = LucideIcons.receipt;
       case OdometerReviewItem():
-        title = 'Unexplained odometer travel';
+        title = 'Distance missing from your trip records';
         icon = LucideIcons.gauge;
       case SetupReviewItem():
         title = switch (item.reason) {
@@ -526,5 +478,58 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
         contentPadding: const EdgeInsets.all(16),
       ),
     );
+  }
+}
+
+Future<void> openEvidenceItem(BuildContext context, AppState appState,
+    EvidenceReviewReport report, EvidenceReviewItem item) async {
+  final vehicle = report.vehicle;
+  Future<void> openOdometer() async {
+    if (vehicle == null) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => ScopedOdometerReviewScreen(
+            appState: appState,
+            vehicleId: vehicle.id,
+            financialYear: report.financialYear)));
+  }
+
+  switch (item) {
+    case TripReviewItem():
+      final matching = report.trips.where((trip) => trip.id == item.tripId);
+      if (matching.isEmpty) return;
+      await WorkflowTripEditor.show(context,
+          trip: matching.first, appState: appState);
+    case ExpenseReviewItem():
+      final matching =
+          report.expenses.where((expense) => expense.id == item.expenseId);
+      if (matching.isEmpty) return;
+      await ExpenseDetailScreen.show(context,
+          appState: appState, expense: matching.first);
+    case OdometerReviewItem():
+      await openOdometer();
+    case SetupReviewItem():
+      if (item.reason == SetupReviewReason.openingOdometer) {
+        await openOdometer();
+      } else if (item.reason == SetupReviewReason.noRecords &&
+          vehicle != null) {
+        final period =
+            AtoFinancialYear(int.parse(report.financialYear.substring(0, 4)));
+        final now = DateTime.now();
+        final historical = !period.containsExpenseDate(now);
+        final initialDate = historical ? period.startDate : now;
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => vehicle.taxMethod == TaxMethod.logbook
+              ? LogbookTripEntryScreen(
+                  appState: appState,
+                  vehicleId: vehicle.id,
+                  initialDate: initialDate,
+                  requireDateConfirmation: historical)
+              : CpkTripEntryScreen(
+                  appState: appState,
+                  vehicleId: vehicle.id,
+                  initialDate: initialDate,
+                  requireDateConfirmation: historical),
+        ));
+      }
   }
 }

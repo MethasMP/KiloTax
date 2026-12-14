@@ -119,7 +119,7 @@ void main() {
     expect(find.text('Edit receipt details'), findsOneWidget);
     expect(find.textContaining('before updating this record'), findsOneWidget);
     expect(find.textContaining('not saved'), findsNothing);
-    expect(find.text('Update Expense Record'), findsOneWidget);
+    expect(find.text('Save Changes'), findsOneWidget);
   });
 
   testWidgets(
@@ -161,17 +161,17 @@ void main() {
     expect(tester.getSize(find.byKey(const ValueKey('expense-merchant'))).width,
         greaterThanOrEqualTo(290));
     expect(
-        tester.getTopLeft(find.text('Tax Receipt Evidence')).dy,
+        tester.getTopLeft(find.byKey(const ValueKey('receipt-photo-card'))).dy,
         lessThan(tester
             .getTopLeft(find.byKey(const ValueKey('expense-merchant')))
             .dy));
     expect(tester.getTopLeft(find.byKey(const ValueKey('expense-amount'))).dy,
-        lessThan(tester.getTopLeft(find.text('Additional details')).dy));
-    expect(tester.getTopLeft(find.text('Category')).dy,
-        lessThan(tester.getTopLeft(find.text('Additional details')).dy));
+        lessThan(tester.getTopLeft(find.text('Tax & audit details')).dy));
+    expect(tester.getTopLeft(find.text('CATEGORY')).dy,
+        lessThan(tester.getTopLeft(find.text('Tax & audit details')).dy));
     expect(find.text('Supplier ABN (if printed)'), findsOneWidget);
     expect(find.text('Receipt currency'), findsOneWidget);
-    expect(find.byKey(const ValueKey('split-receipt')), findsOneWidget);
+    expect(find.text('100% Business'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('inspect-receipt-photo')));
     await tester.pumpAndSettle();
     expect(find.text('Receipt photo'), findsOneWidget);

@@ -1,3 +1,4 @@
+import '../../widgets/ledger_summary.dart';
 import '../../../services/tax/ato_tax_period_engine.dart';
 import '../../widgets/adaptive_row.dart';
 import 'package:flutter/material.dart';
@@ -42,6 +43,7 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
   late TextEditingController _destinationController;
   late TextEditingController _jobRefController;
   double _currentDistance = 0.0;
+  late final ValueNotifier<double> _distanceNotifier;
   bool _isSaving = false;
   late DateTime _tripDate =
       widget.detectedTrip?.date ?? widget.initialDate ?? DateTime.now();
@@ -51,6 +53,7 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
   void initState() {
     super.initState();
     _currentDistance = widget.detectedTrip?.distanceKm ?? 0.0;
+    _distanceNotifier = ValueNotifier<double>(_currentDistance);
     final detected = widget.detectedTrip;
     _purpose = TextEditingController(
         text: detected != null &&
@@ -79,6 +82,7 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
   void dispose() {
     _purpose.dispose();
     _distanceController.dispose();
+    _distanceNotifier.dispose();
     _originController.dispose();
     _destinationController.dispose();
     _jobRefController.dispose();
@@ -88,7 +92,7 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
   void _saveTrip() {
     if (_isSaving) return;
     if (!_dateConfirmed) {
-      AppToast.show(context, 'Choose trip date first', isError: true);
+      AppToast.show(context, 'Choose the trip date', isError: true);
       return;
     }
     setState(() => _isSaving = true);
@@ -105,7 +109,7 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
     final dest = _destinationController.text.trim();
     if (origin.isEmpty || dest.isEmpty) {
       setState(() => _isSaving = false);
-      AppToast.show(context, 'Add start and destination', isError: true);
+      AppToast.show(context, 'Enter the start and destination', isError: true);
       return;
     }
     final jobRef = _jobRefController.text.trim().isNotEmpty
@@ -184,7 +188,6 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
             activeYear;
     final rate = widget.appState.activeTaxRule.centsPerKmRate;
     final rateCents = (rate * 100).toInt();
-    final claimAmount = _currentDistance * rate;
 
     return Scaffold(
       backgroundColor: AppColor.canvas,
@@ -225,13 +228,12 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Trip details', style: AppType.section),
-            const SizedBox(height: 12),
-            Text(
-                hasEstimateScope
+            LedgerSummary(
+                icon: Icons.route_rounded,
+                title: 'Trip details',
+                heading: Text(hasEstimateScope
                     ? 'Record the distance and work purpose for this trip. Estimate uses $rateCents¢/km.'
-                    : 'Record the distance and work purpose. View the estimate in the accountant pack for this vehicle and year.',
-                style: AppType.secondary.copyWith(fontWeight: FontWeight.w500)),
+                    : 'Record the distance and work purpose. View the estimate in the accountant pack for this vehicle and year.')),
             const SizedBox(height: 12),
             Align(
                 alignment: Alignment.centerLeft,
@@ -240,19 +242,24 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
                     icon: const Icon(Icons.calendar_today_outlined, size: 20),
                     label: Text(_dateConfirmed
                         ? Formatters.date(_tripDate)
-                        : 'Choose actual trip date'))),
+                        : 'Choose the date you drove'))),
             const SizedBox(height: 12),
             TextField(
               controller: _distanceController,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
+              style: AppType.cardNumeric,
+              decoration: InputDecoration(
                   labelText: 'Trip distance',
-                  hintText: '0.0',
+                  hintText: '0',
+                  hintStyle: AppType.numericHint(AppType.cardNumeric),
                   suffixText: 'km',
-                  border: OutlineInputBorder()),
-              onChanged: (value) => setState(
-                  () => _currentDistance = double.tryParse(value.trim()) ?? 0),
+                  border: const OutlineInputBorder()),
+              onChanged: (value) {
+                final parsed = double.tryParse(value.trim()) ?? 0;
+                _currentDistance = parsed;
+                _distanceNotifier.value = parsed;
+              },
             ),
             const SizedBox(height: 20),
             Container(
@@ -416,20 +423,27 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
                     style: AppType.secondary
                         .copyWith(fontWeight: FontWeight.w500)),
                 children: [
-                  Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 12),
-                        const Text('Estimated deduction',
-                            style: AppType.secondary),
-                        Text('+${Formatters.currency(claimAmount)}',
-                            style: AppType.section),
-                        const SizedBox(height: 8),
-                        Text(
-                            '${(widget.appState.activeTaxRule.centsPerKmMaxKm - (widget.appState.taxSummary.businessKm + _currentDistance)).clamp(0.0, 5000.0).toStringAsFixed(0)} km remaining of 5,000 km annual ATO quota',
-                            style: AppType.secondary),
-                        const SizedBox(height: 20),
-                      ])
+                  ValueListenableBuilder<double>(
+                    valueListenable: _distanceNotifier,
+                    builder: (context, distance, _) {
+                      final claimAmount = distance * rate;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 12),
+                          const Text('Estimated deduction',
+                              style: AppType.secondary),
+                          Text('+${Formatters.currency(claimAmount)}',
+                              style: AppType.section),
+                          const SizedBox(height: 8),
+                          Text(
+                              '${(widget.appState.activeTaxRule.centsPerKmMaxKm - (widget.appState.taxSummary.businessKm + distance)).clamp(0.0, 5000.0).toStringAsFixed(0)} km remaining of 5,000 km annual ATO quota',
+                              style: AppType.secondary),
+                          const SizedBox(height: 20),
+                        ],
+                      );
+                    },
+                  ),
                 ],
               ),
             ConstrainedBox(
@@ -442,7 +456,7 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
                 ),
                 icon: const Icon(LucideIcons.trash2, size: 15),
                 label: Text(
-                  'Cancel without saving',
+                  'Discard changes',
                   style: AppType.secondary.copyWith(
                     color: AppColor.inkMuted,
                     fontWeight: FontWeight.w600,

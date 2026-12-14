@@ -123,7 +123,7 @@ class _SignInScreenState extends State<SignInScreen> {
                         header: true,
                         child: DisplayTextClamp(
                           child: Text(
-                            'Every work km, ATO-ready.',
+                            'Log your work trips',
                             style: AppType.title.copyWith(
                               color: AppColor.ink,
                               letterSpacing: -0.5,
@@ -359,21 +359,34 @@ class _SignInScreenState extends State<SignInScreen> {
         ),
       );
 
-  Widget _buildHeader(BuildContext context) => Row(
-        children: [
-          if (Navigator.of(context).canPop())
-            IconButton(
-              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              color: AppColor.ink,
-              onPressed:
-                  _isBusy ? null : () => Navigator.of(context).maybePop(),
-              icon: const BackButtonIcon(),
-            ),
-          const KiloClaimBrandMark(size: 28),
-          const SizedBox(width: 8),
-          const Expanded(child: Text('KiloClaim', style: AppType.section)),
-        ],
-      );
+  Widget _buildHeader(BuildContext context) {
+    final canGoBack = Navigator.of(context).canPop();
+    return Row(
+      children: [
+        if (canGoBack)
+          IconButton(
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            color: AppColor.ink,
+            onPressed: _isBusy ? null : () => Navigator.of(context).maybePop(),
+            icon: const BackButtonIcon(),
+          ),
+        const Expanded(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              KiloClaimBrandMark(size: 28),
+              SizedBox(width: 8),
+              Flexible(
+                child: Text('KiloClaim',
+                    style: AppType.section, overflow: TextOverflow.ellipsis),
+              ),
+            ],
+          ),
+        ),
+        if (canGoBack) const SizedBox(width: kMinInteractiveDimension),
+      ],
+    );
+  }
 
   void _showGuestOptions() {
     if (_isBusy) return;
@@ -396,6 +409,7 @@ class _SignInScreenState extends State<SignInScreen> {
       builder: (sheetContext) => AppBottomSheet(
         backgroundColor: AppColor.canvas,
         child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -447,7 +461,7 @@ class _SignInScreenState extends State<SignInScreen> {
   }
 
   String _cleanErrorMessage(String? raw) {
-    if (raw == null) return 'Unable to sign in right now. Please try again.';
+    if (raw == null) return 'Couldn’t sign in. Try again.';
     final lower = raw.toLowerCase();
     if (lower.contains('1000') || lower.contains('unknown')) {
       return 'Apple Sign In is unavailable on this device. Please ensure you are signed into an Apple ID in device Settings.';
@@ -457,14 +471,14 @@ class _SignInScreenState extends State<SignInScreen> {
         lower.contains('timeout')) {
       return 'Unable to connect to server. Please check your internet connection.';
     }
-    return 'Unable to complete sign in. Please try again or use another option.';
+    return 'Try signing in again or choose another sign-in option.';
   }
 
   void _showErrorDialog(BuildContext context, String message) {
     showAdaptiveDialog(
       context: context,
       builder: (ctx) => AlertDialog.adaptive(
-        title: const Text('Sign In Issue'),
+        title: const Text('Couldn’t sign in'),
         content: Text(_cleanErrorMessage(message)),
         actions: [
           TextButton(
@@ -473,7 +487,7 @@ class _SignInScreenState extends State<SignInScreen> {
               _showGuestOptions();
             },
             child: const Text(
-              'Continue as Guest',
+              'Continue without an account',
               style: TextStyle(
                 fontWeight: FontWeight.w600,
                 color: AppColor.brand,
@@ -483,7 +497,7 @@ class _SignInScreenState extends State<SignInScreen> {
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text(
-              'Try Again',
+              'Try again',
               style: TextStyle(fontWeight: FontWeight.w600),
             ),
           ),

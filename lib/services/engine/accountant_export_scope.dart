@@ -24,7 +24,9 @@ class AccountantExportScope {
         final rule = AtoTaxRule.fromJson(row);
         rules[normalizeYear(rule.financialYear)] = rule;
       }
-    } catch (_) {
+    } catch (_) {}
+    for (final entry in state.taxRuleService.rulesByYear.entries) {
+      rules[normalizeYear(entry.key)] = entry.value;
     }
     final active = state.activeTaxRule;
     rules[normalizeYear(active.financialYear)] = active;

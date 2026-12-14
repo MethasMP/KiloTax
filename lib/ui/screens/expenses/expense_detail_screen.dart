@@ -7,12 +7,14 @@ import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_space.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../data/models/trip.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../data/models/vehicle_expense.dart';
 import '../../../services/evidence/evidence_auto_match_engine.dart';
+import '../../../services/ocr/australian_business_register_service.dart';
 import '../../../services/ocr/receipt_audit_service.dart';
 import '../../../services/ocr/receipt_intelligence_service.dart';
 import '../../../services/ocr/receipt_pre_db_validator.dart';
@@ -21,10 +23,13 @@ import '../../../services/scanner/document_scanner_service.dart';
 import '../../../services/tax/ato_tax_period_engine.dart';
 import '../../../state/app_state.dart';
 import '../../widgets/app_bottom_sheet.dart';
+import '../../widgets/layout/adaptive_action_page.dart';
 import '../../widgets/tactile_primary_button.dart';
+import 'widgets/ato_substantiation_card.dart';
 import 'widgets/expense_core_form.dart';
-import 'widgets/expense_evidence_header.dart';
 import 'widgets/expense_tax_details_section.dart';
+import 'widgets/receipt_pinned_viewer.dart';
+import 'widgets/receipt_split_sheet.dart';
 
 /// Screen 10: Expense Detail & Substantiation
 /// Allows entering and saving real vehicle expenses with receipt evidence.
@@ -111,7 +116,6 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   late ExpenseCategory _selectedCategory;
   late DateTime _selectedDate;
   List<ReceiptAllocation> _allocations = [];
-  int _allocationRevision = 0;
   String? _vehicleId;
   bool _categoryConfirmed = false;
   bool _isSaving = false;
@@ -127,6 +131,11 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   String? _autoMatchReason;
   double? _capturedLatitude;
   double? _capturedLongitude;
+  final AustralianBusinessRegisterService _abrService =
+      const AustralianBusinessRegisterService();
+  AbrEntityRecord? _abrRecord;
+  bool _isAbrLookupPending = false;
+  Timer? _abrDebounce;
 
   @override
   void initState() {
@@ -136,9 +145,15 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     _vehicleId =
         widget.existingExpense?.vehicleId ?? widget.appState.primaryVehicle?.id;
     _allocations = List.of(widget.existingExpense?.allocations ?? []);
-    _merchantController = TextEditingController(text: widget.merchant);
+    _merchantController = TextEditingController(
+        text: widget.merchant.isNotEmpty
+            ? widget.merchant
+            : widget.existingExpense?.supplier ?? '');
+    final amount = widget.amount > 0
+        ? widget.amount
+        : widget.existingExpense?.amount ?? 0.0;
     _amountController = TextEditingController(
-      text: widget.amount > 0 ? widget.amount.toStringAsFixed(2) : '',
+      text: amount > 0 ? amount.toStringAsFixed(2) : '',
     );
     final initialGst =
         widget.existingExpense?.gstAmount ?? widget.receiptOcrResult?.gstAmount;
@@ -159,11 +174,18 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
         ? widget.existingExpense!.currency
         : widget.receiptOcrResult?.currency ??
             (widget.receiptOcrResult == null ? 'AUD' : null);
-    _abnController.addListener(_onFieldChanged);
-    _invoiceController.addListener(_onFieldChanged);
     _selectedCategory = widget.existingExpense?.category ??
         widget.receiptOcrResult?.category ??
         _resolveInitialCategory();
+    if (widget.existingExpense == null) {
+      final matchedRule = widget.appState.matchSupplierRule(
+        supplierAbn: _abnController.text.trim(),
+        supplierName: _merchantController.text.trim(),
+      );
+      if (matchedRule != null) {
+        _selectedCategory = matchedRule.defaultCategory;
+      }
+    }
     _selectedDate = widget.existingExpense?.date ?? widget.receiptDate;
     _dateNeedsReview = widget.purchaseDateUnknown ||
         (widget.receiptOcrResult?.dateNeedsReview ?? false);
@@ -180,15 +202,78 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     }
     _categoryConfirmed = widget.existingExpense != null;
 
-    _amountController.addListener(_onFieldChanged);
-    _gstController.addListener(_onFieldChanged);
-    _merchantController.addListener(_onFieldChanged);
-    _notesController.addListener(_onFieldChanged);
-
+    // Controller notifications also fire on selection and focus changes.
+    // Only edits to the text invalidate a review.
+    for (final field in [
+      _amountController,
+      _gstController,
+      _merchantController,
+      _notesController,
+      _abnController,
+      _invoiceController
+    ]) {
+      var previous = field.text;
+      field.addListener(() {
+        if (!mounted || previous == field.text) return;
+        previous = field.text;
+        setState(() {
+          if (field == _amountController) _refreshTripSuggestion();
+          if (field == _abnController) _scheduleAbrLookup();
+          _confirmedByUser = false;
+          _detailsChanged = true;
+        });
+      });
+    }
     _checkAutoTripSuggestion();
+    _scheduleAbrLookup(immediate: true);
     if (widget.existingExpense == null) {
       unawaited(_captureCurrentLocation());
     }
+  }
+
+  List<String> get _pagePaths {
+    final raw = widget.existingExpense?.receiptAudit?.currentFields['pagePaths'];
+    if (raw is List) {
+      final list = raw.whereType<String>().where((p) => p.trim().isNotEmpty).toList();
+      if (list.isNotEmpty) return list;
+    }
+    final single = _imagePath?.trim();
+    if (single != null && single.isNotEmpty) return [single];
+    return const [];
+  }
+
+  void _scheduleAbrLookup({bool immediate = false}) {
+    _abrDebounce?.cancel();
+    final digits = _abnController.text.replaceAll(RegExp(r'\D'), '');
+    if (digits.length != 11) {
+      if (_abrRecord != null || _isAbrLookupPending) {
+        setState(() {
+          _abrRecord = null;
+          _isAbrLookupPending = false;
+        });
+      }
+      return;
+    }
+    if (immediate) {
+      unawaited(_runAbrLookup(digits));
+      return;
+    }
+    _abrDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) unawaited(_runAbrLookup(digits));
+    });
+  }
+
+  Future<void> _runAbrLookup(String abnDigits) async {
+    if (!mounted) return;
+    setState(() => _isAbrLookupPending = true);
+    final record = await _abrService.lookupAbn(rawAbn: abnDigits);
+    if (!mounted) return;
+    final currentDigits = _abnController.text.replaceAll(RegExp(r'\D'), '');
+    if (currentDigits != abnDigits) return;
+    setState(() {
+      _abrRecord = record;
+      _isAbrLookupPending = false;
+    });
   }
 
   Future<void> _captureCurrentLocation() async {
@@ -265,16 +350,6 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     }
   }
 
-  void _onFieldChanged() {
-    if (mounted) {
-      setState(() {
-        _confirmedByUser = false;
-        _detailsChanged = true;
-        _refreshTripSuggestion();
-      });
-    }
-  }
-
   ExpenseCategory _resolveInitialCategory() {
     final source =
         '${widget.categoryName}\n${widget.merchant}\n${widget.existingExpense?.notes ?? ''}';
@@ -282,21 +357,15 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     return match.category;
   }
 
-  final ValueNotifier<int> _allocationSheetTick = ValueNotifier<int>(0);
-
   @override
   void dispose() {
-    _amountController.removeListener(_onFieldChanged);
-    _gstController.removeListener(_onFieldChanged);
-    _merchantController.removeListener(_onFieldChanged);
-    _notesController.removeListener(_onFieldChanged);
+    _abrDebounce?.cancel();
     _merchantController.dispose();
     _amountController.dispose();
     _gstController.dispose();
     _notesController.dispose();
     _abnController.dispose();
     _invoiceController.dispose();
-    _allocationSheetTick.dispose();
     super.dispose();
   }
 
@@ -398,429 +467,6 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
           allocations: _allocations)
       .allocationError;
 
-  void _changeAllocation(int index,
-      {String? description,
-      double? amount,
-      double? gst,
-      bool clearGst = false,
-      AllocationPurpose? purpose,
-      ExpenseCategory? category}) {
-    final old = _allocations[index];
-    setState(() {
-      _allocations[index] = ReceiptAllocation(
-          description: description ?? old.description,
-          amount: amount ?? old.amount,
-          gstAmount: clearGst ? null : gst ?? old.gstAmount,
-          purpose: purpose ?? old.purpose,
-          category: category ?? old.category);
-      _confirmedByUser = false;
-      _detailsChanged = true;
-    });
-  }
-
-  Widget _buildAllocationEditor() {
-    final totalReceiptAmount =
-        double.tryParse(_amountController.text.replaceAll(',', '').trim()) ??
-            0.0;
-    final allocatedTotal = _allocations.fold(
-        0.0, (sum, l) => sum + (l.amount.isFinite ? l.amount : 0.0));
-    final work = _allocations
-        .where((l) => l.purpose == AllocationPurpose.work)
-        .fold(0.0, (sum, l) => sum + (l.amount.isFinite ? l.amount : 0.0));
-    final private = _allocations
-        .where((l) => l.purpose == AllocationPurpose.private)
-        .fold(0.0, (sum, l) => sum + (l.amount.isFinite ? l.amount : 0.0));
-
-    final totalCents = (totalReceiptAmount * 100).round();
-    final allocatedCents = (allocatedTotal * 100).round();
-    final differenceCents = totalCents - allocatedCents;
-    final remainingDiff = differenceCents / 100.0;
-    final isBalanced = _allocations.isNotEmpty && differenceCents == 0;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      margin: const EdgeInsets.symmetric(vertical: 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: _allocations.isEmpty
-              ? AppColor.line
-              : (isBalanced ? AppColor.positive : Colors.amber.shade700),
-          width: isBalanced ? 1.5 : 1.0,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Expanded(
-                child: Text('What belongs to work / vehicle?',
-                    style: AppType.cardTitle),
-              ),
-              if (_allocations.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isBalanced
-                        ? AppColor.positive.withValues(alpha: 0.12)
-                        : Colors.amber.shade100,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    isBalanced
-                        ? 'Balanced 100%'
-                        : (remainingDiff > 0
-                            ? 'Rem: \$${remainingDiff.toStringAsFixed(2)}'
-                            : 'Exceeded: \$${(-remainingDiff).toStringAsFixed(2)}'),
-                    style: AppType.navLabel.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: isBalanced
-                          ? AppColor.positive
-                          : Colors.amber.shade900,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Keep the full receipt. Separate personal purchases before calculating business use.',
-            style: AppType.secondary,
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (_allocations.isEmpty)
-                TextButton.icon(
-                  key: const ValueKey('split-receipt'),
-                  icon: const Icon(Icons.call_split),
-                  label: const Text('Separate personal / work items'),
-                  onPressed: _isSaving
-                      ? null
-                      : () {
-                          setState(() {
-                            _allocations = [
-                              ReceiptAllocation(
-                                  description: 'Receipt items',
-                                  amount: double.tryParse(_amountController.text
-                                          .replaceAll(',', '')
-                                          .trim()) ??
-                                      0,
-                                  purpose: AllocationPurpose.unresolved,
-                                  category: _selectedCategory)
-                            ];
-                            _confirmedByUser = false;
-                            _detailsChanged = true;
-                          });
-                          _allocationSheetTick.value++;
-                        },
-                ),
-              ActionChip(
-                key: const ValueKey('preset-100-work'),
-                avatar: const Icon(Icons.business_center, size: 16),
-                label: const Text('100% Work'),
-                backgroundColor: _allocations.length == 1 &&
-                        _allocations.first.purpose == AllocationPurpose.work
-                    ? AppColor.positive.withValues(alpha: 0.15)
-                    : Colors.grey.shade100,
-                onPressed: _isSaving
-                    ? null
-                    : () {
-                        setState(() {
-                          _allocations = [
-                            ReceiptAllocation(
-                              description: _selectedCategory.displayName,
-                              amount: totalReceiptAmount,
-                              purpose: AllocationPurpose.work,
-                              category: _selectedCategory,
-                            ),
-                          ];
-                          _confirmedByUser = false;
-                          _detailsChanged = true;
-                        });
-                      },
-              ),
-              ActionChip(
-                key: const ValueKey('preset-split-snack'),
-                avatar: const Icon(Icons.remove_circle_outline, size: 16),
-                label: const Text('Deduct Personal Items'),
-                backgroundColor: Colors.grey.shade100,
-                onPressed: _isSaving
-                    ? null
-                    : () {
-                        setState(() {
-                          final defaultWork = (totalReceiptAmount > 10)
-                              ? (totalReceiptAmount - 10)
-                              : totalReceiptAmount;
-                          final defaultPrivate =
-                              totalReceiptAmount - defaultWork;
-                          _allocations = [
-                            ReceiptAllocation(
-                              description: 'Work items',
-                              amount:
-                                  double.parse(defaultWork.toStringAsFixed(2)),
-                              purpose: AllocationPurpose.work,
-                              category: _selectedCategory,
-                            ),
-                            ReceiptAllocation(
-                              description: 'Personal items (Drink/Food/Etc)',
-                              amount: double.parse(
-                                  defaultPrivate.toStringAsFixed(2)),
-                              purpose: AllocationPurpose.private,
-                            ),
-                          ];
-                          _confirmedByUser = false;
-                          _detailsChanged = true;
-                        });
-                      },
-              ),
-              if (_allocations.isNotEmpty)
-                ActionChip(
-                  key: const ValueKey('preset-clear-splits'),
-                  avatar: const Icon(Icons.refresh, size: 16),
-                  label: const Text('Reset'),
-                  backgroundColor: Colors.grey.shade100,
-                  onPressed: _isSaving
-                      ? null
-                      : () {
-                          setState(() {
-                            _allocations = [];
-                            _confirmedByUser = false;
-                            _detailsChanged = true;
-                          });
-                        },
-                ),
-            ],
-          ),
-          if (_allocations.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: SizedBox(
-                height: 8,
-                child: Row(
-                  children: [
-                    if (work > 0 && totalReceiptAmount > 0)
-                      Expanded(
-                        flex: ((work / totalReceiptAmount) * 100)
-                            .round()
-                            .clamp(1, 100),
-                        child: Container(color: AppColor.positive),
-                      ),
-                    if (private > 0 && totalReceiptAmount > 0)
-                      Expanded(
-                        flex: ((private / totalReceiptAmount) * 100)
-                            .round()
-                            .clamp(1, 100),
-                        child: Container(color: Colors.blueGrey),
-                      ),
-                    if (remainingDiff > 0 && totalReceiptAmount > 0)
-                      Expanded(
-                        flex: ((remainingDiff / totalReceiptAmount) * 100)
-                            .round()
-                            .clamp(1, 100),
-                        child: Container(color: Colors.amber.shade400),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Work: \$${work.toStringAsFixed(2)}',
-                  style: AppType.navLabel.copyWith(
-                      color: AppColor.positive),
-                ),
-                Text(
-                  'Personal: \$${private.toStringAsFixed(2)}',
-                  style: AppType.navLabel.copyWith(
-                      color: Colors.blueGrey),
-                ),
-                Text(
-                  'Total: \$${totalReceiptAmount.toStringAsFixed(2)}',
-                  style: AppType.navLabel.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: AppColor.ink),
-                ),
-              ],
-            ),
-          ],
-          for (var i = 0; i < _allocations.length; i++) ...[
-            const Divider(height: 28),
-            TextFormField(
-                key: ValueKey('allocation-description-$i-$_allocationRevision'),
-                initialValue: _allocations[i].description,
-                decoration: InputDecoration(labelText: 'Item ${i + 1} Name'),
-                onChanged: (v) => _changeAllocation(i, description: v)),
-            const SizedBox(height: 12),
-            TextFormField(
-                key: ValueKey('allocation-amount-$i-$_allocationRevision'),
-                initialValue: _allocations[i].amount > 0
-                    ? _allocations[i].amount.toStringAsFixed(2)
-                    : '',
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                    labelText: 'Item amount (AUD)', prefixText: '\$ '),
-                onChanged: (v) => _changeAllocation(i,
-                    amount: double.tryParse(v.replaceAll(',', '').trim()) ??
-                        double.nan)),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<AllocationPurpose>(
-                key: ValueKey('allocation-purpose-$i'),
-                initialValue: _allocations[i].purpose,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Use'),
-                items: const [
-                  DropdownMenuItem(
-                      value: AllocationPurpose.work,
-                      child: Text('Vehicle / work')),
-                  DropdownMenuItem(
-                      value: AllocationPurpose.private,
-                      child: Text('Personal — excluded')),
-                  DropdownMenuItem(
-                      value: AllocationPurpose.unresolved,
-                      child: Text('Not sure — excluded'))
-                ],
-                onChanged: (v) {
-                  if (v != null) _changeAllocation(i, purpose: v);
-                }),
-            if (_allocations[i].purpose != AllocationPurpose.private &&
-                _receiptIntelligence
-                    .isLikelyPersonalItem(_allocations[i].description)) ...[
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: ActionChip(
-                  key: ValueKey('mark-private-chip-$i'),
-                  avatar: const Icon(Icons.person_outline,
-                      size: 16, color: Colors.blueGrey),
-                  label: const Text('Mark as Private'),
-                  backgroundColor: Colors.blueGrey.shade50,
-                  onPressed: () {
-                    HapticFeedback.mediumImpact();
-                    _changeAllocation(i, purpose: AllocationPurpose.private);
-                  },
-                ),
-              ),
-            ],
-            if (_allocations[i].purpose == AllocationPurpose.work) ...[
-              const SizedBox(height: 12),
-              DropdownButtonFormField<ExpenseCategory>(
-                  key: ValueKey('allocation-category-$i'),
-                  initialValue: _allocations[i].category ?? _selectedCategory,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Item category'),
-                  items: ExpenseCategory.values
-                      .map((c) => DropdownMenuItem(
-                          value: c, child: Text(c.displayName)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) _changeAllocation(i, category: v);
-                  }),
-            ],
-            const SizedBox(height: 12),
-            TextFormField(
-                key: ValueKey('allocation-gst-$i-$_allocationRevision'),
-                initialValue:
-                    _allocations[i].gstAmount?.toStringAsFixed(2) ?? '',
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                    labelText: 'Item GST (if shown)',
-                    hintText: 'Leave blank if unknown'),
-                onChanged: (v) => _changeAllocation(i,
-                    clearGst: v.trim().isEmpty,
-                    gst: double.tryParse(v.replaceAll(',', '').trim()) ??
-                        double.nan)),
-            if (_allocations.length > 1)
-              Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                      icon: const Icon(Icons.delete_outline, size: 16),
-                      label: const Text('Remove item'),
-                      onPressed: () {
-                        setState(() {
-                          _allocations.removeAt(i);
-                          _allocationRevision++;
-                          _confirmedByUser = false;
-                          _detailsChanged = true;
-                        });
-                      })),
-          ],
-          if (_allocations.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('add-receipt-item'),
-                    icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Add item'),
-                    onPressed: () {
-                      setState(() {
-                        _allocations.add(const ReceiptAllocation(
-                            description: '',
-                            amount: 0,
-                            purpose: AllocationPurpose.unresolved));
-                        _confirmedByUser = false;
-                        _detailsChanged = true;
-                      });
-                      _allocationSheetTick.value++;
-                    },
-                  ),
-                ),
-                if (remainingDiff > 0) ...[
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.tonalIcon(
-                      key: const ValueKey('auto-balance-remaining'),
-                      icon: const Icon(Icons.auto_fix_high, size: 16),
-                      label: Text(
-                          '+\$${remainingDiff.toStringAsFixed(2)} Personal'),
-                      onPressed: () {
-                        setState(() {
-                          _allocations.add(ReceiptAllocation(
-                            description: 'Personal remaining balance',
-                            amount: remainingDiff,
-                            purpose: AllocationPurpose.private,
-                          ));
-                          _confirmedByUser = false;
-                          _detailsChanged = true;
-                        });
-                      },
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _allocationError ?? 'Items balance perfectly with receipt total.',
-              style: AppType.secondary.copyWith(
-                fontWeight: FontWeight.w600,
-                color: _allocationError == null
-                    ? AppColor.positive
-                    : AppColor.critical,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   ReceiptValidationResult _evaluateValidation() {
     final amt =
         double.tryParse(_amountController.text.replaceAll(',', '').trim()) ??
@@ -853,6 +499,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
         .toList(growable: false);
     return _preDbValidator.validateAndSanitize(
       ocrResult: ocr,
+      abrRecord: _abrRecord,
       logbookStartDate: widget.appState.vehicles
           .where((v) => v.id == _vehicleId)
           .firstOrNull
@@ -933,7 +580,8 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
 
   Future<void> _saveAndCommitExpense() async {
     if (_linkedTripId != null && _eligibleTrip(_linkedTripId) == null) {
-      AppToast.show(context, 'Unlink legacy trip first', isError: true);
+      AppToast.show(context, 'Remove the existing trip link first',
+          isError: true);
       return;
     }
     if (_pickingReceipt || _isSaving) return;
@@ -950,7 +598,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       return;
     }
     if (_confirmedByUser && _merchantController.text.trim().isEmpty) {
-      AppToast.show(context, 'Enter merchant name', isError: true);
+      AppToast.show(context, 'Enter the business you paid', isError: true);
       return;
     }
 
@@ -1030,7 +678,8 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       double parsedAmount, bool isVault, String? reason) async {
     if (_isSaving) return;
     if (_linkedTripId != null && _eligibleTrip(_linkedTripId) == null) {
-      AppToast.show(context, 'Unlink legacy trip first', isError: true);
+      AppToast.show(context, 'Remove the existing trip link first',
+          isError: true);
       return;
     }
     if (_dateNeedsReview) {
@@ -1167,6 +816,21 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
             widget.appState.saveWorkflowReceipt(expense));
       }
 
+      if (widget.onSaveDraft == null &&
+          (_confirmedByUser || _detailsChanged) &&
+          merchantName != 'Work Expense') {
+        await widget.appState.saveSupplierRuleOverride(
+          supplierAbn: _abnController.text.trim().isEmpty
+              ? null
+              : _abnController.text.trim(),
+          supplierName: merchantName,
+          category: savedCategory,
+          scope: savedCategory.isCarExpense
+              ? ExpenseScope.vehicle
+              : ExpenseScope.business,
+        );
+      }
+
       if (!mounted) return;
       Navigator.of(context).pop(true);
 
@@ -1197,32 +861,40 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     required String label,
     VoidCallback? onTap,
   }) {
+    final pill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: AdaptiveRow(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: textColor),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: AppType.navLabel.copyWith(
+              color: textColor,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          if (onTap != null) ...[
+            const SizedBox(width: 3),
+            Icon(Icons.chevron_right_rounded, size: 14, color: textColor),
+          ],
+        ],
+      ),
+    );
+    if (onTap == null) return pill;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: backgroundColor,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: AdaptiveRow(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: textColor),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: AppType.navLabel.copyWith(
-                color: textColor,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            if (onTap != null) ...[
-              const SizedBox(width: 3),
-              Icon(Icons.chevron_right_rounded, size: 14, color: textColor),
-            ],
-          ],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        child: Center(
+          widthFactor: 1.0,
+          child: pill,
         ),
       ),
     );
@@ -1249,6 +921,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
               maxScale: 5,
               child: Image.file(
                 File(path),
+                cacheWidth: 960,
                 fit: BoxFit.contain,
                 errorBuilder: (_, __, ___) =>
                     const Text('Receipt preview unavailable'),
@@ -1289,40 +962,6 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     return '$formattedHour:$minute $period';
   }
 
-  String _categoryIdFor(ExpenseCategory category) {
-    switch (category) {
-      case ExpenseCategory.fuel:
-        return 'Fuel';
-      case ExpenseCategory.toolsMaterials:
-        return 'Materials';
-      case ExpenseCategory.maintenanceTyres:
-        return 'Service';
-      case ExpenseCategory.tollsParking:
-        return 'Tolls';
-      case ExpenseCategory.rego:
-      case ExpenseCategory.insurance:
-      case ExpenseCategory.interest:
-      case ExpenseCategory.otherBusiness:
-        return 'Other';
-    }
-  }
-
-  ExpenseCategory _categoryFromId(String id) {
-    switch (id) {
-      case 'Fuel':
-        return ExpenseCategory.fuel;
-      case 'Materials':
-      case 'Tools':
-        return ExpenseCategory.toolsMaterials;
-      case 'Service':
-        return ExpenseCategory.maintenanceTyres;
-      case 'Tolls':
-        return ExpenseCategory.tollsParking;
-      default:
-        return ExpenseCategory.otherBusiness;
-    }
-  }
-
   Future<void> _showVehiclePickerSheet() async {
     final vehicles = widget.appState.vehicles;
     if (vehicles.isEmpty) return;
@@ -1349,6 +988,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                         : null,
                     onTap: () {
                       setState(() {
+                        if (v.id == _vehicleId) return;
                         _vehicleId = v.id;
                         _linkedTripId = null;
                         _suggestedTripId = null;
@@ -1366,28 +1006,34 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   }
 
   Future<void> _showAllocationSheet() async {
-    await AppBottomSheet.show<void>(
+    final totalReceiptAmount =
+        double.tryParse(_amountController.text.replaceAll(',', '').trim()) ??
+            0.0;
+    final receiptGst =
+        double.tryParse(_gstController.text.replaceAll(',', '').trim());
+    final updated = await ReceiptSplitSheet.show(
       context,
-      builder: (sheetCtx) => AppBottomSheet(
-        showDragHandle: false,
-        padding: EdgeInsets.zero,
-        child: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.only(
-              left: 16,
-              right: 16,
-              top: 16,
-              bottom: MediaQuery.of(sheetCtx).viewInsets.bottom + 16,
-            ),
-            child: ValueListenableBuilder<int>(
-              valueListenable: _allocationSheetTick,
-              builder: (_, __, ___) =>
-                  SingleChildScrollView(child: _buildAllocationEditor()),
-            ),
-          ),
-        ),
-      ),
+      totalReceiptAmount: totalReceiptAmount,
+      receiptGstAmount: receiptGst,
+      defaultCategory: _selectedCategory,
+      initialAllocations: _allocations,
+      readOnly: _isSaving,
+      onChanged: (next) {
+        if (!mounted) return;
+        setState(() {
+          _allocations = List<ReceiptAllocation>.of(next);
+          _confirmedByUser = false;
+          _detailsChanged = true;
+        });
+      },
     );
+    if (updated != null && mounted) {
+      setState(() {
+        _allocations = List<ReceiptAllocation>.of(updated);
+        _confirmedByUser = false;
+        _detailsChanged = true;
+      });
+    }
   }
 
   Future<void> _confirmDeleteExpense() async {
@@ -1423,11 +1069,11 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   Widget build(BuildContext context) {
     final vehicle =
         widget.appState.vehicles.where((v) => v.id == _vehicleId).firstOrNull;
-    final vehicleName = vehicle != null
-        ? (vehicle.make.isNotEmpty
-            ? '${vehicle.make} ${vehicle.model} · ${vehicle.regoPlate}'
-            : vehicle.vehicleType.displayName)
-        : 'Select vehicle';
+    final vehicleName = vehicle == null
+        ? 'Select vehicle'
+        : vehicle.make.isNotEmpty
+            ? vehicle.displayName
+            : vehicle.vehicleType.displayName;
     final isCentsPerKm = vehicle?.taxMethod == TaxMethod.centsPerKm;
     final rateCents =
         widget.appState.taxRuleService.getRateCentsForDate(_selectedDate);
@@ -1448,15 +1094,14 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
             0.0;
     final parsedGst =
         double.tryParse(_gstController.text.replaceAll(',', '').trim());
-    final legalMaxGst = parsedAmount > 0
-        ? double.parse((parsedAmount / 11.0).toStringAsFixed(2))
-        : 0.0;
-    final isGstExceeded = parsedGst != null && parsedGst > (legalMaxGst + 0.05);
+    final isGstExceeded =
+        parsedGst != null && parsedGst > parsedAmount / 11 + 0.01;
 
-    final bool isAtoReady =
-        valResult.atoReport.isAuditReady && !_dateNeedsReview && !isGstExceeded;
-    final bool abnNeedsReview = _abnController.text.trim().isEmpty;
-    final bool invoiceNeedsReview = _invoiceController.text.trim().isEmpty;
+    final extractedFromReceipt = widget.receiptOcrResult != null;
+    final bool abnNeedsReview =
+        extractedFromReceipt && _abnController.text.trim().isEmpty;
+    final bool invoiceNeedsReview =
+        extractedFromReceipt && _invoiceController.text.trim().isEmpty;
 
     final linkedTrip =
         _linkedTripId != null ? _eligibleTrip(_linkedTripId) : null;
@@ -1466,13 +1111,18 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
             : 'Legacy link — unlink or review')
         : null;
 
+    final extracted = widget.existingExpense == null && extractedFromReceipt;
+    final editingReceipt = widget.existingExpense != null &&
+        (_imagePath?.trim().isNotEmpty ?? false) &&
+        widget.onSaveDraft == null;
     final String primaryCtaLabel = widget.onSaveDraft != null
         ? 'Update Receipt Draft'
         : widget.existingExpense != null
             ? 'Save Changes'
             : 'Save';
 
-    return Scaffold(
+    return AdaptiveActionPage(
+      centerWhenFits: false,
       backgroundColor: AppColor.canvas,
       appBar: AppBar(
         backgroundColor: AppColor.surface,
@@ -1483,9 +1133,12 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
-          'Expense detail',
-          style: AppType.section
-              .copyWith(fontWeight: FontWeight.w900, color: AppColor.ink),
+          extracted
+              ? 'Review your receipt'
+              : editingReceipt
+                  ? 'Edit receipt details'
+                  : 'Expense detail',
+          style: AppType.section,
         ),
         centerTitle: true,
         actions: [
@@ -1539,28 +1192,59 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
           ),
         ],
       ),
-      body: AbsorbPointer(
+      bodyBuilder: (context, budget) => AbsorbPointer(
         absorbing: _isSaving,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(S.lg, S.lg, S.lg, S.xl),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Zone 1: Evidence Header
-              ExpenseEvidenceHeader(
-                receiptImagePath: _imagePath,
-                isAtoReady: isAtoReady,
-                statusLabel: _isVaultOnly
-                    ? 'Vault Only'
-                    : (isAtoReady ? 'ATO Ready' : 'Needs Review'),
-                onTapThumbnail: (_imagePath != null &&
-                        _imagePath!.trim().isNotEmpty)
-                    ? _showReceiptPhoto
-                    : null,
-                onRetakeReceipt:
+              if (extracted || editingReceipt) ...[
+                Text(
+                    extracted
+                        ? 'Draft extracted from photo, not saved. Check the merchant, date, amount and category.'
+                        : 'Check the receipt before updating this record.',
+                    key: const ValueKey('receipt-review-guidance'),
+                    style: AppType.secondary),
+                const SizedBox(height: S.md),
+              ],
+              // Zone 1: Pinned Receipt Viewer & ATO Substantiation
+              ReceiptPinnedViewer(
+                receiptPath: _imagePath,
+                pagePaths: _pagePaths,
+                onFullScreenZoom:
+                    (_imagePath != null && _imagePath!.trim().isNotEmpty)
+                        ? _showReceiptPhoto
+                        : null,
+                onReplacePhoto:
                     _pickingReceipt || _isSaving ? null : _attachReceipt,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: S.md),
+              AtoSubstantiationCard(
+                report: valResult.atoReport,
+                amount: parsedAmount,
+                abn: _abnController.text.trim(),
+                abrRecord: _abrRecord,
+                isAbrLookupPending: _isAbrLookupPending,
+              ),
+              if (valResult.isDuplicateSuspected) ...[
+                const SizedBox(height: S.sm),
+                _buildStatusPill(
+                  backgroundColor: AppColor.attentionTint,
+                  textColor: AppColor.attentionStrong,
+                  icon: LucideIcons.alertTriangle,
+                  label: 'Possible duplicate receipt',
+                  onTap: () => _showTacticalGuidanceSheet(
+                    context: context,
+                    title: 'Possible duplicate receipt',
+                    explanation:
+                        'A receipt with the same supplier, amount, and date is already recorded. Review both before saving separately.',
+                    primaryLabel: 'Keep Reviewing',
+                    onPrimary: () {},
+                  ),
+                ),
+              ],
+              const SizedBox(height: S.lg),
 
               // Zone 2: Core Form
               ExpenseCoreForm(
@@ -1571,10 +1255,12 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                     ? 'Choose purchase date'
                     : Formatters.date(_selectedDate),
                 onTapDate: _pickDate,
-                selectedCategory: _categoryIdFor(_selectedCategory),
-                onCategorySelected: (id) {
+                selectedCategory: _selectedCategory,
+                currency: _currency,
+                onCategorySelected: (category) {
                   setState(() {
-                    _selectedCategory = _categoryFromId(id);
+                    _selectedCategory = category;
+                    _confirmedByUser = false;
                     _refreshTripSuggestion();
                     _categoryConfirmed = true;
                     _detailsChanged = true;
@@ -1585,8 +1271,9 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                 onClearLinkedTrip: _linkedTripId != null
                     ? () => setState(() {
                           _linkedTripId = null;
-                          _autoMatchReason = null;
+                          _confirmedByUser = false;
                           _detailsChanged = true;
+                          _autoMatchReason = null;
                         })
                     : null,
                 highlightAmount: parsedAmount <= 0,
@@ -1594,13 +1281,25 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                 highlightMerchant: _merchantController.text.trim().isEmpty,
                 highlightDate: _dateNeedsReview,
                 highlightCategory: !_categoryConfirmed,
-                onAmountChanged: (_) => setState(() => _detailsChanged = true),
-                onGstChanged: (_) => setState(() => _detailsChanged = true),
-                onMerchantChanged: (_) =>
-                    setState(() => _detailsChanged = true),
               ),
-              if (methodConflict != null) ...[
-                const SizedBox(height: 12),
+              if (isGstExceeded)
+                Padding(
+                    padding: const EdgeInsets.only(top: S.sm),
+                    child: Text(
+                        'Check the GST on the receipt, or leave it blank if unknown.',
+                        style: AppType.secondary
+                            .copyWith(color: AppColor.attentionInk))),
+              const SizedBox(height: S.md),
+              OutlinedButton.icon(
+                key: const ValueKey('split-receipt'),
+                icon: const Icon(LucideIcons.split, size: 16),
+                label: Text(_allocations.isEmpty
+                    ? 'Split Work / Private'
+                    : 'Edit Split (${_allocations.length} items)'),
+                onPressed: _isSaving ? null : _showAllocationSheet,
+              ),
+              if (methodConflict != null && !_isVaultOnly) ...[
+                const SizedBox(height: S.md),
                 _buildStatusPill(
                   backgroundColor: AppColor.attentionTint,
                   textColor: AppColor.attentionStrong,
@@ -1625,7 +1324,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                 ),
               ],
               if (_suggestedTripId != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: S.md),
                 Card(
                   margin: EdgeInsets.zero,
                   child: CheckboxListTile(
@@ -1648,16 +1347,18 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                         _confirmedByUser = false;
                         _detailsChanged = true;
                       });
-                      _allocationSheetTick.value++;
                     },
                   ),
                 ),
               ],
-              const SizedBox(height: 16),
+              const SizedBox(height: S.lg),
 
               // Zone 3: Collapsible Tax & Audit Details
               ExpenseTaxDetailsSection(
-                initiallyExpanded: abnNeedsReview || invoiceNeedsReview,
+                currency: _currency,
+                initiallyExpanded: _allocations.isNotEmpty ||
+                    abnNeedsReview ||
+                    invoiceNeedsReview,
                 abnController: _abnController,
                 invoiceNumberController: _invoiceController,
                 notesController: _notesController,
@@ -1670,34 +1371,39 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                 highlightAbn: abnNeedsReview,
                 highlightInvoiceNumber: invoiceNeedsReview,
               ),
-              const SizedBox(height: 12),
-              CheckboxListTile(
-                key: const ValueKey('confirm-expense-details'),
-                value: _confirmedByUser,
-                onChanged: _isSaving || _pickingReceipt
-                    ? null
-                    : (value) =>
-                        setState(() => _confirmedByUser = value ?? false),
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: const Text(
-                    'I checked the amount, date, category and receipt'),
-              ),
             ],
           ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: TactilePrimaryButton(
+      bottomAction: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            type: MaterialType.transparency,
+            child: CheckboxListTile(
+              key: const ValueKey('confirm-expense-details'),
+              value: _confirmedByUser,
+              onChanged: _isSaving || _pickingReceipt
+                  ? null
+                  : (value) =>
+                      setState(() => _confirmedByUser = value ?? false),
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text(
+                  'I checked the amount, date, category and receipt'),
+            ),
+          ),
+          const SizedBox(height: S.sm),
+          TactilePrimaryButton(
             label: primaryCtaLabel,
+            leadingIcon: Icons.check_rounded,
             baseColor: AppColor.brand,
             isLoading: _isSaving,
             onPressed:
                 _isSaving || _pickingReceipt ? null : _saveAndCommitExpense,
           ),
-        ),
+        ],
       ),
     );
   }
@@ -1729,7 +1435,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'LINK TO WORK TRIP',
+                          'Link to work trip',
                           style: AppType.eyebrow.copyWith(
                             fontWeight: FontWeight.w900,
                             letterSpacing: 0.6,
@@ -1762,7 +1468,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                         ),
                       ),
                       subtitle: Text(
-                        'Remove evidence correlation with this trip',
+                        'Keep this expense without a trip link.',
                         style: AppType.navLabel
                             .copyWith(fontWeight: FontWeight.w400),
                       ),
@@ -1770,6 +1476,8 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                         HapticFeedback.selectionClick();
                         setState(() {
                           _linkedTripId = null;
+                          _confirmedByUser = false;
+                          _detailsChanged = true;
                           _autoMatchReason = null;
                         });
                         Navigator.of(ctx).pop();
@@ -1805,14 +1513,12 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
 
                               return ListTile(
                                 selected: isSelected,
-                                selectedTileColor:
-                                    AppColor.surfaceNavy.withValues(alpha: 0.08),
+                                selectedTileColor: AppColor.brandTint,
                                 leading: Container(
                                   padding: const EdgeInsets.all(8),
                                   decoration: BoxDecoration(
                                     color: isSelected
-                                        ? AppColor.surfaceNavy
-                                            .withValues(alpha: 0.2)
+                                        ? AppColor.brandTintStrong
                                         : AppColor.canvas,
                                     shape: BoxShape.circle,
                                   ),
@@ -1825,7 +1531,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                                   ),
                                 ),
                                 title: Text(
-                                  '$dateStr ($timeStr) • ${trip.distanceKm.toStringAsFixed(1)} km',
+                                  '${Formatters.date(trip.date)} · $timeStr · ${Formatters.distance(trip.distanceKm)}',
                                   style: AppType.secondary.copyWith(
                                     fontWeight: FontWeight.w800,
                                     color: isSelected
@@ -1846,7 +1552,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                                 ),
                                 trailing: isSelected
                                     ? const Icon(LucideIcons.check,
-                                        color: AppColor.surfaceNavy, size: 20)
+                                        color: AppColor.brand, size: 20)
                                     : const Icon(Icons.chevron_right_rounded,
                                         color: AppColor.inkMuted, size: 18),
                                 onTap: () {

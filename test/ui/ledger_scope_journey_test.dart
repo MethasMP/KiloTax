@@ -4,7 +4,6 @@ import 'package:kiloclaim/data/models/vehicle.dart';
 import 'package:kiloclaim/services/tax/ato_tax_period_engine.dart';
 import 'package:kiloclaim/state/app_state.dart';
 import 'package:kiloclaim/ui/screens/cpk/cpk_trip_entry_screen.dart';
-import 'package:kiloclaim/ui/screens/evidence/evidence_review_screen.dart';
 import 'package:kiloclaim/ui/screens/home/widgets/trips_ledger_tab.dart';
 import 'package:kiloclaim/ui/screens/logbook/logbook_trip_entry_screen.dart';
 
@@ -53,21 +52,15 @@ void main() {
     });
   }
 
-  testWidgets('ledger evidence tools retain historical year and vehicle',
+  testWidgets('ledger header retains historical year and vehicle',
       (tester) async {
     final state = await stateWithVehicles(TaxMethod.centsPerKm);
     await tester.pumpWidget(MaterialApp(
         home: TripsLedgerTab(
             appState: state, initialVehicleId: 'b', financialYear: '2023-24')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Trip tools'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Review evidence'));
-    await tester.pumpAndSettle();
-    final review =
-        tester.widget<EvidenceReviewScreen>(find.byType(EvidenceReviewScreen));
-    expect(review.vehicleId, 'b');
-    expect(review.financialYear, '2023-24');
+    expect(find.text('Ford Ranger'), findsOneWidget);
+    expect(find.text('FY 2023-24'), findsOneWidget);
     expect(state.primaryVehicle?.id, 'a');
   });
 }

@@ -86,6 +86,7 @@ class _ReceiptProcessingViewState extends State<ReceiptProcessingView>
                                 ? _previewFallback()
                                 : Image.file(
                                     File(widget.imagePath!),
+                                    cacheWidth: 960,
                                     fit: BoxFit.contain,
                                     excludeFromSemantics: true,
                                     errorBuilder: (_, __, ___) =>

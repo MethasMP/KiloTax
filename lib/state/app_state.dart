@@ -15,6 +15,12 @@ import '../data/models/in_flight_trip.dart';
 import '../data/models/logbook_period.dart';
 import '../data/models/user_profile.dart';
 import '../data/models/job_site.dart';
+import '../data/models/supplier_rule.dart';
+import '../data/models/bank_transaction.dart';
+import '../services/ocr/supplier_rule_service.dart';
+import '../services/bank/bank_statement_parser.dart';
+import '../services/bank/bank_match_engine.dart';
+import '../services/tax/bas_summary_service.dart';
 import '../services/tracking/job_site_geofence_engine.dart';
 import '../services/notifications/notification_service.dart';
 import '../services/engine/evidence_engine.dart';
@@ -67,6 +73,8 @@ class AppState extends ChangeNotifier {
   final List<AnnualVehicleOdometer> _annualOdometers = [];
   final List<LogbookPeriod> _logbookPeriods = [];
   final List<JobSite> _jobSites = [];
+  final List<SupplierRule> _supplierRules = [];
+  final List<BankTransaction> _bankTransactions = [];
   LogbookPeriod? _activeLogbookPeriod;
   final EvidenceVaultService _evidenceVaultService;
 
@@ -182,6 +190,9 @@ class AppState extends ChangeNotifier {
       List.unmodifiable(_annualOdometers);
   List<JobSite> get jobSites => List.unmodifiable(_jobSites);
   List<LogbookPeriod> get logbookPeriods => List.unmodifiable(_logbookPeriods);
+  List<SupplierRule> get supplierRules => List.unmodifiable(_supplierRules);
+  List<BankTransaction> get bankTransactions =>
+      List.unmodifiable(_bankTransactions);
   LogbookPeriod? get activeLogbookPeriod => _activeLogbookPeriod;
 
   /// Returns recent distinct custom purposes logged across trips (up to 4)
@@ -912,6 +923,12 @@ class AppState extends ChangeNotifier {
           .firstOrNull;
 
       _userProfile = _storageService!.loadUserProfile();
+
+      _supplierRules.clear();
+      _supplierRules.addAll(_storageService!.loadSupplierRules());
+
+      _bankTransactions.clear();
+      _bankTransactions.addAll(_storageService!.loadBankTransactions());
     }
 
     await attachSupabaseAuth();
@@ -4349,6 +4366,123 @@ class AppState extends ChangeNotifier {
       fuelPlausibility: fuelPlausibility,
       ghostTrips: ghostTrips,
       watchdogReport: watchdogReport,
+    );
+  }
+
+  // ── Phase 2 & 3 Helpers (Supplier Rules, Bank Match, BAS Summary) ─────────
+
+  SupplierRule? matchSupplierRule({
+    String? supplierAbn,
+    String? supplierName,
+  }) {
+    return const SupplierRuleService().matchRule(
+      rules: _supplierRules,
+      supplierAbn: supplierAbn,
+      supplierName: supplierName,
+    );
+  }
+
+  Future<void> saveSupplierRuleOverride({
+    String? supplierAbn,
+    required String supplierName,
+    required ExpenseCategory category,
+    ExpenseScope scope = ExpenseScope.business,
+    TaxCode taxCode = TaxCode.gst,
+    double businessPercentage = 100.0,
+  }) async {
+    final updated = const SupplierRuleService().upsertRuleFromUserOverride(
+      existingRules: _supplierRules,
+      supplierAbn: supplierAbn,
+      supplierName: supplierName,
+      category: category,
+      scope: scope,
+      taxCode: taxCode,
+      businessPercentage: businessPercentage,
+    );
+    _supplierRules
+      ..clear()
+      ..addAll(updated);
+    await _storageService?.saveSupplierRules(_supplierRules);
+    notifyListeners();
+  }
+
+  Future<List<BankTransaction>> importBankStatement({
+    required String content,
+    String accountLabel = 'Business Account',
+  }) async {
+    final added = const BankStatementParser().parseAndDeduplicate(
+      content: content,
+      accountLabel: accountLabel,
+      existing: _bankTransactions,
+    );
+    if (added.isNotEmpty) {
+      _bankTransactions.addAll(added);
+      await _storageService?.saveBankTransactions(_bankTransactions);
+      notifyListeners();
+    }
+    return added;
+  }
+
+  List<BankMatchCandidate> findBankMatchCandidates({
+    int maxDateDeltaDays = 3,
+  }) {
+    return const BankMatchEngine().findCandidates(
+      transactions: _bankTransactions,
+      expenses: _expenses,
+      trips: _trips,
+      maxDateDeltaDays: maxDateDeltaDays,
+    );
+  }
+
+  Future<void> confirmBankMatch({
+    required BankTransaction transaction,
+    required VehicleExpense expense,
+    Trip? trip,
+  }) async {
+    final idx =
+        _bankTransactions.indexWhere((t) => t.id == transaction.id);
+    if (idx < 0) return;
+    _bankTransactions[idx] = const BankMatchEngine().confirmMatch(
+      transaction: _bankTransactions[idx],
+      expense: expense,
+      trip: trip,
+    );
+    await _storageService?.saveBankTransactions(_bankTransactions);
+    notifyListeners();
+  }
+
+  Future<void> unmatchBankTransaction(String transactionId) async {
+    final idx = _bankTransactions.indexWhere((t) => t.id == transactionId);
+    if (idx < 0) return;
+    _bankTransactions[idx] =
+        const BankMatchEngine().unmatch(_bankTransactions[idx]);
+    await _storageService?.saveBankTransactions(_bankTransactions);
+    notifyListeners();
+  }
+
+  List<({BankTransaction transaction, String flag})>
+      get missingReceiptBankDebits =>
+          const BankMatchEngine().missingReceiptDebits(_bankTransactions);
+
+  BasSummary computeBasSummary({
+    BasQuarter? quarter,
+    String? financialYear,
+    Map<String, bool> gstRegisteredByAbn = const {},
+  }) {
+    final fy = financialYear ?? activeTaxRule.financialYear;
+    final range = quarter == null
+        ? null
+        : BasSummaryService.quarterDateRange(fy, quarter);
+    final vehicleMethods = {
+      for (final v in _vehicles) v.id: v.taxMethod,
+    };
+    return const BasSummaryService().summarize(
+      expenses: _expenses,
+      vehicleMethods: vehicleMethods,
+      gstRegisteredByAbn: gstRegisteredByAbn,
+      periodStart: range?.start,
+      periodEndExclusive: range?.endExclusive,
+      defaultVehicleMethod: _primaryVehicle?.taxMethod,
     );
   }
 

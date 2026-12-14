@@ -206,7 +206,7 @@ void main() {
                 find.widgetWithText(OutlinedButton, 'Add trip'))
             .onPressed,
         isNotNull);
-    await tester.tap(find.text('3. Receipts'));
+    await tester.tap(find.text('Receipts'));
     await tester.pumpAndSettle();
     expect(
         tester
@@ -214,7 +214,7 @@ void main() {
                 find.widgetWithText(FilledButton, 'Add receipt manually'))
             .onPressed,
         isNotNull);
-    await tester.tap(find.text('4. Pack'));
+    await tester.tap(find.text('Pack'));
     await tester.pumpAndSettle();
     expect(
         tester
@@ -227,15 +227,21 @@ void main() {
   testWidgets('review form saves actual mixed distance and returns to workflow',
       (tester) async {
     await tester.pumpWidget(MaterialApp(home: WorkflowScreen(appState: state)));
-    await tester.tap(find.text('20.0 km · Unclassified'));
+    await tester.tap(find.textContaining('20.0 km'));
     await tester.pumpAndSettle();
     expect(find.byType(WorkflowTripEditor), findsOneWidget);
+    await tester.ensureVisible(find.text('Mixed'));
     await tester.tap(find.text('Mixed'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.widgetWithText(TextField, 'Business purpose'));
     await tester.enterText(find.widgetWithText(TextField, 'Business purpose'),
         'Repair Smith switchboard');
+    await tester.ensureVisible(
+        find.widgetWithText(TextField, 'Business distance (km)'));
     await tester.enterText(
         find.widgetWithText(TextField, 'Business distance (km)'), '15');
+    await tester.ensureVisible(
+        find.widgetWithText(TextField, 'Allocation explanation'));
     await tester.enterText(
         find.widgetWithText(TextField, 'Allocation explanation'),
         '5 km measured private detour');

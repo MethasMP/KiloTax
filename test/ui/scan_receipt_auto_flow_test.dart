@@ -51,7 +51,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     expect(scanner.calls, 1);
     final button = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, 'Open camera scanner'));
+        find.widgetWithText(FilledButton, 'Take a photo'));
     expect(button.onPressed, isNull);
     scanner.result.complete([]);
     await tester.pumpAndSettle();
@@ -103,7 +103,7 @@ void main() {
     scanner.result.completeError(Exception('Camera unavailable'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Couldn’t open the camera.'), findsOneWidget);
-    expect(find.text('Choose from gallery'), findsOneWidget);
+    expect(find.text('Choose a photo'), findsOneWidget);
     expect(find.byType(ExpenseDetailScreen), findsNothing);
     expect(scanner.calls, 1);
   });

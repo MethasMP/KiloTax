@@ -19,6 +19,8 @@ import 'tax_pack_documents.dart';
 import 'evidence_review_service.dart';
 import 'tax_calculator_service.dart';
 import 'receipt_export_resolver.dart';
+import 'accounting_csv_exporter.dart';
+import '../tax/bas_summary_service.dart';
 
 class TaxPackArtifact {
   final Directory directory;
@@ -27,6 +29,7 @@ class TaxPackArtifact {
   final int receiptCount;
   final int issueCount;
   final List<List<String>> reviewGroups;
+  final BasSummary? basSummary;
 
   File get reportFile => File('${directory.path}/Report.pdf');
 
@@ -37,6 +40,7 @@ class TaxPackArtifact {
     required this.receiptCount,
     required this.issueCount,
     this.reviewGroups = const [],
+    this.basSummary,
   });
 
   String get description =>
@@ -64,6 +68,7 @@ class TaxPackBuilder {
     List<AnnualVehicleOdometer> annualOdometers = const [],
     List<LogbookPeriod> logbookPeriods = const [],
     ReceiptExportResolver? receiptResolver,
+    bool includeAccountingCsvExports = false,
   }) async {
     const reviewer = EvidenceReviewService();
     final snapshot = reviewer.evaluate(
@@ -253,7 +258,23 @@ class TaxPackBuilder {
     final pdf = await compute(renderTaxPackPdf,
         (data: documents.pdfData, regular: regular, bold: bold));
     archive.addFile(ArchiveFile('Report.pdf', pdf.length, pdf));
+    if (includeAccountingCsvExports) {
+      const csvExporter = AccountingCsvExporter();
+      final xeroBytes =
+          utf8.encode(csvExporter.buildXeroBillsCsv(report.expenses));
+      archive.addFile(
+          ArchiveFile('Exports/xero_bills.csv', xeroBytes.length, xeroBytes));
+      final myobBytes =
+          utf8.encode(csvExporter.buildMyobPurchasesCsv(report.expenses));
+      archive.addFile(ArchiveFile(
+          'Exports/myob_purchases.csv', myobBytes.length, myobBytes));
+    }
+    final basSummary = const BasSummaryService().summarize(
+      expenses: report.expenses,
+      defaultVehicleMethod: vehicle.taxMethod,
+    );
     final metadata = documents.buildMetadata();
+    metadata['basSummary'] = basSummary.toJson();
     metadata['files'] = [
       ...archive.files.map((file) => file.name),
       'Supporting/record-history.json'
@@ -286,7 +307,8 @@ class TaxPackBuilder {
           receiptCount: receiptCount,
           issueCount: documents.reviewGroups.length,
           reviewGroups: List.unmodifiable(documents.reviewGroups
-              .map((row) => List<String>.unmodifiable(row))));
+              .map((row) => List<String>.unmodifiable(row))),
+          basSummary: basSummary);
     } catch (_) {
       await directory.delete(recursive: true);
       rethrow;

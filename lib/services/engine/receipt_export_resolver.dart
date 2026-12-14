@@ -127,7 +127,9 @@ class ReceiptExportResolver {
 
   Future<Map<String, dynamic>?> _cloudRecord(VehicleExpense expense) async {
     final id = SyncEngineService.cloudId(expense.id, ownerId);
-    final vehicle = SyncEngineService.cloudId(expense.vehicleId, ownerId);
+    final vehicle = expense.vehicleId == null
+        ? null
+        : SyncEngineService.cloudId(expense.vehicleId!, ownerId);
     final fy = const AtoTaxPeriodEngine().forDate(expense.date);
     final response = await _get(
         Uri.parse('$supabaseUrl/rest/v1/expenses').replace(queryParameters: {
@@ -135,7 +137,7 @@ class ReceiptExportResolver {
           'id,local_id,user_id,vehicle_id,date,deleted_at,receipt_storage_path,receipt_audit,sha256_hash',
       'id': 'eq.$id',
       'user_id': 'eq.$ownerId',
-      'vehicle_id': 'eq.$vehicle',
+      'vehicle_id': vehicle == null ? 'is.null' : 'eq.$vehicle',
       'and': '(date.gte.${fy.startYear}-07-01,date.lt.${fy.endYear}-07-01)',
       'deleted_at': 'is.null',
       'limit': '1',

@@ -168,12 +168,24 @@ void main() {
       expect(find.text('Set up logbook'), findsOneWidget);
       expect(find.text('Start 12-week logbook'), findsOneWidget);
 
-      // Scroll into view and confirm starting logbook
+      final start = find.text('Start 12-week logbook');
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Enter the odometer reading for'), findsOneWidget);
+      expect(appState.activeLogbookPeriod, isNull);
+      await tester.enterText(find.byType(TextField), '30,125.5');
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(appState.activeLogbookPeriod, isNull);
+      await tester.ensureVisible(find.byType(Checkbox));
+      await tester.tap(find.byType(Checkbox));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Start 12-week logbook'));
       await tester.tap(find.text('Start 12-week logbook'));
       await tester.pumpAndSettle();
 
       expect(appState.primaryVehicle?.taxMethod, equals(TaxMethod.logbook));
+      expect(appState.activeLogbookPeriod?.startOdometer, 30125.5);
     });
   });
 }

@@ -1,6 +1,7 @@
 import '../../../../core/theme/app_icons.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../../../widgets/layout/keyboard_inset_padding.dart';
 import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -171,13 +172,10 @@ class _OdometerCameraCaptureSheetState
         color: AppColor.surfaceNavy,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      padding: EdgeInsets.fromLTRB(
-        20,
-        16,
-        20,
-        MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      child: SingleChildScrollView(
+      child: KeyboardInsetPadding(
+        basePadding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        child: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -253,6 +251,7 @@ class _OdometerCameraCaptureSheetState
                       if (_capturedFile != null)
                         Image.file(
                           _capturedFile!,
+                          cacheWidth: 960,
                           fit: BoxFit.cover,
                         )
                       else
@@ -450,6 +449,7 @@ class _OdometerCameraCaptureSheetState
             ),
           ],
         ),
+      ),
       ),
     );
   }

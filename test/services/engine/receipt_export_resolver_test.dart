@@ -59,7 +59,9 @@ void main() {
         'id': SyncEngineService.cloudId(record.id, owner),
         'local_id': record.id,
         'user_id': user,
-        'vehicle_id': SyncEngineService.cloudId(record.vehicleId, owner),
+        'vehicle_id': record.vehicleId == null
+            ? null
+            : SyncEngineService.cloudId(record.vehicleId!, owner),
         'date': record.date.toIso8601String(),
         'deleted_at': null,
         'receipt_storage_path': firstPath,
@@ -141,7 +143,7 @@ void main() {
     expect(query['id'], 'eq.${SyncEngineService.cloudId(record.id, owner)}');
     expect(query['user_id'], 'eq.$owner');
     expect(query['vehicle_id'],
-        'eq.${SyncEngineService.cloudId(record.vehicleId, owner)}');
+        'eq.${SyncEngineService.cloudId(record.vehicleId!, owner)}');
     expect(query['and'], '(date.gte.2026-07-01,date.lt.2027-07-01)');
     expect(query['deleted_at'], 'is.null');
     expect(requests, hasLength(3));

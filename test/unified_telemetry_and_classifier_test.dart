@@ -319,8 +319,6 @@ void main() {
         initialOdometer: 10000,
         taxMethod: TaxMethod.centsPerKm,
       ));
-      appState.addJobSite(siteA);
-      appState.addJobSite(siteB);
       appState.recordTrip(
         Trip(
           id: 't_ready_1',
@@ -336,6 +334,8 @@ void main() {
           endLng: siteB.longitude,
         ),
       );
+      await appState.addJobSite(siteA);
+      await appState.addJobSite(siteB);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -599,7 +599,6 @@ void main() {
         tradeToolsDescription: '2.4m ladder + Milwaukee packout',
         tradeToolsRegisteredAt: DateTime(2026, 7, 1),
       ));
-      appState.addJobSite(siteA);
       appState.recordTrip(
         Trip(
           id: 't_bulky_1',
@@ -615,6 +614,7 @@ void main() {
           endLng: siteA.longitude,
         ),
       );
+      await appState.addJobSite(siteA);
 
       await tester.pumpWidget(
         MaterialApp(

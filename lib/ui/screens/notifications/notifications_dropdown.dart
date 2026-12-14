@@ -68,20 +68,21 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
   @override
   Widget build(BuildContext context) {
     final list = widget.notificationService.notifications;
-    final topPadding = MediaQuery.of(context).padding.top;
+    final topPadding = MediaQuery.paddingOf(context).top;
 
     return Material(
       color: Colors.transparent,
       child: LayoutBuilder(
         builder: (context, constraints) => Container(
           margin: EdgeInsets.only(
-            top: topPadding + 10,
-            left: 14,
-            right: 14,
+            top: topPadding + 8,
+            left: 16,
+            right: 16,
           ),
           constraints: BoxConstraints(
+            maxWidth: 380,
             maxHeight: constraints.maxHeight.isFinite
-                ? constraints.maxHeight * 0.70
+                ? constraints.maxHeight * 0.50
                 : double.infinity,
           ),
         decoration: BoxDecoration(
@@ -115,54 +116,60 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
                 child: AdaptiveRow(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    AdaptiveRow(
-                      children: [
-                        Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: AppColor.surfaceNavy.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                          child: const Icon(
-                            LucideIcons.bell,
-                            size: 16,
-                            color: AppColor.surfaceNavy,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          'Activity & Alerts',
-                          style: AppType.cardTitle.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                            color: AppColor.ink,
-                          ),
-                        ),
-                        if (widget.notificationService.unreadCount > 0) ...[
-                          const SizedBox(width: 8),
+                    Expanded(
+                      child: AdaptiveRow(
+                        children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2),
+                            width: 32,
+                            height: 32,
                             decoration: BoxDecoration(
-                              color: AppColor.attentionStrong,
-                              borderRadius: BorderRadius.circular(10),
+                              color: AppColor.surfaceNavy.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(9),
                             ),
+                            child: const Icon(
+                              LucideIcons.bell,
+                              size: 16,
+                              color: AppColor.surfaceNavy,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Flexible(
                             child: Text(
-                              '${widget.notificationService.unreadCount}',
-                              style: AppType.navLabel.copyWith(
-                                color: Colors.white,
+                              'Notifications',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppType.cardTitle.copyWith(
                                 fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                                color: AppColor.ink,
                               ),
                             ),
                           ),
+                          if (widget.notificationService.unreadCount > 0) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppColor.attentionStrong,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                '${widget.notificationService.unreadCount}',
+                                style: AppType.navLabel.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                     AdaptiveRow(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (list.isNotEmpty)
+                        if (list.isNotEmpty) ...[
                           TextButton(
                             onPressed: () async {
                               HapticFeedback.lightImpact();
@@ -170,23 +177,26 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
                               if (mounted) setState(() {});
                             },
                             style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
+                              minimumSize: const Size(48, 48),
+                              tapTargetSize: MaterialTapTargetSize.padded,
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 8),
                             ),
                             child: Text(
-                              'Mark all read',
+                              'Mark all as read',
                               style: AppType.navLabel.copyWith(
                                 fontWeight: FontWeight.w600,
                                 color: AppColor.surfaceNavy,
                               ),
                             ),
                           ),
+                          const SizedBox(width: 8),
+                        ],
                         IconButton(
+                          tooltip: 'Close',
                           onPressed: () => Navigator.of(context).pop(),
                           icon: const Icon(LucideIcons.x,
                               size: 18, color: AppColor.inkMuted),
-                          visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
                           constraints:
                               const BoxConstraints(minWidth: 48, minHeight: 48),
@@ -216,7 +226,7 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'All caught up!',
+                        'No notifications yet',
                         style: AppType.bodyStrong.copyWith(
                           fontWeight: FontWeight.w700,
                           color: AppColor.ink,
@@ -224,7 +234,7 @@ class _NotificationsDropdownState extends State<NotificationsDropdown> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Trip detections and tax reminders will appear here.',
+                        'Newly detected trips and tax reminders appear here.',
                         textAlign: TextAlign.center,
                         style: AppType.secondary
                             .copyWith(color: AppColor.inkMuted),

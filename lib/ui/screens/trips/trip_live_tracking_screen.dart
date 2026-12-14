@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
@@ -101,7 +100,7 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
       if (mounted) {
         AppToast.show(
           context,
-          'Location services are turned off. Please turn on GPS.',
+          'Turn on Location Services in Settings to track this drive.',
           isError: true,
           duration: const Duration(seconds: 5),
         );
@@ -113,7 +112,7 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
       if (mounted) {
         AppToast.show(
           context,
-          'Location permission is required for live trip tracking.',
+          'Allow location access to track your kilometres.',
           isError: true,
           duration: const Duration(seconds: 4),
         );
@@ -125,7 +124,7 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
       if (mounted) {
         AppToast.show(
           context,
-          'Location access is blocked. Please enable it in Settings.',
+          'Location access is off. Enable it in Settings to track.',
           isError: true,
           duration: const Duration(seconds: 5),
         );
@@ -194,7 +193,11 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
         .finishLiveDriveForReviewWithEnrichment(distanceKm: _distanceKm);
     if (!mounted) return;
     if (trip == null) {
-      AppToast.show(context, 'No distance recorded yet', isError: true);
+      AppToast.show(
+        context,
+        'Drive a bit further to log this trip',
+        isError: true,
+      );
       return;
     }
     Navigator.of(context).pushReplacement(MaterialPageRoute(
@@ -203,57 +206,30 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
     ));
   }
 
-  void _disposeRecording() {
-    // Recording stream is owned by AppState.liveDriveController and stopped via endLiveDrive().
-  }
-
-  /// Leaving mid-recording: prompt the user whether to keep recording in background,
-  /// discard, or end and save.
+  /// Leaving mid-recording: present a 2-action sheet (keep in background or discard).
   Future<void> _handleExitRequest() async {
     final hasData = _secondsElapsed > 0 || _distanceKm > 0.05;
     if (!hasData) {
-      _disposeRecording();
       widget.appState.endLiveDrive();
       if (mounted) Navigator.of(context).pop();
       return;
     }
 
-    final choice = await showCupertinoDialog<String>(
+    final choice = await showModalBottomSheet<String>(
       context: context,
-      builder: (ctx) => CupertinoAlertDialog(
-        title: const Text('Drive in progress'),
-        content: Padding(
-          padding: const EdgeInsets.only(top: 8.0),
-          child: Text(
-            '${_distanceKm.toStringAsFixed(1)} km recorded over ${_formatDuration(_secondsElapsed)}.\n\nYou can keep recording in the background, discard this drive, or end & save now.',
-          ),
-        ),
-        actions: [
-          CupertinoDialogAction(
-            onPressed: () => Navigator.of(ctx).pop('keep'),
-            child: const Text('Keep in background'),
-          ),
-          CupertinoDialogAction(
-            isDestructiveAction: true,
-            onPressed: () => Navigator.of(ctx).pop('discard'),
-            child: const Text('Discard'),
-          ),
-          CupertinoDialogAction(
-            isDefaultAction: true,
-            onPressed: () => Navigator.of(ctx).pop('save'),
-            child: const Text('End & save'),
-          ),
-        ],
+      backgroundColor: AppColor.navyRaised,
+      isScrollControlled: true,
+      shape: RoundedRectangleBorder(
+        borderRadius: R.sheetTopR,
+      ),
+      builder: (ctx) => _DriveExitSheet(
+        distanceKm: _distanceKm,
+        durationText: _formatDuration(_secondsElapsed),
       ),
     );
     if (!mounted) return;
 
-    if (choice == 'save') {
-      await _finishDrive();
-      return;
-    }
     if (choice == 'discard') {
-      _disposeRecording();
       widget.appState.endLiveDrive();
       if (mounted) Navigator.of(context).pop();
       return;
@@ -274,6 +250,19 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
   Widget build(BuildContext context) {
     final vehicle = widget.appState.primaryVehicle;
     final isLogbook = vehicle?.taxMethod == TaxMethod.logbook;
+    final rate = widget.appState.activeTaxRule.centsPerKmRate;
+    final rateCents = (rate * 100).round();
+
+    final statusColor = _isPaused
+        ? AppColor.attentionStrong
+        : (_isGpsLocked ? AppColor.positiveBright : AppColor.attentionStrong);
+    final statusLabel = _isPaused ? 'Trip paused' : _gpsStatusMessage;
+
+    final taxBadgeLabel = isLogbook
+        ? 'ATO Logbook · 12-week log'
+        : (_distanceKm >= 0.05
+            ? 'ATO ${rateCents}c/km · Est. \$${(_distanceKm * rate).toStringAsFixed(2)}'
+            : 'ATO ${rateCents}c/km · Ready to log');
 
     return PopScope(
       canPop: false,
@@ -283,24 +272,6 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
       },
       child: Scaffold(
         backgroundColor: AppColor.surfaceNavy,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          leading: IconButton(
-            icon:
-                const Icon(Icons.close_rounded, color: Colors.white, size: 24),
-            onPressed: _handleExitRequest,
-          ),
-          title: Text(
-            'Live Hardware GPS Tracking',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppType.cardTitle.copyWith(
-              color: Colors.white,
-            ),
-          ),
-          centerTitle: true,
-        ),
         body: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -309,35 +280,46 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
                       constraints.maxWidth < 320;
               final pauseButton = OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 48),
+                  minimumSize: const Size(0, 54),
                   padding: const EdgeInsets.symmetric(
                     horizontal: S.md,
                     vertical: S.md,
                   ),
+                  backgroundColor: _isPaused
+                      ? AppColor.attention.withValues(alpha: 0.16)
+                      : Colors.white.withValues(alpha: 0.06),
                   side: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.3)),
+                    color: _isPaused
+                        ? AppColor.attentionStrong.withValues(alpha: 0.7)
+                        : Colors.white.withValues(alpha: 0.14),
+                  ),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14)),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
                 onPressed: () {
                   HapticFeedback.lightImpact();
                   _controller.togglePause();
                 },
                 icon: Icon(
-                    _isPaused
-                        ? Icons.play_arrow_rounded
-                        : Icons.pause_rounded,
-                    color: Colors.white),
+                  _isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                  color: _isPaused
+                      ? AppColor.attentionTintStrong
+                      : AppColor.onNavy,
+                ),
                 label: Text(
                   _isPaused ? 'Resume' : 'Pause',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppType.body.copyWith(
-                      color: Colors.white, fontWeight: FontWeight.w600),
+                  style: AppType.cardTitle.copyWith(
+                    color: _isPaused
+                        ? AppColor.attentionTintStrong
+                        : AppColor.onNavy,
+                  ),
                 ),
               );
               final finishButton = TactilePrimaryButton(
-                label: 'Finish Drive',
+                label: 'Finish trip',
                 leadingIcon: LucideIcons.flag,
                 baseColor: AppColor.positive,
                 onPressed: _finishDrive,
@@ -345,63 +327,88 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
 
               return SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(
-                    horizontal: S.xxl, vertical: S.lg),
+                    horizontal: S.xxl, vertical: S.md),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                    minHeight: (constraints.maxHeight - S.lg * 2)
+                    minHeight: (constraints.maxHeight - S.md * 2)
                         .clamp(0.0, double.infinity),
                   ),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      GestureDetector(
-                        onTap: _handleGpsDiagnosticTap,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: S.md, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: _isGpsLocked
-                                  ? AppColor.positive.withValues(alpha: 0.5)
-                                  : AppColor.attentionStrong
-                                      .withValues(alpha: 0.5),
+                      Row(
+                        children: [
+                          IconButton(
+                            tooltip: 'Minimise drive',
+                            icon: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: AppColor.onNavy,
+                              size: 28,
                             ),
+                            onPressed: _handleExitRequest,
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              RepaintBoundary(
-                                child: FadeTransition(
-                                  opacity: _pulseController,
-                                  child: Container(
-                                    width: 8,
-                                    height: 8,
-                                    decoration: BoxDecoration(
-                                      color: _isGpsLocked
-                                          ? AppColor.positive
-                                          : AppColor.attentionStrong,
-                                      shape: BoxShape.circle,
+                          Expanded(
+                            child: Center(
+                              child: GestureDetector(
+                                onTap:
+                                    _isPaused ? null : _handleGpsDiagnosticTap,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: S.md, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: AppColor.navyRaised,
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: statusColor.withValues(alpha: 0.45),
                                     ),
                                   ),
-                                ),
-                              ),
-                              const SizedBox(width: S.sm),
-                              Flexible(
-                                child: Text(
-                                  _gpsStatusMessage,
-                                  textAlign: TextAlign.center,
-                                  style: AppType.eyebrow.copyWith(
-                                    color: Colors.white,
-                                    letterSpacing: 0.8,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      RepaintBoundary(
+                                        child: _isPaused
+                                            ? Container(
+                                                width: 8,
+                                                height: 8,
+                                                decoration: BoxDecoration(
+                                                  color: statusColor,
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              )
+                                            : FadeTransition(
+                                                opacity: _pulseController,
+                                                child: Container(
+                                                  width: 8,
+                                                  height: 8,
+                                                  decoration: BoxDecoration(
+                                                    color: statusColor,
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                ),
+                                              ),
+                                      ),
+                                      const SizedBox(width: S.sm),
+                                      Flexible(
+                                        child: Text(
+                                          statusLabel,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          textAlign: TextAlign.center,
+                                          style: AppType.eyebrow.copyWith(
+                                            color: AppColor.onNavy,
+                                            letterSpacing: 0.6,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
-                            ],
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 48),
+                        ],
                       ),
                       const SizedBox(height: S.xl),
                       Column(
@@ -413,7 +420,9 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
                               _distanceKm.toStringAsFixed(2),
                               style: AppType.metricXL.copyWith(
                                 fontWeight: FontWeight.w800,
-                                color: Colors.white,
+                                color: AppColor.onNavy.withValues(
+                                  alpha: _isPaused ? 0.5 : 1.0,
+                                ),
                                 letterSpacing: -2,
                                 fontFeatures: AppType.tabular,
                               ),
@@ -421,29 +430,29 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
                           ),
                           const SizedBox(height: S.labelGap),
                           Text(
-                            'KILOMETRES · GPS ESTIMATE',
+                            _isPaused ? 'KILOMETRES · PAUSED' : 'KILOMETRES',
                             textAlign: TextAlign.center,
                             style: AppType.secondary.copyWith(
-                              color: AppColor.line,
+                              color: AppColor.onNavyMuted,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 1.5,
                             ),
                           ),
-                          const SizedBox(height: S.xxl),
+                          const SizedBox(height: S.xl),
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: S.lg, vertical: S.sm),
                             decoration: BoxDecoration(
                               color: isLogbook
-                                  ? AppColor.surfaceNavy.withValues(alpha: 0.2)
-                                  : AppColor.positive.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(12),
+                                  ? AppColor.navyRaised
+                                  : AppColor.positive.withValues(alpha: 0.16),
+                              borderRadius: R.cardR,
                               border: Border.all(
-                                  color: isLogbook
-                                      ? AppColor.surfaceNavy
-                                          .withValues(alpha: 0.5)
-                                      : AppColor.positive
-                                          .withValues(alpha: 0.5)),
+                                color: isLogbook
+                                    ? AppColor.navyLine
+                                    : AppColor.positiveBright
+                                        .withValues(alpha: 0.45),
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -453,18 +462,16 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
                                       ? LucideIcons.bookOpen
                                       : LucideIcons.trendingUp,
                                   color: isLogbook
-                                      ? AppColor.surfaceMuted
-                                      : AppColor.positive,
+                                      ? AppColor.onNavyMuted
+                                      : AppColor.positiveBright,
                                   size: 16,
                                 ),
                                 const SizedBox(width: S.sm),
                                 Flexible(
                                   child: Text(
-                                    isLogbook
-                                        ? 'Logbook Substantiation Drive'
-                                        : 'Review work purpose after this drive',
+                                    taxBadgeLabel,
                                     style: AppType.bodyStrong.copyWith(
-                                      color: Colors.white,
+                                      color: AppColor.onNavy,
                                       fontFeatures: AppType.tabular,
                                     ),
                                   ),
@@ -482,10 +489,8 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
                             padding: const EdgeInsets.symmetric(
                                 horizontal: S.lg, vertical: S.lg),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.1)),
+                              color: Colors.white.withValues(alpha: 0.05),
+                              borderRadius: R.cardR,
                             ),
                             child: Row(
                               children: [
@@ -496,7 +501,7 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
                                         _formatDuration(_secondsElapsed),
                                         textAlign: TextAlign.center,
                                         style: AppType.titleSmall.copyWith(
-                                          color: Colors.white,
+                                          color: AppColor.onNavy,
                                           fontFeatures: AppType.tabular,
                                         ),
                                       ),
@@ -505,7 +510,7 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
                                         'Duration',
                                         textAlign: TextAlign.center,
                                         style: AppType.navLabel.copyWith(
-                                          color: AppColor.line,
+                                          color: AppColor.onNavyMuted,
                                           fontWeight: FontWeight.w400,
                                         ),
                                       ),
@@ -513,11 +518,11 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
                                   ),
                                 ),
                                 Container(
-                                  height: 30,
+                                  height: 28,
                                   width: 1,
                                   margin: const EdgeInsets.symmetric(
                                       horizontal: S.sm),
-                                  color: Colors.white.withValues(alpha: 0.15),
+                                  color: Colors.white.withValues(alpha: 0.12),
                                 ),
                                 Expanded(
                                   child: Column(
@@ -526,16 +531,16 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
                                         '${_currentSpeedKmh.toStringAsFixed(0)} km/h',
                                         textAlign: TextAlign.center,
                                         style: AppType.titleSmall.copyWith(
-                                          color: Colors.white,
+                                          color: AppColor.onNavy,
                                           fontFeatures: AppType.tabular,
                                         ),
                                       ),
                                       const SizedBox(height: S.xxs),
                                       Text(
-                                        'Hardware Speed',
+                                        'Speed',
                                         textAlign: TextAlign.center,
                                         style: AppType.navLabel.copyWith(
-                                          color: AppColor.line,
+                                          color: AppColor.onNavyMuted,
                                           fontWeight: FontWeight.w400,
                                         ),
                                       ),
@@ -563,7 +568,7 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
                                 Expanded(flex: 2, child: finishButton),
                               ],
                             ),
-                          const SizedBox(height: S.md),
+                          const SizedBox(height: S.sm),
                         ],
                       ),
                     ],
@@ -572,6 +577,90 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
               );
             },
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DriveExitSheet extends StatelessWidget {
+  final double distanceKm;
+  final String durationText;
+
+  const _DriveExitSheet({
+    required this.distanceKm,
+    required this.durationText,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(S.xxl, S.md, S.xxl, S.xxl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.24),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: S.xl),
+            Text(
+              'Drive in progress',
+              textAlign: TextAlign.center,
+              style: AppType.titleSmall.copyWith(color: AppColor.onNavy),
+            ),
+            const SizedBox(height: S.xs),
+            Text(
+              '${distanceKm.toStringAsFixed(1)} km · $durationText recorded',
+              textAlign: TextAlign.center,
+              style: AppType.body.copyWith(
+                color: AppColor.onNavyMuted,
+                fontFeatures: AppType.tabular,
+              ),
+            ),
+            const SizedBox(height: S.xxl),
+            TactilePrimaryButton(
+              label: 'Keep tracking in background',
+              leadingIcon: Icons.keyboard_arrow_down_rounded,
+              baseColor: AppColor.brand,
+              onPressed: () => Navigator.of(context).pop('keep'),
+            ),
+            const SizedBox(height: S.sm),
+            Text(
+              'GPS stays on while you use other apps',
+              textAlign: TextAlign.center,
+              style: AppType.secondary.copyWith(
+                color: AppColor.onNavyMuted,
+              ),
+            ),
+            const SizedBox(height: S.lg),
+            Center(
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColor.red400,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: S.lg,
+                    vertical: S.sm,
+                  ),
+                ),
+                onPressed: () => Navigator.of(context).pop('discard'),
+                icon: const Icon(LucideIcons.trash2, size: 16),
+                label: Text(
+                  'Discard drive',
+                  style: AppType.bodyStrong.copyWith(color: AppColor.red400),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

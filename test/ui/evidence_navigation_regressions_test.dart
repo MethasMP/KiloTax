@@ -1,3 +1,5 @@
+import 'package:intl/intl.dart';
+import 'package:kiloclaim/data/models/vehicle_expense.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -9,16 +11,68 @@ import 'package:kiloclaim/ui/screens/home/main_scaffold_screen.dart';
 import 'package:kiloclaim/ui/screens/home/widgets/scaffold_bottom_nav_bar.dart';
 
 void main() {
+  testWidgets('Trips and Expenses share the day and clear it in either tab',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final state = AppState();
+    await state.addVehicle(Vehicle(
+        id: 'car', make: 'Ford', model: 'Ranger', initialOdometer: 100));
+    final day = DateTime(
+        int.parse(state.activeTaxRule.financialYear.substring(0, 4)), 8, 12);
+    state.recordTrip(Trip(
+        id: 'trip',
+        vehicleId: 'car',
+        date: day,
+        distanceKm: 10,
+        purpose: 'Visit job site'));
+    for (final offset in [0, 1]) {
+      state.recordExpense(VehicleExpense(
+          id: 'expense$offset',
+          vehicleId: 'car',
+          date: day.add(Duration(days: offset)),
+          amount: 12,
+          supplier: 'Shop $offset',
+          category: ExpenseCategory.tollsParking));
+    }
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+        value: state, child: const MaterialApp(home: MainScaffoldScreen())));
+    await tester.pumpAndSettle();
+    Future<void> tab(String label) async {
+      await tester.tap(find.descendant(
+          of: find.byType(ScaffoldBottomNavBar), matching: find.text(label)));
+      await tester.pumpAndSettle();
+    }
+
+    await tab('Trips');
+    await tester.tap(find.text('${DateFormat.E().format(day)}\n12'));
+    await tester.pumpAndSettle();
+    await tab('Expenses');
+    expect(find.byKey(const ValueKey('expense0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('expense1')), findsNothing);
+    await tester.tap(find.text('Show all dates'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('expense1')), findsOneWidget);
+    await tab('Trips');
+    expect(find.text('Show all dates'), findsNothing);
+    expect(find.text('Visit job site'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
       'Home requests all pending and Trips without retaining unrelated subtab',
       (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final state = AppState();
     addTearDown(state.dispose);
     await state.addVehicle(Vehicle(
         id: 'a',
         make: 'Toyota',
         model: 'HiLux',
-        taxMethod: TaxMethod.logbook,
+        taxMethod: TaxMethod.centsPerKm,
         initialOdometer: 100));
     state.recordTrip(Trip(
         id: 't',
@@ -35,12 +89,13 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tester.tap(find.text('Review records'));
+    await tester.ensureVisible(find.text('Review 1 record'));
+    await tester.tap(find.text('Review 1 record'));
     await tester.pumpAndSettle();
     expect(find.byType(EvidenceReviewScreen), findsOneWidget);
     expect(
         tester
-            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'All pending'))
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'All to review'))
             .selected,
         true);
     Navigator.of(tester.element(find.byType(EvidenceReviewScreen))).pop();
@@ -53,12 +108,12 @@ void main() {
     expect(tester.widget<ScaffoldBottomNavBar>(nav).currentIndex, 2);
 
     await tab('Home');
-    await tester.scrollUntilVisible(find.text('View records'), 200,
+    await tester.scrollUntilVisible(find.text('View all'), 200,
         scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('View records'));
+    await tester.ensureVisible(find.text('View all'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('View records'));
+    await tester.tap(find.text('View all'));
     await tester.pumpAndSettle();
     expect(tester.widget<ScaffoldBottomNavBar>(nav).currentIndex, 1);
     expect(tester.takeException(), isNull);
@@ -86,8 +141,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('No records in this financial year'));
       await tester.pumpAndSettle();
-      expect(find.text('Choose actual trip date'), findsOneWidget);
-      await tester.tap(find.text('Choose actual trip date'));
+      expect(find.text('Choose the date you drove'), findsOneWidget);
+      await tester.tap(find.text('Choose the date you drove'));
       await tester.pumpAndSettle();
       expect(
           tester

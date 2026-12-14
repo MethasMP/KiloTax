@@ -555,7 +555,7 @@ void main() {
         ),
       );
 
-      expect(find.text('ATO TR 2021/1 Stress-Test Red Flags'), findsOneWidget);
+      expect(find.text('Other trips to review'), findsOneWidget);
       expect(find.text('Regular commute without bulky tools'), findsOneWidget);
       expect(find.text('CRITICAL'), findsOneWidget);
       expect(find.text('ATO TR 2021/1'), findsOneWidget);

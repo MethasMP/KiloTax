@@ -46,16 +46,17 @@ class CaptureAppState extends AppState {
 
 Future<AppState> fixture(CaptureState scenario) async {
   final state = CaptureAppState();
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day, 10, 30);
   await state.addVehicle(Vehicle(
       id: 'evidence-car',
       make: 'Toyota',
       model: 'HiLux',
       initialOdometer: 42000,
-      logbookStartDate: DateTime.now().subtract(const Duration(days: 12)),
+      logbookStartDate: today.subtract(const Duration(days: 12)),
       taxMethod: TaxMethod.logbook));
   if (scenario == CaptureState.empty) return state;
   final resolved = scenario == CaptureState.resolved;
-  final today = DateTime.now();
   state.recordTrip(Trip(
       id: 'smith-trip',
       vehicleId: 'evidence-car',

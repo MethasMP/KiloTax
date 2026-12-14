@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../../../widgets/layout/keyboard_inset_padding.dart';
 import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -60,12 +61,20 @@ class _TradeGearRegistrationSheetState
       text: primary?.tradeToolsDescription ?? '',
     );
     if (primary?.tradeToolsPhotoPath != null) {
-      final f = File(primary!.tradeToolsPhotoPath!);
-      if (f.existsSync()) {
-        _capturedFile = f;
-        _imageHash = primary.tradeToolsImageHash;
-      }
+      _loadExistingPhoto(primary!.tradeToolsPhotoPath!, primary.tradeToolsImageHash);
     }
+  }
+
+  Future<void> _loadExistingPhoto(String path, String? hash) async {
+    try {
+      final f = File(path);
+      if (await f.exists() && mounted) {
+        setState(() {
+          _capturedFile = f;
+          _imageHash = hash;
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -151,14 +160,14 @@ class _TradeGearRegistrationSheetState
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
-      child: SingleChildScrollView(
+      child: KeyboardInsetPadding(
+        basePadding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+        child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -225,6 +234,7 @@ class _TradeGearRegistrationSheetState
                         children: [
                           Image.file(
                             _capturedFile!,
+                            cacheWidth: 960,
                             fit: BoxFit.cover,
                           ),
                           Positioned(
@@ -360,6 +370,7 @@ class _TradeGearRegistrationSheetState
             ),
           ],
         ),
+      ),
       ),
     );
   }

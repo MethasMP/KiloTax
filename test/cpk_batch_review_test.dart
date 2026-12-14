@@ -79,7 +79,7 @@ void main() {
 
       appState.batchApproveTrips(
         tripIds: ['trip_batch_1', 'trip_batch_2'],
-        defaultPurpose: 'Supplies Run',
+        defaultPurpose: 'Kitchen fit-out materials pickup',
         jobReference: 'Site Project A',
       );
 
@@ -91,11 +91,11 @@ void main() {
           appState.trips.firstWhere((t) => t.id == 'trip_batch_2');
 
       expect(approved1.classification, TripClassification.business);
-      expect(approved1.purpose, 'Supplies Run');
+      expect(approved1.purpose, 'Kitchen fit-out materials pickup');
       expect(approved1.jobReference, 'Site Project A');
 
       expect(approved2.classification, TripClassification.business);
-      expect(approved2.purpose, 'Supplies Run');
+      expect(approved2.purpose, 'Kitchen fit-out materials pickup');
       expect(approved2.jobReference, 'Site Project A');
     });
 
@@ -144,7 +144,10 @@ void main() {
       final approved = appState.trips.firstWhere((trip) => trip.id == t1.id);
       expect(approved.classification, TripClassification.business);
       expect(approved.purpose, 'Client Site');
-      expect(appState.missingComplianceTrips.isEmpty, isTrue);
+      expect(
+          appState.trips
+              .where((t) => t.classification == TripClassification.unclassified),
+          isEmpty);
     });
   });
 }

@@ -76,7 +76,7 @@ class SyncEngineService {
   }
 
   static String generateExpenseDedupKey(VehicleExpense expense) {
-    final raw = '${expense.vehicleId}_${expense.id}';
+    final raw = '${expense.vehicleId ?? 'unassigned'}_${expense.id}';
     return sha256.convert(utf8.encode(raw)).toString();
   }
 
@@ -148,7 +148,9 @@ class SyncEngineService {
       final ignoredCount = trips.length - eligibleTrips.length;
       final telemetryWarnings = _detectTripTelemetryWarnings(eligibleTrips);
       final eligibleExpenses = expenses
-          .where((e) => !e.isDeleted && e.vehicleId == vehicle.id)
+          .where((e) =>
+              !e.isDeleted &&
+              (e.vehicleId == vehicle.id || e.vehicleId == null))
           .toList();
 
       final failures = <String>[];
@@ -374,7 +376,10 @@ class SyncEngineService {
             'id': cloudId(e.id, effectiveUserId),
             'local_id': e.id,
             if (effectiveUserId != null) 'user_id': effectiveUserId,
-            'vehicle_id': cloudId(vehicle.id, effectiveUserId),
+            'vehicle_id': e.vehicleId == null
+                ? null
+                : cloudId(e.vehicleId!, effectiveUserId),
+            'expense_scope': e.expenseScope.name,
             'job_id': e.jobId,
             'linked_trip_id': e.linkedTripId == null
                 ? null
@@ -764,8 +769,9 @@ class SyncEngineService {
             tripIds[row['id'] as String] =
                 (row['local_id'] ?? row['id']) as String;
             row['id'] = row['local_id'] ?? row['id'];
-            row['vehicle_id'] =
-                vehicleIds[row['vehicle_id']] ?? row['vehicle_id'];
+            row['vehicle_id'] = row['vehicle_id'] == null
+                ? null
+                : (vehicleIds[row['vehicle_id']] ?? row['vehicle_id']);
             restoredTrips.add(Trip.fromJson(row));
           } catch (e, stack) {
             failedRecords++;
@@ -797,8 +803,9 @@ class SyncEngineService {
               expenseIds[cloudExpId] = localExpId;
             }
             row['id'] = localExpId;
-            row['vehicle_id'] =
-                vehicleIds[row['vehicle_id']] ?? row['vehicle_id'];
+            row['vehicle_id'] = row['vehicle_id'] == null
+                ? null
+                : (vehicleIds[row['vehicle_id']] ?? row['vehicle_id']);
             row['linked_trip_id'] =
                 tripIds[row['linked_trip_id']] ?? row['linked_trip_id'];
             restoredExpenses.add(VehicleExpense.fromJson(row));

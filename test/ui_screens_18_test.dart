@@ -88,11 +88,11 @@ void main() {
         create: (_) => AppState(),
         child: const MaterialApp(home: OnboardingFlowScreen()),
       ));
-      expect(find.text('Work kilometres.\nWithout the paperwork.'),
+      expect(find.text('Every km and receipt. Ready for tax time.'),
           findsOneWidget);
       expect(
           find.text(
-              'Record work trips, keep receipts together, and prepare records for your accountant.'),
+              'Link work trips and dockets automatically into clean packs for your tax agent.'),
           findsOneWidget);
 
       await tester.ensureVisible(find.text('Get started'));
@@ -107,10 +107,9 @@ void main() {
         'Screens 5 & 6: Home shows recorded work and the next review task',
         (tester) async {
       await tester.pumpWidget(wrap(const EvidenceHomeScreen()));
-      expect(find.text('Your driving.'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Review 1 trip'), 250,
-          scrollable: find.byType(Scrollable).first);
-      expect(find.text('Review 1 trip'), findsOneWidget);
+      expect(find.text('ESTIMATED TAX DEDUCTION'), findsOneWidget);
+      await tester.ensureVisible(find.text('Review 2 records'));
+      expect(find.text('Review 2 records'), findsOneWidget);
     });
 
     testWidgets(
@@ -124,10 +123,8 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Review trip'), findsOneWidget);
-      expect(find.text('Work purpose'), findsOneWidget);
+      expect(find.text('Trip locations'), findsOneWidget);
       expect(find.text('Save trip'), findsOneWidget);
-      expect(find.textContaining('Tool Transport'), findsOneWidget);
     });
 
     testWidgets(
@@ -151,8 +148,8 @@ void main() {
     testWidgets('Screen 9: Scan Receipt Screen renders camera viewfinder',
         (tester) async {
       await tester.pumpWidget(wrap(ScanReceiptScreen(appState: appState)));
-      expect(find.text('Receipt Scanner'), findsOneWidget);
-      expect(find.text('Open camera scanner'), findsOneWidget);
+      expect(find.text('Scan receipt'), findsOneWidget);
+      expect(find.text('Take a photo'), findsOneWidget);
     });
 
     testWidgets('Screen 10: Expense Detail Screen renders Bunnings \$184.60',
@@ -176,7 +173,7 @@ void main() {
     testWidgets('Screen 11: Expenses List Screen renders filter pills',
         (tester) async {
       await tester.pumpWidget(wrap(const EvidenceExpensesScreen()));
-      expect(find.textContaining('Expenses'), findsWidgets);
+      expect(find.text('Saved expenses'), findsOneWidget);
       expect(find.text('All'), findsOneWidget);
       expect(find.text('Vehicle'), findsOneWidget);
       expect(find.text('Business'), findsOneWidget);
@@ -186,9 +183,8 @@ void main() {
         'Screen 12: Tax Summary shows the estimate and record review action',
         (tester) async {
       await tester.pumpWidget(wrap(const TaxSummaryScreen()));
-      expect(find.text('Tax Summary'), findsOneWidget);
-      expect(find.text('Evidence check'), findsOneWidget);
-      expect(find.text('Send to accountant'), findsOneWidget);
+      expect(find.text('Estimated deduction'), findsOneWidget);
+      expect(find.text('Review pack'), findsOneWidget);
     });
 
     testWidgets('Screen 13: Logbook Setup Screen renders 12-week schedule',
@@ -219,8 +215,8 @@ void main() {
         (tester) async {
       await tester.pumpWidget(wrap(ComplianceCenterScreen(appState: appState)));
       expect(find.text('Record checks'), findsOneWidget);
-      expect(find.text('Evidence check'), findsOneWidget);
-      expect(find.text('Recorded details'), findsOneWidget);
+      expect(find.text('Your records'), findsOneWidget);
+      expect(find.text('Review records'), findsOneWidget);
     });
 
     testWidgets('Screen 18: one primary action starts the accountant handoff',
@@ -229,7 +225,7 @@ void main() {
       await tester.pumpWidget(wrap(TaxSummaryScreen(onSend: (_, state) async {
         sentState = state;
       })));
-      final action = find.widgetWithText(FilledButton, 'Send to accountant');
+      final action = find.widgetWithText(FilledButton, 'Review pack');
       expect(action, findsOneWidget);
       await tester.tap(action);
       await tester.pumpAndSettle();
@@ -243,13 +239,13 @@ void main() {
         (tester) async {
       final semantics = tester.ensureSemantics();
       try {
-        // In Cents-per-km mode (default): 3-tab lean layout (Dashboard, Trips, Tax)
+        // In Cents-per-km mode (default): 4-tab layout (Home, Trips, Expenses, Tax)
         await tester.pumpWidget(wrap(const MainScaffoldScreen()));
         expect(find.text('Home'), findsOneWidget);
         expect(find.text('Trips'), findsOneWidget);
         expect(find.text('Tax'), findsOneWidget);
-        expect(find.text('Expenses'), findsNothing);
-        expect(find.bySemanticsLabel('Add trip'), findsOneWidget);
+        expect(find.text('Expenses'), findsOneWidget);
+        expect(find.bySemanticsLabel('Scan receipt'), findsOneWidget);
 
         // Switch to Logbook mode and test adaptive 4-tab + quick capture FAB
         appState.updatePrimaryVehicleTaxMethod(TaxMethod.logbook);
@@ -262,11 +258,14 @@ void main() {
         expect(find.bySemanticsLabel('Scan receipt'), findsOneWidget);
         await tester.tap(find.bySemanticsLabel('Scan receipt'));
         await tester.pumpAndSettle();
-        expect(find.byType(ScanReceiptScreen), findsNothing);
+        expect(find.byType(ScanReceiptScreen), findsOneWidget);
+        Navigator.of(tester.element(find.byType(ScanReceiptScreen))).pop();
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Trips').hitTestable());
         await tester.pumpAndSettle();
         expect(find.byTooltip('Add trip'), findsOneWidget);
-        expect(find.byTooltip('Trip tools'), findsOneWidget);
+        expect(
+            find.byKey(const ValueKey('trips-auto-tracking-pill')), findsOneWidget);
         expect(tester.takeException(), isNull);
       } finally {
         semantics.dispose();

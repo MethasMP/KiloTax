@@ -590,13 +590,13 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
           }),
         ),
         title: Text(
-          'Confirm Details',
+          'Check vehicle details',
           style: AppType.cardTitle.copyWith(fontWeight: FontWeight.w700),
         ),
         centerTitle: true,
       ),
       bottomAction: TactilePrimaryButton(
-        label: 'Save & Continue',
+        label: 'Save and continue',
         trailingIcon: LucideIcons.arrowRight,
         onPressed: () {
           final cleanPlate = _regoController.text
@@ -982,9 +982,11 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
                           fontWeight: FontWeight.w700,
                         ),
                         decoration: InputDecoration(
-                          hintText: 'Enter start km',
-                          hintStyle: AppType.body.copyWith(
-                            color: AppColor.inkSubtle,
+                          hintText: '0',
+                          hintStyle: AppType.numericHint(
+                            AppType.cardNumeric.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                           prefixIcon: const Icon(LucideIcons.gauge,
                               size: 17, color: AppColor.inkSubtle),
@@ -1004,7 +1006,7 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  'Required for an ATO-compliant logbook. Can be updated before export.',
+                  'Required for your 12-week logbook. Can be updated before export.',
                   style: AppType.eyebrow.copyWith(
                     color: AppColor.inkSubtle,
                     fontWeight: FontWeight.w500,
@@ -1058,7 +1060,7 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Photo Proof Attached',
+                                'Odometer photo attached',
                                 style: AppType.secondary.copyWith(
                                   fontWeight: FontWeight.w700,
                                   color: AppColor.positiveStrong,
@@ -1144,7 +1146,7 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 const Icon(LucideIcons.shieldCheck,
-                    size: 13, color: Color(0xFF10B981)),
+                    size: 13, color: AppColor.positive),
                 const SizedBox(width: 5.5),
                 Text(
                   'Saved on this device',
@@ -1571,22 +1573,27 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
                       ),
                     )
                   else
-                    GestureDetector(
-                      onTap: _startBluetoothScan,
-                      child: AdaptiveRow(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(LucideIcons.refreshCw,
-                              size: 12, color: AppColor.inkSubtle),
-                          const SizedBox(width: S.xs),
-                          Text(
-                            'Rescan',
-                            style: AppType.eyebrow.copyWith(
-                              color: AppColor.inkSubtle,
-                              letterSpacing: 0,
-                            ),
-                          ),
-                        ],
+                    TextButton.icon(
+                      onPressed: _startBluetoothScan,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: S.sm,
+                          vertical: S.xs,
+                        ),
+                      ),
+                      icon: const Icon(
+                        LucideIcons.refreshCw,
+                        size: 14,
+                        color: AppColor.inkSubtle,
+                      ),
+                      label: Text(
+                        'Rescan',
+                        style: AppType.eyebrow.copyWith(
+                          color: AppColor.inkSubtle,
+                          letterSpacing: 0,
+                        ),
                       ),
                     ),
                 ],

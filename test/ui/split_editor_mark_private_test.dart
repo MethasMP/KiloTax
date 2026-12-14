@@ -36,19 +36,25 @@ void main() {
     await tester.tap(splitBtn);
     await tester.pumpAndSettle();
 
-    // Default item 0 name is 'Receipt items', does not match personal items
+    // Seed item 0 via 100% Work preset in ReceiptSplitSheet
+    final presetWorkBtn = find.byKey(const ValueKey('preset-100-work'));
+    await tester.ensureVisible(presetWorkBtn);
+    await tester.tap(presetWorkBtn);
+    await tester.pumpAndSettle();
+
+    // Default item 0 name is empty/non-personal, does not match personal items
     expect(find.byKey(const ValueKey('mark-private-chip-0')), findsNothing);
 
     // Enter convenience item description: 'Ice Break 500ml'
-    await tester.enterText(
-        find.byKey(const ValueKey('allocation-description-0-0')),
-        'Ice Break 500ml');
+    final descField = find.byKey(const ValueKey('allocation-description-0-1'));
+    await tester.ensureVisible(descField);
+    await tester.enterText(descField, 'Ice Break 500ml');
     await tester.pumpAndSettle();
 
     // Verify [Mark as Private] chip is displayed
     final markPrivateChip = find.byKey(const ValueKey('mark-private-chip-0'));
     expect(markPrivateChip, findsOneWidget);
-    expect(find.text('Mark as Private'), findsOneWidget);
+    expect(find.text('Mark as private'), findsOneWidget);
 
     // Tap [Mark as Private]
     await tester.ensureVisible(markPrivateChip);
@@ -86,7 +92,12 @@ void main() {
       ),
     ));
 
-    // Tap 'Deduct Personal Items' preset which sets item 1 to 'Personal items (Drink/Food/Etc)' and private
+    // Open ReceiptSplitSheet, then tap 'Deduct Personal Items' preset
+    final splitBtn = find.byKey(const ValueKey('split-receipt'));
+    await tester.ensureVisible(splitBtn);
+    await tester.tap(splitBtn);
+    await tester.pumpAndSettle();
+
     final deductBtn = find.byKey(const ValueKey('preset-split-snack'));
     await tester.ensureVisible(deductBtn);
     await tester.tap(deductBtn);

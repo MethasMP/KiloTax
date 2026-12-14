@@ -6,8 +6,11 @@ import '../../../core/theme/app_space.dart';
 import 'widgets/logbook_design.dart';
 import 'package:flutter/material.dart';
 import 'package:kiloclaim/ui/widgets/app_toast.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../data/models/logbook_period.dart';
+import '../../../services/calendar/calendar_reminder_service.dart';
 import '../../../state/app_state.dart';
 import '../trips/trip_quick_resolve_sheet.dart';
 import 'widgets/odometer_camera_capture_sheet.dart';
@@ -211,6 +214,62 @@ class LogbookProgressScreen extends StatelessWidget {
                                             minimumSize: const Size(48, 48)),
                                         child: const Text('Review gap')),
                                 ])),
+                        if (period != null &&
+                            period.status == LogbookStatus.inProgress &&
+                            endDate != null &&
+                            !now.isAfter(endDate)) ...[
+                          const Divider(height: S.xxl, color: AppColor.hairline),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Closing odometer due',
+                                      style: AppType.secondary,
+                                    ),
+                                    const SizedBox(height: S.xs),
+                                    Text(
+                                      Formatters.date(endDate),
+                                      style: AppType.bodyStrong.copyWith(
+                                        fontFeatures: AppType.tabular,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                key: const ValueKey(
+                                    'progress-add-calendar-reminder'),
+                                onPressed: () =>
+                                    CalendarReminderService.exportDay84Reminder(
+                                  vehicleName:
+                                      vehicle?.displayName ?? 'Vehicle',
+                                  startDate: startDate ?? period.startDate,
+                                  closingDate: endDate,
+                                  startingOdometer: appState.startingOdometer,
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColor.brand,
+                                  side: BorderSide(
+                                    color:
+                                        AppColor.brand.withValues(alpha: 0.35),
+                                  ),
+                                  minimumSize: const Size(S.huge, S.huge),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: R.controlR,
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  LucideIcons.calendarPlus,
+                                  size: AppIconSize.inline,
+                                ),
+                                label: const Text('Add to Calendar'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ])),
                   const SizedBox(height: S.xxl),
                   const LogbookSection('Photo evidence',
@@ -305,9 +364,14 @@ class LogbookProgressScreen extends StatelessWidget {
               controller: controller,
               keyboardType: TextInputType.number,
               autofocus: true,
-              style: AppType.section
-                  .copyWith(fontWeight: FontWeight.w900, color: AppColor.ink),
+              style: AppType.section.copyWith(
+                  fontWeight: FontWeight.w900,
+                  fontFeatures: AppType.tabular,
+                  color: AppColor.ink),
               decoration: InputDecoration(
+                hintText: '0',
+                hintStyle: AppType.numericHint(
+                    AppType.section.copyWith(fontWeight: FontWeight.w900)),
                 suffixText: 'km',
                 filled: true,
                 fillColor: AppColor.canvas,

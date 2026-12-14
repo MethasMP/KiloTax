@@ -1,5 +1,6 @@
 import '../../data/models/vehicle_expense.dart';
 import '../tax/ato_tax_period_engine.dart';
+import 'australian_business_register_service.dart';
 import 'receipt_intelligence_service.dart';
 
 /// Validation status returned by the pre-database guardrail.
@@ -95,9 +96,36 @@ class ReceiptValidationResult {
 class ReceiptPreDbValidator {
   const ReceiptPreDbValidator();
 
+  /// Validates and sanitizes raw OCR extraction before saving to SQLite/Database,
+  /// optionally performing a live ABR GST lookup via [abrService].
+  Future<ReceiptValidationResult> validateWithCompliance({
+    required ReceiptOcrResult ocrResult,
+    AustralianBusinessRegisterService? abrService,
+    String? buyerAbn,
+    DateTime? currentSystemTime,
+    DateTime? logbookStartDate,
+    List<ReceiptFingerprint> existingReceipts = const [],
+  }) async {
+    AbrEntityRecord? abrRecord;
+    final rawAbn = ocrResult.abn?.trim();
+    if (abrService != null && rawAbn != null && rawAbn.isNotEmpty) {
+      abrRecord = await abrService.lookupAbn(rawAbn: rawAbn);
+    }
+    return validateAndSanitize(
+      ocrResult: ocrResult,
+      abrRecord: abrRecord,
+      buyerAbn: buyerAbn,
+      currentSystemTime: currentSystemTime,
+      logbookStartDate: logbookStartDate,
+      existingReceipts: existingReceipts,
+    );
+  }
+
   /// Validates and sanitizes raw OCR extraction before saving to SQLite/Database.
   ReceiptValidationResult validateAndSanitize({
     required ReceiptOcrResult ocrResult,
+    AbrEntityRecord? abrRecord,
+    String? buyerAbn,
     DateTime? currentSystemTime,
     DateTime? logbookStartDate,
     List<ReceiptFingerprint> existingReceipts = const [],
@@ -207,6 +235,38 @@ class ReceiptPreDbValidator {
       cleanMerchant = 'Fuel & Vehicle Expense';
     }
 
+    // Phase 2: Live ABR GST registration check
+    if (abrRecord != null &&
+        abrRecord.fromOnlineLookup &&
+        abrRecord.isGstRegistered == false &&
+        (cleanGst ?? 0.0) > 0.0) {
+      warnings.add(
+          'Supplier ABN is not GST-registered on ABR; GST credit cannot be claimed');
+      recommendedCappedGst = 0.0;
+    }
+
+    // Phase 2: ATO $82.50 "Tax Invoice" wording gate
+    if (ocrResult.currency == 'AUD' &&
+        cleanAmount > 82.50 &&
+        (cleanGst ?? 0.0) > 0.0 &&
+        !RegExp(r'tax\s*invoice', caseSensitive: false)
+            .hasMatch(ocrResult.rawText)) {
+      warnings.add('Missing "Tax Invoice" wording required over \$82.50');
+    }
+
+    // Phase 2: ATO $1,000.00+ buyer identity / ABN gate
+    if (ocrResult.currency == 'AUD' && cleanAmount >= 1000.00) {
+      final hasBuyer = _hasBuyerIdentityOrAbn(
+        rawText: ocrResult.rawText,
+        supplierAbnDigits: cleanAbn,
+        buyerAbn: buyerAbn,
+      );
+      if (!hasBuyer) {
+        warnings.add(
+            'Receipts \$1,000+ require buyer identity or ABN for ATO tax invoice compliance');
+      }
+    }
+
     final severity = errors.isNotEmpty
         ? ValidationSeverity.rejected
         : warnings.isNotEmpty
@@ -290,5 +350,31 @@ class ReceiptPreDbValidator {
       sum += effectiveDigit * weights[i];
     }
     return sum % 89 == 0;
+  }
+
+  static bool _hasBuyerIdentityOrAbn({
+    required String rawText,
+    String? supplierAbnDigits,
+    String? buyerAbn,
+  }) {
+    final normalizedRawDigits = rawText.replaceAll(RegExp(r'\D'), '');
+    final cleanBuyerAbn = buyerAbn?.replaceAll(RegExp(r'\D'), '');
+    if (cleanBuyerAbn != null && cleanBuyerAbn.length == 11) {
+      return normalizedRawDigits.contains(cleanBuyerAbn);
+    }
+
+    final abnCandidates = RegExp(r'(?:\d[\s-]?){11}')
+        .allMatches(rawText)
+        .map((m) => m.group(0)!.replaceAll(RegExp(r'\D'), ''))
+        .where((digits) => digits.length == 11 && isValidAtoAbnChecksum(digits))
+        .toSet();
+    if (abnCandidates.any((abn) => abn != supplierAbnDigits)) {
+      return true;
+    }
+
+    return RegExp(
+      r'(?:bill\s*to|buyer|recipient|customer\s*name|sold\s*to)\s*[:\-]?\s*[A-Za-z0-9]{2,}',
+      caseSensitive: false,
+    ).hasMatch(rawText);
   }
 }

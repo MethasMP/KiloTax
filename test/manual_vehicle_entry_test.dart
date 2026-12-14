@@ -74,7 +74,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Dialog dismissed and navigated to confirmVehicle stage
-    expect(find.text('Confirm Details'), findsOneWidget);
+    expect(find.text('Check vehicle details'), findsOneWidget);
     expect(find.text('Isuzu D-Max'), findsOneWidget);
   });
 }

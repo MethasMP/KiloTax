@@ -1,6 +1,6 @@
+import '../../widgets/vertical_timeline_entry.dart';
 import '../../widgets/adaptive_row.dart';
 import '../../widgets/app_bottom_sheet.dart';
-import '../../widgets/tactile_primary_button.dart';
 import 'package:flutter/material.dart';
 import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
@@ -20,8 +20,9 @@ import 'widgets/trade_gear_registration_sheet.dart';
 import 'widgets/trip_evidence_graph_capsule.dart';
 import 'widgets/trip_route_preview_widget.dart';
 import 'widgets/trip_route_razor_sheet.dart';
-import '../../../core/layout/app_text_scale.dart';
+import '../../../core/layout/viewport_budget.dart';
 import '../../../core/theme/app_color.dart';
+import '../../../core/theme/app_space.dart';
 import '../../../core/theme/app_typography.dart';
 
 /// Screen: Trip Detail
@@ -107,7 +108,10 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
             !EvidenceReviewService.hasMeaningfulBusinessPurpose(
                 _currentTrip.purpose))) {
       await WorkflowTripEditor.show(context,
-          appState: widget.appState, trip: _currentTrip, chooseBusiness: true);
+          appState: widget.appState,
+          trip: _currentTrip,
+          initialClassification:
+              _currentTrip.isMixed ? null : TripClassification.business);
       if (mounted) setState(() {});
       return;
     }
@@ -124,7 +128,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
       WorkflowTripEditor.show(context,
               appState: widget.appState,
               trip: current,
-              chooseBusiness: classification == TripClassification.business)
+              initialClassification: classification)
           .then((_) {
         if (mounted) setState(() {});
       });
@@ -216,20 +220,10 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     final isBusiness = trip.classification == TripClassification.business;
     final isPersonal = trip.classification == TripClassification.personal;
 
-    final vehicle = appState.vehicles.firstWhere(
-      (v) => v.id == trip.vehicleId,
-      orElse: () =>
-          appState.primaryVehicle ??
-          Vehicle(
-            id: trip.vehicleId,
-            make: 'Vehicle',
-            model: 'not set',
-            regoPlate: '',
-            initialOdometer: 0.0,
-          ),
-    );
-    final vehicleName = vehicle.displayName.isNotEmpty
-        ? vehicle.displayName
+    final vehicle =
+        appState.vehicles.where((v) => v.id == trip.vehicleId).firstOrNull;
+    final vehicleName = vehicle?.displayName.trim().isNotEmpty == true
+        ? vehicle!.displayName
         : 'Vehicle not set';
 
     final origin = (trip.originAddress?.trim().isNotEmpty ?? false)
@@ -238,7 +232,8 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     final destination = (trip.destinationAddress?.trim().isNotEmpty ?? false)
         ? trip.destinationAddress!
         : 'Destination not recorded';
-    final hasPurpose = trip.purpose.isNotEmpty && !trip.purpose.contains('?');
+    final hasPurpose =
+        trip.purpose.trim().isNotEmpty && trip.purpose.trim() != '?';
 
     final originParts = origin.split(',');
     final originTitle = originParts.first.trim();
@@ -250,10 +245,10 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     final destSub =
         destParts.length > 1 ? destParts.sublist(1).join(',').trim() : null;
 
-    final claimAmount =
-        trip.businessDistanceKm * appState.activeTaxRule.centsPerKmRate;
-    final isLogbook = vehicle.taxMethod == TaxMethod.logbook;
+    final rate = appState.taxRuleService.getRateForDate(trip.date);
+    final method = vehicle?.taxMethod ?? trip.taxMethod;
 
+    final claimAmount = trip.businessDistanceKm * rate;
     return Scaffold(
       bottomNavigationBar: Material(
         color: AppColor.surface,
@@ -264,25 +259,41 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
           child: SafeArea(
             top: false,
             minimum: const EdgeInsets.fromLTRB(20, 10, 20, 10),
-            child: AdaptiveRow(
-              children: [
-                Expanded(
-                  child: _classificationButton(
-                    TripClassification.business,
-                    'Business',
-                    isBusiness,
-                  ),
+            child: LayoutBuilder(builder: (context, constraints) {
+              final budget =
+                  ViewportBudget.fromConstraints(context, constraints);
+              final edit = FilledButton.icon(
+                onPressed: () => _openQuickResolve(trip, appState),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColor.brand,
+                  foregroundColor: AppColor.onNavy,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(48, 48),
                 ),
-                const SizedBox(width: 10),
+                icon: const Icon(LucideIcons.pencil, size: 16),
+                label: const Text('Edit'),
+              );
+              final choices = Row(children: [
                 Expanded(
-                  child: _classificationButton(
-                    TripClassification.personal,
-                    'Personal',
-                    isPersonal,
-                  ),
-                ),
-              ],
-            ),
+                    child: _classificationButton(TripClassification.business,
+                        'Business', isBusiness && !trip.isMixed)),
+                const SizedBox(width: S.sm),
+                Expanded(
+                    child: _classificationButton(
+                        TripClassification.personal, 'Personal', isPersonal)),
+              ]);
+              if (budget.maxWidth / budget.bodyScale < 336) {
+                return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [choices, const SizedBox(height: S.sm), edit]);
+              }
+              return Row(children: [
+                Expanded(flex: 5, child: choices),
+                const SizedBox(width: S.sm),
+                Expanded(flex: 2, child: edit)
+              ]);
+            }),
           ),
         ),
       ),
@@ -304,56 +315,29 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
           ),
         ),
         centerTitle: true,
-        actions: [
-          TextButton.icon(
-            onPressed: () => _openQuickResolve(trip, appState),
-            icon: const Icon(LucideIcons.pencil, size: 14, color: AppColor.ink),
-            label: const Text(
-              'Edit',
-              style: AppType.bodyStrong,
-            ),
-          ),
-          const SizedBox(width: 8),
-        ],
       ),
       body: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _buildHeroMetricStrip(
-              context: context,
+              vehicleName: vehicleName,
+              method: method,
               trip: trip,
-              isLogbook: isLogbook,
               claimAmount: claimAmount,
             ),
             const SizedBox(height: 14),
-            TripRoutePreviewWidget(
-              trip: trip,
-              routePolyline: trip.routePolyline,
-              isEstimated: trip.evidenceSource == 'manual_route_reconstructed',
-              origin: originTitle,
-              destination: destTitle,
-              distanceKm: trip.distanceKm,
-              detectedPoi: trip.detectedPoi,
-            ),
-            const SizedBox(height: 14),
             _buildRouteCard(
+              trip: trip,
               originTitle: originTitle,
               originSub: originSub,
               destTitle: destTitle,
               destSub: destSub,
             ),
             const SizedBox(height: 12),
-            _buildContextChipGrid(
-              context: context,
-              trip: trip,
-              appState: appState,
-              vehicleName: vehicleName,
-              isLogbook: isLogbook,
-            ),
             if (!isPersonal) ...[
-              const SizedBox(height: 12),
               _buildPurposeAndEvidenceCard(
                 context: context,
                 trip: trip,
@@ -367,14 +351,31 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
               const SizedBox(height: 12),
               _buildEvidenceGraphCapsule(trip, appState),
             ],
-            const SizedBox(height: 16),
-            _buildSecondaryActions(context, trip, appState),
-            const SizedBox(height: 16),
-            TactilePrimaryButton(
-              label: 'Done',
-              height: 50,
-              baseColor: AppColor.surfaceNavy,
-              onPressed: () => Navigator.of(context).pop(),
+            const SizedBox(height: 12),
+            ExpansionTile(
+              leading: const Icon(LucideIcons.clipboardList, size: 20),
+              title: const Text('Trip record', style: AppType.cardTitle),
+              children: [
+                _buildRecord(
+                  method: method,
+                  trip: trip,
+                  appState: appState,
+                  vehicleName: vehicleName,
+                ),
+              ],
+            ),
+            ExpansionTile(
+              leading: const Icon(LucideIcons.sliders, size: 20),
+              title: const Text('More trip actions', style: AppType.cardTitle),
+              childrenPadding: const EdgeInsets.only(bottom: S.sm),
+              children: [_buildSecondaryActions(context, trip, appState)],
+            ),
+            Center(
+              child: TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Done'),
+              ),
             ),
           ],
         ),
@@ -396,209 +397,202 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
   }
 
   Widget _buildHeroMetricStrip({
-    required BuildContext context,
+    required String vehicleName,
     required Trip trip,
-    required bool isLogbook,
+    required TaxMethod method,
     required double claimAmount,
   }) {
-    final distanceMetric = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          Formatters.distance(trip.distanceKm),
-          style: AppType.metricSmall.copyWith(
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.5,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          'DISTANCE',
-          style: AppType.eyebrow.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.8,
-            color: AppColor.inkSubtle,
-          ),
-        ),
-      ],
-    );
-
-    final datePill = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColor.surfaceMuted,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: AppColor.hairline),
-      ),
-      child: Text(
-        Formatters.dateTime(trip.date),
-        style: AppType.navLabel,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-    );
-
-    final rightMetric = Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          isLogbook ? 'LOGBOOK' : Formatters.currency(claimAmount),
-          style: (isLogbook ? AppType.cardNumeric : AppType.metricSmall)
-              .copyWith(
-            fontWeight: FontWeight.w800,
-            color: isLogbook
-                ? AppColor.ink
-                : (claimAmount > 0 ? AppColor.positive : AppColor.inkSubtle),
-            letterSpacing: -0.3,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          isLogbook ? 'ACTUALS' : 'POTENTIAL',
-          style: AppType.eyebrow.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.8,
-            color: AppColor.inkSubtle,
-          ),
-        ),
-      ],
-    );
-
-    final largeText = AppTextScale.isAccessibility(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (largeText && constraints.maxWidth < 600) {
-          return Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              distanceMetric,
-              rightMetric,
-              datePill,
-            ],
-          );
-        }
-
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            distanceMetric,
-            const SizedBox(width: 8),
+    Widget metric(String label, String value, {bool accent = false}) =>
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label,
+              style: AppType.secondary.copyWith(color: AppColor.onNavyMuted)),
+          const SizedBox(height: S.xs),
+          Text(value,
+              style: AppType.title.copyWith(
+                  color: accent ? AppColor.positiveTintStrong : AppColor.onNavy,
+                  fontFeatures: AppType.tabular)),
+        ]);
+    final estimate =
+        method == TaxMethod.centsPerKm && trip.businessDistanceKm > 0;
+    return Container(
+        decoration:
+            BoxDecoration(color: AppColor.surfaceNavy, borderRadius: R.cardR),
+        padding: const EdgeInsets.all(S.lg),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const Icon(LucideIcons.car,
+                size: 18, color: AppColor.brandTintStrong),
+            const SizedBox(width: S.sm),
             Expanded(
-              child: Center(child: datePill),
-            ),
-            const SizedBox(width: 8),
-            rightMetric,
+                child: Text(vehicleName,
+                    style: AppType.secondary.copyWith(color: AppColor.onNavy)))
+          ]),
+          const Divider(height: S.xxl, color: AppColor.navyLine),
+          Wrap(
+              spacing: S.lg,
+              runSpacing: S.md,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                metric('Distance', Formatters.distance(trip.distanceKm)),
+                if (estimate)
+                  metric('Est. deduction', Formatters.currency(claimAmount),
+                      accent: true)
+                else if (trip.isBusiness)
+                  metric(
+                      'Method',
+                      method == TaxMethod.logbook
+                          ? 'Logbook'
+                          : 'Actual expenses')
+                else
+                  metric(
+                      'Trip use',
+                      trip.classification == TripClassification.personal
+                          ? 'Private'
+                          : 'Unclassified'),
+              ]),
+          if (trip.isMixed) ...[
+            const SizedBox(height: S.md),
+            Text(
+                'Mixed use · ${Formatters.distance(trip.businessDistanceKm)} work · ${Formatters.distance(trip.distanceKm - trip.businessDistanceKm)} private',
+                style: AppType.secondary.copyWith(color: AppColor.onNavyMuted))
           ],
-        );
-      },
-    );
+        ]));
+  }
+
+  String _duration(Duration duration) {
+    if (duration.inMinutes == 0) return '<1 min';
+    if (duration.inHours == 0) return '${duration.inMinutes} min';
+    return '${duration.inHours} h ${duration.inMinutes.remainder(60)} min';
   }
 
   Widget _buildRouteCard({
+    required Trip trip,
     required String originTitle,
     required String? originSub,
     required String destTitle,
     required String? destSub,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColor.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColor.hairline),
+    return Material(
+      color: AppColor.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(R.card)),
+        side: BorderSide(color: AppColor.hairline),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _tripStop('From', originTitle, originSub, AppColor.positiveStrong),
-          Container(
-            margin: const EdgeInsets.only(left: 4.5, top: 4, bottom: 4),
-            width: 1.5,
-            height: 16,
-            color: AppColor.line,
-          ),
-          _tripStop('To', destTitle, destSub, AppColor.brand),
-        ],
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(S.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: S.sm,
+                runSpacing: S.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text('Route timeline', style: AppType.cardTitle),
+                  if (trip.recordedEndDate case final end?
+                      when end.isAfter(trip.date))
+                    Text(_duration(end.difference(trip.date)),
+                        style: AppType.secondary),
+                ]),
+            const SizedBox(height: S.md),
+            VerticalTimelineEntry(
+              key: const ValueKey('trip-route-start'),
+              connectAbove: false,
+              connectBelow: true,
+              markerColor: AppColor.positiveStrong,
+              markerOffset: 8,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: S.lg),
+                child: _tripStop(
+                  'From',
+                  originTitle,
+                  originSub,
+                  Formatters.dateTime(trip.date),
+                ),
+              ),
+            ),
+            VerticalTimelineEntry(
+              key: const ValueKey('trip-route-end'),
+              connectAbove: true,
+              connectBelow: false,
+              markerColor: AppColor.brand,
+              markerOffset: 8,
+              child: _tripStop(
+                'To',
+                destTitle,
+                destSub,
+                switch (trip.recordedEndDate) {
+                  final end? => Formatters.dateTime(end),
+                  null => null,
+                },
+              ),
+            ),
+            const SizedBox(height: S.sm),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              leading:
+                  const Icon(LucideIcons.map, size: 18, color: AppColor.brand),
+              title: const Text('Show route map', style: AppType.bodyStrong),
+              children: [
+                TripRoutePreviewWidget(
+                  trip: trip,
+                  routePolyline: trip.routePolyline,
+                  isEstimated:
+                      trip.evidenceSource == 'manual_route_reconstructed',
+                  origin: originTitle,
+                  destination: destTitle,
+                  distanceKm: trip.distanceKm,
+                  detectedPoi: trip.detectedPoi,
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildContextChipGrid({
-    required BuildContext context,
-    required Trip trip,
-    required AppState appState,
-    required String vehicleName,
-    required bool isLogbook,
-  }) {
-    final secondLabel = isLogbook ? 'Odometer' : 'Tax Method';
-    final secondIcon =
-        isLogbook ? LucideIcons.fileSpreadsheet : LucideIcons.receipt;
-    final secondValue = isLogbook
-        ? ((trip.startOdometer == 0 && trip.endOdometer == 0)
-            ? 'Not recorded'
-            : '${trip.startOdometer.toStringAsFixed(0)} → ${trip.endOdometer.toStringAsFixed(0)} km')
-        : '${(appState.activeTaxRule.centsPerKmRate * 100).toInt()}¢/km';
-
-    final noteValue = trip.jobReference?.isNotEmpty == true
-        ? trip.jobReference!
-        : 'No note added';
-    final matchesPoi = _matchesVerifiedPoi(trip, appState);
-
-    final cards = [
-      _buildContextChipCard(
-        icon: LucideIcons.car,
-        label: 'Vehicle',
-        value: vehicleName,
-      ),
-      _buildContextChipCard(
-        icon: secondIcon,
-        label: secondLabel,
-        value: secondValue,
-      ),
-      _buildContextChipCard(
-        icon: LucideIcons.clipboardList,
-        label: 'Notes / Job',
-        value: noteValue,
-        badge: matchesPoi ? _buildVerifiedPoiBadge() : null,
-      ),
-    ];
-
-    final largeText = AppTextScale.isAccessibility(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (largeText && constraints.maxWidth < 600) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              cards[0],
-              const SizedBox(height: 8),
-              cards[1],
-              const SizedBox(height: 8),
-              cards[2],
-            ],
-          );
-        }
-
-        return IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: cards[0]),
-              const SizedBox(width: 8),
-              Expanded(child: cards[1]),
-              const SizedBox(width: 8),
-              Expanded(child: cards[2]),
-            ],
-          ),
-        );
-      },
-    );
+  Widget _buildRecord(
+      {required Trip trip,
+      required AppState appState,
+      required String vehicleName,
+      required TaxMethod method}) {
+    final rate = appState.taxRuleService.getRateCentsForDate(trip.date);
+    final methodName = switch (method) {
+      TaxMethod.centsPerKm => '$rate¢/km',
+      TaxMethod.logbook => 'Logbook',
+      TaxMethod.actualExpenses => 'Actual expenses',
+    };
+    final hasOdo = trip.startOdometer != 0 || trip.endOdometer != 0;
+    return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: S.lg),
+        child: Column(children: [
+          _recordRow('Vehicle', vehicleName),
+          _recordRow('Tax Method', methodName),
+          if (hasOdo || method == TaxMethod.logbook)
+            _recordRow(
+                'Odometer',
+                hasOdo
+                    ? '${trip.startOdometer.toStringAsFixed(1)} → ${trip.endOdometer.toStringAsFixed(1)} km'
+                    : 'Not recorded'),
+          _recordRow(
+              'Notes / Job',
+              trip.jobReference?.trim().isNotEmpty == true
+                  ? trip.jobReference!
+                  : 'No note added'),
+          if (_matchesVerifiedPoi(trip, appState)) _buildVerifiedPoiBadge(),
+        ]));
   }
+
+  Widget _recordRow(String label, String value) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: S.sm),
+      child: AdaptiveRow(children: [
+        Expanded(flex: 2, child: Text(label, style: AppType.secondary)),
+        Expanded(flex: 3, child: Text(value, style: AppType.bodyStrong)),
+      ]));
 
   bool _matchesVerifiedPoi(Trip trip, AppState appState) {
     if (trip.jobReference?.isNotEmpty != true) return false;
@@ -640,55 +634,6 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     );
   }
 
-  Widget _buildContextChipCard({
-    required IconData icon,
-    required String label,
-    required String value,
-    Widget? badge,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: AppColor.surfaceMuted,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColor.hairline),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 12, color: AppColor.inkSubtle),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  label,
-                  style: AppType.navLabel.copyWith(
-                    color: AppColor.inkSubtle,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 5),
-          Text(
-            value,
-            style: AppType.secondary.copyWith(
-              fontWeight: FontWeight.w700,
-              color: AppColor.ink,
-            ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          if (badge != null) badge,
-        ],
-      ),
-    );
-  }
-
   Widget _buildPurposeAndEvidenceCard({
     required BuildContext context,
     required Trip trip,
@@ -710,15 +655,29 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildDetailRow(
-            icon: LucideIcons.briefcase,
-            label: 'Purpose',
-            value: hasPurpose ? trip.purpose : 'Add purpose',
-            isInteractive: true,
-            maxLines: 2,
-            valueColor: hasPurpose ? AppColor.ink : AppColor.attentionStrong,
-            onTap: () => _openQuickResolve(trip, appState),
-          ),
+          InkWell(
+              onTap: () => _openQuickResolve(trip, appState),
+              borderRadius: R.controlR,
+              child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Row(children: [
+                    const Icon(LucideIcons.briefcase,
+                        size: 20, color: AppColor.brand),
+                    const SizedBox(width: S.md),
+                    Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          const Text('Purpose', style: AppType.secondary),
+                          const SizedBox(height: S.xs),
+                          Text(hasPurpose ? trip.purpose : 'Add purpose',
+                              style: AppType.cardTitle.copyWith(
+                                  color: hasPurpose
+                                      ? AppColor.ink
+                                      : AppColor.attentionStrong)),
+                        ])),
+                    const Icon(Icons.chevron_right, color: AppColor.inkSubtle),
+                  ]))),
           if (showBulkySection) ...[
             const Divider(height: 22, color: AppColor.hairline),
             AdaptiveRow(
@@ -745,10 +704,13 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
               ],
             ),
             const SizedBox(height: 6),
+            if (bulkySuggestion.isSuggested && !isBulkyToolsActive) ...[
+              Text(bulkySuggestion.badgeText, style: AppType.secondary),
+              const SizedBox(height: S.sm)
+            ],
             BulkyToolsToggleChip(
+              badgeLabel: null,
               isSelected: isBulkyToolsActive,
-              isSuggested: bulkySuggestion.isSuggested,
-              suggestionLabel: bulkySuggestion.badgeText,
               onChanged: _toggleBulkyTools,
             ),
           ],
@@ -849,6 +811,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           textStyle: AppType.bodyStrong.copyWith(
+            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
           ),
         ),
@@ -857,128 +820,21 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     );
   }
 
-  Widget _tripStop(String label, String title, String? subtitle, Color color) {
-    return Row(
+  Widget _tripStop(String label, String title, String? subtitle, String? time) {
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 5),
-          child: Icon(Icons.circle, size: 10, color: color),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: AppType.navLabel.copyWith(
-                  color: AppColor.inkSubtle,
-                ),
-              ),
-              const SizedBox(height: 1),
-              Text(
-                title,
-                style: AppType.bodyStrong.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (subtitle != null)
-                Text(
-                  subtitle,
-                  style: AppType.navLabel.copyWith(
-                    fontWeight: FontWeight.w400,
-                    color: AppColor.inkSubtle,
-                  ),
-                ),
-            ],
-          ),
-        ),
+        Text(label,
+            style: AppType.navLabel.copyWith(color: AppColor.inkSubtle)),
+        const SizedBox(height: S.xxs),
+        Text(title, style: AppType.bodyStrong),
+        if (subtitle != null) Text(subtitle, style: AppType.secondary),
+        if (time != null) Text(time, style: AppType.secondary),
       ],
     );
   }
 
   Widget _buildEvidenceGraphCapsule(Trip trip, AppState appState) {
     return TripEvidenceGraphCapsule(trip: trip, appState: appState);
-  }
-
-  Widget _buildDetailRow({
-    required IconData icon,
-    required String label,
-    required String value,
-    bool isInteractive = false,
-    Color? valueColor,
-    VoidCallback? onTap,
-    Widget? trailingBadge,
-    int maxLines = 1,
-  }) {
-    final row = AdaptiveRow(
-      crossAxisAlignment:
-          maxLines > 1 ? CrossAxisAlignment.start : CrossAxisAlignment.center,
-      children: [
-        Padding(
-          padding: EdgeInsets.only(top: maxLines > 1 ? 2.0 : 0),
-          child: Icon(icon, size: 16, color: AppColor.inkSubtle),
-        ),
-        const SizedBox(width: 10),
-        Padding(
-          padding: EdgeInsets.only(top: maxLines > 1 ? 1.0 : 0),
-          child: Text(
-            label,
-            style: AppType.body.copyWith(
-              fontWeight: FontWeight.w500,
-              color: AppColor.inkSubtle,
-            ),
-          ),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: AdaptiveRow(
-            mainAxisAlignment: MainAxisAlignment.end,
-            crossAxisAlignment: maxLines > 1
-                ? CrossAxisAlignment.start
-                : CrossAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Text(
-                  value,
-                  textAlign: TextAlign.end,
-                  style: AppType.bodyStrong.copyWith(
-                    color: valueColor ?? AppColor.ink,
-                  ),
-                  maxLines: maxLines,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (trailingBadge != null) trailingBadge,
-              if (isInteractive) ...[
-                const SizedBox(width: 6),
-                Padding(
-                  padding: EdgeInsets.only(top: maxLines > 1 ? 2.0 : 0),
-                  child: const Icon(
-                    Icons.arrow_forward_ios_rounded,
-                    size: 12,
-                    color: AppColor.inkSubtle,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-
-    if (onTap != null) {
-      return InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: row,
-        ),
-      );
-    }
-
-    return row;
   }
 }

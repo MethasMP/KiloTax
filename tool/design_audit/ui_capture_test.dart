@@ -27,6 +27,7 @@ import 'package:kiloclaim/ui/screens/expenses/expense_detail_screen.dart';
 import 'package:kiloclaim/ui/screens/home/main_scaffold_screen.dart';
 import 'package:kiloclaim/ui/screens/expenses/scan_receipt_screen.dart';
 import 'package:kiloclaim/ui/screens/home/widgets/trips_ledger_tab.dart';
+import 'package:kiloclaim/ui/screens/logbook/logbook_trip_entry_screen.dart';
 import 'package:kiloclaim/ui/screens/logbook/logbook_progress_screen.dart';
 import 'package:kiloclaim/ui/screens/logbook/logbook_setup_screen.dart';
 import 'package:kiloclaim/ui/screens/onboarding/onboarding_flow_screen.dart';
@@ -79,8 +80,7 @@ Future<void> _loadFonts() async {
   await register('Lucide', ['$_lucideCache/lucide.ttf']);
 }
 
-
-AppState _seedCpk() {
+AppState _seedCpk({TaxMethod method = TaxMethod.centsPerKm}) {
   final s = AppState();
   s.addVehicle(
     Vehicle(
@@ -90,7 +90,7 @@ AppState _seedCpk() {
       regoPlate: '1GTF892',
       initialOdometer: 42150.0,
       vehicleType: VehicleType.ute,
-      taxMethod: TaxMethod.centsPerKm,
+      taxMethod: method,
     ),
   );
   s.recordTrip(Trip(
@@ -205,30 +205,105 @@ void main() {
     await _loadFonts();
   });
 
-  setUp(() {
-    // flutter_test disables shadows by default; elevation is core to the look.
-    debugDisableShadows = false;
+  testWidgets('Empty CPK ledgers from the app navigation', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 32, bottom: 24);
+    tester.view.viewPadding = const FakeViewPadding(top: 32, bottom: 24);
+    addTearDown(tester.view.reset);
+    final state = _empty()
+      ..addVehicle(Vehicle(
+        id: 'empty-cpk',
+        make: 'Isuzu',
+        model: 'D-Max',
+        initialOdometer: 0,
+        taxMethod: TaxMethod.centsPerKm,
+      ));
+    addTearDown(state.dispose);
+    const capture = ValueKey('empty-cpk-ledgers');
+    await tester.pumpWidget(_wrap(state,
+        const RepaintBoundary(key: capture, child: MainScaffoldScreen())));
+    await tester.pumpAndSettle();
+
+    for (final (tab, heading, action) in [
+      ('Trips', 'No trips yet', 'Add a trip'),
+      ('Expenses', 'No expenses yet', 'Scan receipt'),
+    ]) {
+      await tester.tap(find.text(tab).last);
+      await tester.pumpAndSettle();
+      expect(find.text(heading).hitTestable(), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, action).hitTestable(),
+          findsOneWidget);
+      expect(find.byTooltip('Next week').hitTestable(), findsOneWidget);
+      expect(find.text('0 saved · 0 record only'), findsNothing);
+      expect(tester.takeException(), isNull, reason: tab);
+      // The week follows the current day, so use images for review only.
+      if (autoUpdateGoldenFiles) {
+        await expectLater(find.byKey(capture),
+            matchesGoldenFile('captures/empty_cpk_${tab.toLowerCase()}.png'));
+      }
+    }
   });
 
-  testWidgets('01 onboarding slides', (t) async =>
-      _capture(t, '01_onboarding_slides', _empty(), const OnboardingFlowScreen()));
+  testWidgets('Logbook tabs from the app navigation', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final state = _seedCpk(method: TaxMethod.logbook);
+    addTearDown(state.dispose);
+    const capture = ValueKey('logbook-tabs');
+    await tester.pumpWidget(_wrap(state,
+        const RepaintBoundary(key: capture, child: MainScaffoldScreen())));
+    await tester.pumpAndSettle();
 
-  testWidgets('02 onboarding vehicle', (t) async => _capture(
-      t, '02_onboarding_vehicle', _empty(),
-      const OnboardingFlowScreen(initialStep: 1)));
+    for (final tab in ['Trips', 'Expenses', 'Tax']) {
+      await tester.tap(find.text(tab).last);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: tab);
+      expect(find.text(tab == 'Tax' ? 'Estimated deduction' : 'Logbook'),
+          findsOneWidget);
+      if (tab == 'Trips') {
+        expect(find.text('Complete logbook entry'), findsWidgets);
+      }
+      await expectLater(find.byKey(capture),
+          matchesGoldenFile('captures/logbook_${tab.toLowerCase()}.png'));
+    }
 
-  testWidgets('03 onboarding tax method', (t) async => _capture(
-      t, '03_onboarding_tax_method', _empty(),
-      const OnboardingFlowScreen(initialStep: 2)));
+    await tester.tap(find.text('Trips').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Complete logbook entry').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(LogbookTripEntryScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
-  testWidgets('04 sign in', (t) async =>
-      _capture(t, '04_sign_in', _empty(), const SignInScreen()));
+  testWidgets(
+      '01 onboarding slides',
+      (t) async => _capture(
+          t, '01_onboarding_slides', _empty(), const OnboardingFlowScreen()));
 
-  testWidgets('05 home cpk', (t) async =>
-      _capture(t, '05_home_cpk', _seedCpk(), const MainScaffoldScreen()));
+  testWidgets(
+      '02 onboarding vehicle',
+      (t) async => _capture(t, '02_onboarding_vehicle', _empty(),
+          const OnboardingFlowScreen(initialStep: 1)));
 
-  testWidgets('06 home empty state', (t) async =>
-      _capture(t, '06_home_empty', _empty(), const MainScaffoldScreen()));
+  testWidgets(
+      '03 onboarding tax method',
+      (t) async => _capture(t, '03_onboarding_tax_method', _empty(),
+          const OnboardingFlowScreen(initialStep: 2)));
+
+  testWidgets('04 sign in',
+      (t) async => _capture(t, '04_sign_in', _empty(), const SignInScreen()));
+
+  testWidgets(
+      '05 home cpk',
+      (t) async =>
+          _capture(t, '05_home_cpk', _seedCpk(), const MainScaffoldScreen()));
+
+  testWidgets(
+      '06 home empty state',
+      (t) async =>
+          _capture(t, '06_home_empty', _empty(), const MainScaffoldScreen()));
 
   testWidgets('07 trips ledger', (t) async {
     final s = _seedCpk();
@@ -241,8 +316,10 @@ void main() {
         TripDetailScreen(trip: s.trips.first, appState: s));
   });
 
-  testWidgets('09 expenses list', (t) async => _capture(
-      t, '09_expenses_list', _seedCpk(), const EvidenceExpensesScreen()));
+  testWidgets(
+      '09 expenses list',
+      (t) async => _capture(
+          t, '09_expenses_list', _seedCpk(), const EvidenceExpensesScreen()));
 
   testWidgets('10 expense detail', (t) async {
     final s = _seedCpk();
@@ -260,16 +337,20 @@ void main() {
     );
   });
 
-  testWidgets('11 tax summary', (t) async =>
-      _capture(t, '11_tax_summary', _seedCpk(), const TaxSummaryScreen()));
+  testWidgets(
+      '11 tax summary',
+      (t) async =>
+          _capture(t, '11_tax_summary', _seedCpk(), const TaxSummaryScreen()));
 
   testWidgets('12 logbook setup', (t) async {
     final s = _seedCpk();
     await _capture(t, '12_logbook_setup', s, LogbookSetupScreen(appState: s));
   });
 
-  testWidgets('13 logbook progress', (t) async => _capture(
-      t, '13_logbook_progress', _seedCpk(), const LogbookProgressScreen()));
+  testWidgets(
+      '13 logbook progress',
+      (t) async => _capture(
+          t, '13_logbook_progress', _seedCpk(), const LogbookProgressScreen()));
 
   testWidgets('14 compliance center', (t) async {
     final s = _seedCpk();
@@ -292,7 +373,8 @@ void main() {
           backgroundColor: const Color(0xFFF4F6FB),
           body: Center(
             child: TextButton(
-              onPressed: () => ScanReceiptScreen.show(ctx, s, openCamera: false),
+              onPressed: () =>
+                  ScanReceiptScreen.show(ctx, s, openCamera: false),
               child: const Text('open'),
             ),
           ),
@@ -309,6 +391,8 @@ void main() {
     );
   });
 
-  testWidgets('17 evidence home body', (t) async => _capture(
-      t, '17_evidence_home_body', _seedCpk(), const EvidenceHomeScreen()));
+  testWidgets(
+      '17 evidence home body',
+      (t) async => _capture(
+          t, '17_evidence_home_body', _seedCpk(), const EvidenceHomeScreen()));
 }

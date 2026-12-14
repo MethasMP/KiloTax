@@ -15,6 +15,16 @@ class AppType {
   /// not shift horizontally as its digits change.
   static const List<FontFeature> tabular = [FontFeature.tabularFigures()];
 
+  /// 44 / w700 / -1.4 / 1.04 — monumental paper-first Home deduction hero.
+  static const TextStyle metricHero = TextStyle(
+    fontSize: 44,
+    height: 1.04,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -1.4,
+    fontFeatures: tabular,
+    color: AppColor.ink,
+  );
+
   /// 34 / w700 / -0.8 / 1.05 — hero number on a screen (Old Money timepiece chronograph style).
   static const TextStyle metric = TextStyle(
     fontSize: 34,
@@ -137,6 +147,12 @@ class AppType {
     letterSpacing: 0,
     color: AppColor.inkMuted,
   );
+
+  /// Returns [base] styled for empty numeric placeholders (`0` or `0.00`).
+  static TextStyle numericHint(TextStyle base) => base.copyWith(
+        color: AppColor.inkSubtle,
+        fontFeatures: tabular,
+      );
 
   /// Material text theme, so unstyled Material widgets inherit the scale
   /// instead of Material 3 defaults.

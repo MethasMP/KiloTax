@@ -17,21 +17,21 @@ void main() {
     await t.pumpWidget(ChangeNotifierProvider<AppState>.value(
         value: state,
         child: const MaterialApp(home: EvidenceExpensesScreen())));
-    await t.tap(find.byTooltip('Filter & Sort'));
+    await t.tap(find.byTooltip('Filter and sort expenses'));
     await t.pumpAndSettle();
     await t.tap(find.byType(SwitchListTile).first);
     await t.pump();
     await t.tap(find.byTooltip('Close filters'));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Filter & Sort'));
+    await t.tap(find.byTooltip('Filter and sort expenses'));
     await t.pumpAndSettle();
     expect(t.widget<SwitchListTile>(find.byType(SwitchListTile).first).value,
         isFalse);
     await t.tap(find.byType(SwitchListTile).first);
     await t.pump();
-    await t.tap(find.text('Apply'));
+    await t.tap(find.text('Apply filters'));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Filter & Sort'));
+    await t.tap(find.byTooltip('Filter and sort expenses'));
     await t.pumpAndSettle();
     expect(t.widget<SwitchListTile>(find.byType(SwitchListTile).first).value,
         isTrue);

@@ -48,7 +48,7 @@ class AnnualOdometerReminderCard extends StatelessWidget {
               ),
               child: const Icon(
                 AppIcons.odometer,
-                color: AppColor.attention,
+                color: AppColor.attentionStrong,
                 size: AppIconSize.control,
               ),
             ),
@@ -78,8 +78,11 @@ class AnnualOdometerReminderCard extends StatelessWidget {
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               autofocus: true,
+              style: AppType.cardNumeric,
               decoration: InputDecoration(
                 labelText: 'Closing Odometer (km)',
+                hintText: '0',
+                hintStyle: AppType.numericHint(AppType.cardNumeric),
                 suffixText: 'km',
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -202,13 +205,13 @@ class AnnualOdometerReminderCard extends StatelessWidget {
                   color: AppColor.attentionTint,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: AppColor.attention.withValues(alpha: 0.3),
+                    color: AppColor.attentionStrong.withValues(alpha: 0.3),
                     width: 1,
                   ),
                 ),
                 child: const Icon(
                   LucideIcons.shieldAlert,
-                  color: AppColor.attention,
+                  color: AppColor.attentionStrong,
                   size: AppIconSize.control,
                 ),
               ),

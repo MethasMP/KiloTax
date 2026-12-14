@@ -122,7 +122,12 @@ void main() {
       final updatedTrip1 = appState.trips.firstWhere((t) => t.id == 'trip_site_visit_1');
       final updatedTrip2 = appState.trips.firstWhere((t) => t.id == 'trip_site_visit_2');
       expect(updatedTrip1.linkedExpenseIds, isNot(contains('exp_fuel_01')));
-      expect(updatedTrip1.evidenceLinks.where((l) => l.expenseId == 'exp_fuel_01'), isEmpty);
+      expect(
+        updatedTrip1.evidenceLinks.where((l) =>
+            l.expenseId == 'exp_fuel_01' &&
+            l.linkKind == EvidenceLinkKind.deduction),
+        isEmpty,
+      );
       expect(updatedTrip2.linkedExpenseIds, contains('exp_fuel_01'));
       expect(
         updatedTrip2.evidenceLinks.where((l) =>

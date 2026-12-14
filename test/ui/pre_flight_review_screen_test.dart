@@ -85,15 +85,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Pre-flight Tax Review'), findsOneWidget);
+    expect(find.text('Review tax records'), findsOneWidget);
     expect(find.text('Ford Ranger'), findsOneWidget);
-    expect(find.text('Cents/KM'), findsOneWidget);
-    expect(find.text('ESTIMATED BOX D1 DEDUCTION'), findsOneWidget);
-    expect(find.text('Pre-flight Health Checklist'), findsOneWidget);
+    expect(find.text('Cents per kilometre'), findsOneWidget);
+    expect(find.text('Estimated deduction · Box D1'), findsOneWidget);
+    expect(find.text('Records to check'), findsOneWidget);
     expect(
-        find.text('Accountant Deliverables (Exact 2 Files)'), findsOneWidget);
+        find.text('Files for your accountant'), findsOneWidget);
     expect(
-        find.text('2-Tab Workbook: Summary, Trip Ledger (XLSX)'), findsOneWidget);
+        find.text('Excel · summary and trip history'), findsOneWidget);
     expect(find.text('Preview PDF'), findsOneWidget);
     expect(find.text('Share records'), findsOneWidget);
   });

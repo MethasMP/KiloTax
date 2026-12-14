@@ -113,7 +113,7 @@ void main() {
   }
 
   testWidgets(
-      'logbook method omits capture leading button in expanded NavigationRail',
+      'logbook method keeps capture leading button in expanded NavigationRail',
       (tester) async {
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = const Size(1024, 768);
@@ -126,7 +126,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
-    expect(rail.leading, isNull);
+    expect(rail.leading, isNotNull);
     expect(tester.takeException(), isNull);
   });
 

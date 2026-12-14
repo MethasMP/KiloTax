@@ -47,10 +47,7 @@ void main() {
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
 
-      expect(
-          find.text(
-              'No trips logged for this vehicle yet. Auto-GPS or manual trips appear here.'),
-          findsOneWidget);
+      expect(find.text('Log your first trip to see it here.'), findsOneWidget);
       expect(find.text('Add a trip'), findsOneWidget);
       expect(find.text('Simulate a Test Drive'), findsNothing);
       expect(appState.trips, isEmpty);
@@ -96,9 +93,11 @@ void main() {
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
       expect(find.text('Verified'), findsOneWidget);
-      expect(find.text('Personal'), findsOneWidget);
-      expect(find.text('Fix needed'), findsOneWidget);
-      expect(find.textContaining('+\$'), findsOneWidget);
+      expect(find.text('Est. tax back'), findsOneWidget);
+      expect(find.text('Personal'), findsAtLeastNWidgets(1));
+      expect(find.text('Work or personal?'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Work'), findsOneWidget);
+      expect(find.textContaining('+\$'), findsAtLeastNWidgets(1));
       expect(tester.takeException(), isNull);
     });
 
@@ -120,10 +119,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(
-          find.text(
-              'No trips logged for this vehicle yet. Auto-GPS or manual trips appear here.'),
-          findsOneWidget);
+      expect(find.text('Log your first trip to see it here.'), findsOneWidget);
 
       expect(appState.trips, isEmpty);
       appState.recordTrip(Trip(
@@ -137,10 +133,7 @@ void main() {
       await tester.pump();
       // Trips now populated, empty state replaced by money-first trip row
       expect(appState.trips.isNotEmpty, isTrue);
-      expect(
-          find.text(
-              'No trips logged for this vehicle yet. Auto-GPS or manual trips appear here.'),
-          findsNothing);
+      expect(find.text('Log your first trip to see it here.'), findsNothing);
       expect(find.textContaining('Job Site'), findsOneWidget);
       expect(find.textContaining('+\$'), findsOneWidget);
     });

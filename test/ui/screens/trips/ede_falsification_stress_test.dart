@@ -76,17 +76,31 @@ void main() {
       originAddress: 'Home',
       destinationAddress: 'Bunnings Warehouse Alexandria',
     );
+    appState.recordTrip(Trip(
+      id: 'prior_supplier',
+      vehicleId: 'v_test',
+      date: DateTime(2026, 11, 5, 9),
+      distanceKm: 8,
+      purpose: 'Collect timber from Bunnings',
+      classification: TripClassification.business,
+    ));
     appState.recordTrip(trip);
     Trip? resolved;
     await openSheet(tester, trip,
         onTripResolved: (updated) => resolved = updated);
 
-    await tester.ensureVisible(find.text('Supplier / Bunnings'));
-    await tester.tap(find.text('Supplier / Bunnings'));
+    await tester.ensureVisible(find.text('Collect timber from Bunnings'));
+    await tester.tap(find.text('Collect timber from Bunnings'));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
     expect(resolved, isNotNull);
-    expect(resolved!.purpose, 'Supplier / Materials');
+    expect(resolved!.purpose, 'Collect timber from Bunnings');
   });
 
   testWidgets('explicit existing tools evidence stays selected when editing',

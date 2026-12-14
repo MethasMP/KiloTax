@@ -262,6 +262,30 @@ class ReceiptAuditTrail {
   }
 }
 
+enum ExpenseScope { vehicle, business, job }
+
+enum TaxCode {
+  gst('GST'),
+  gstFree('GST_FREE'),
+  inputTaxed('INPUT_TAXED'),
+  mixed('MIXED'),
+  none('NONE');
+
+  final String dbValue;
+  const TaxCode(this.dbValue);
+
+  static TaxCode? fromDbValue(String? raw) {
+    if (raw == null) return null;
+    final normalized = raw.trim().toUpperCase();
+    for (final code in TaxCode.values) {
+      if (code.dbValue == normalized || code.name.toUpperCase() == normalized) {
+        return code;
+      }
+    }
+    return null;
+  }
+}
+
 enum AllocationPurpose { work, private, unresolved }
 
 /// A receipt line is an allocation of its original gross total, not a tax ruling.
@@ -271,20 +295,23 @@ class ReceiptAllocation {
   final double? gstAmount;
   final ExpenseCategory? category;
   final AllocationPurpose purpose;
+  final TaxCode? taxCode;
 
   const ReceiptAllocation(
       {required this.description,
       required this.amount,
       required this.purpose,
       this.gstAmount,
-      this.category});
+      this.category,
+      this.taxCode});
 
   Map<String, dynamic> toJson() => {
         'description': description,
         'amount': amount,
         'gst_amount': gstAmount,
         'category': category?.name,
-        'purpose': purpose.name
+        'purpose': purpose.name,
+        if (taxCode != null) 'tax_code': taxCode!.dbValue,
       };
 
   factory ReceiptAllocation.fromJson(Map<String, dynamic> json) =>
@@ -298,7 +325,9 @@ class ReceiptAllocation {
                   .firstWhere((c) => c.name == json['category']),
           purpose: AllocationPurpose.values.firstWhere(
               (p) => p.name == json['purpose'],
-              orElse: () => AllocationPurpose.unresolved));
+              orElse: () => AllocationPurpose.unresolved),
+          taxCode: TaxCode.fromDbValue(
+              (json['tax_code'] ?? json['taxCode']) as String?));
 }
 
 /// Core Expense Entity conforming to Layer 2 (EXPENSES):
@@ -309,7 +338,8 @@ class ReceiptAllocation {
 /// - Business %
 class VehicleExpense {
   final String id;
-  final String vehicleId;
+  final String? vehicleId;
+  final ExpenseScope expenseScope;
   final String? receiptPath;
   final double amount;
   final String? supplier;
@@ -339,7 +369,8 @@ class VehicleExpense {
 
   VehicleExpense({
     required this.id,
-    required this.vehicleId,
+    this.vehicleId,
+    this.expenseScope = ExpenseScope.vehicle,
     required this.amount,
     required this.category,
     required this.date,
@@ -434,6 +465,7 @@ class VehicleExpense {
       yield VehicleExpense(
           id: id,
           vehicleId: vehicleId,
+          expenseScope: expenseScope,
           amount: line.amount,
           gstAmount: line.gstAmount ?? 0,
           category: line.category ?? category,
@@ -447,6 +479,7 @@ class VehicleExpense {
           notes: line.description,
           receiptAudit: receiptAudit,
           linkedTripId: linkedTripId,
+          jobId: jobId,
           sha256Hash: sha256Hash,
           captureLatitude: captureLatitude,
           captureLongitude: captureLongitude);
@@ -486,6 +519,8 @@ class VehicleExpense {
   VehicleExpense copyWith({
     String? id,
     String? vehicleId,
+    bool clearVehicleId = false,
+    ExpenseScope? expenseScope,
     String? receiptPath,
     double? amount,
     String? supplier,
@@ -514,7 +549,8 @@ class VehicleExpense {
   }) {
     return VehicleExpense(
       id: id ?? this.id,
-      vehicleId: vehicleId ?? this.vehicleId,
+      vehicleId: clearVehicleId ? null : (vehicleId ?? this.vehicleId),
+      expenseScope: expenseScope ?? this.expenseScope,
       receiptPath: receiptPath ?? this.receiptPath,
       amount: amount ?? this.amount,
       supplier: supplier ?? this.supplier,
@@ -555,6 +591,7 @@ class VehicleExpense {
     return {
       'id': id,
       'vehicleId': vehicleId,
+      'expenseScope': expenseScope.name,
       'receiptPath': receiptPath,
       'amount': amount,
       'supplier': supplier,
@@ -591,7 +628,11 @@ class VehicleExpense {
 
     return VehicleExpense(
       id: json['id'] as String,
-      vehicleId: (json['vehicleId'] ?? json['vehicle_id']) as String,
+      vehicleId: (json['vehicleId'] ?? json['vehicle_id']) as String?,
+      expenseScope: ExpenseScope.values.firstWhere(
+        (s) => s.name == (json['expenseScope'] ?? json['expense_scope']),
+        orElse: () => ExpenseScope.vehicle,
+      ),
       amount: ((json['amount']) as num).toDouble(),
       supplier: json['supplier'] as String?,
       currency:

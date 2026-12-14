@@ -35,7 +35,7 @@ void main() {
                               textScaler: TextScaler.linear(compact ? 2 : 1)),
                           child: const SignInScreen())))));
           await tester.pumpAndSettle();
-          expect(find.text('Every work km, ATO-ready.'), findsOneWidget);
+          expect(find.text('Log your work trips'), findsOneWidget);
           expect(
             find.text('Track your trips and receipts in one place.'),
             findsNothing,

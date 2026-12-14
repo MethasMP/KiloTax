@@ -46,6 +46,7 @@ void main() {
     await tester.tap(find.text('Save trip'));
     await tester.pumpAndSettle();
     expect(state.trips, isEmpty);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
     final purpose = find.widgetWithText(TextField, 'Business purpose');
     await tester.ensureVisible(purpose);
     await tester.enterText(purpose, 'Collect hinges for the Wilson repair');

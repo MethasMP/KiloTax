@@ -1,6 +1,3 @@
-import '../evidence/scoped_odometer_review_screen.dart';
-import '../expenses/expense_detail_screen.dart';
-import '../workflow/workflow_trip_editor.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -10,7 +7,6 @@ import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_space.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../core/utils/formatters.dart';
 import '../../../data/models/trip.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../data/models/vehicle_expense.dart';
@@ -22,29 +18,34 @@ import '../../../services/evidence/missed_receipt_detector.dart';
 import '../../../services/evidence/passive_trip_ingestion_service.dart';
 import '../../../services/notifications/notification_service.dart';
 import '../../../services/tax/trip_tax_back_service.dart';
+import '../../../services/tracking/location_permission_service.dart';
 import '../../../state/app_state.dart';
 import '../../widgets/account_avatar.dart';
-import '../../widgets/app_bottom_sheet.dart';
 import '../../widgets/kiloclaim_brand_lockup.dart';
+import '../../widgets/app_bottom_sheet.dart';
 import '../audit/ato_audit_shield_sheet.dart';
 import '../auth/sign_in_screen.dart';
 import '../evidence/evidence_review_screen.dart';
 import '../expenses/scan_receipt_screen.dart';
 import '../home/widgets/quick_capture_bottom_sheet.dart';
 import '../home/widgets/scaffold_bottom_nav_bar.dart';
+import '../logbook/logbook_progress_screen.dart';
 import '../logbook/logbook_setup_screen.dart';
-import '../logbook/logbook_home_overview.dart';
 import '../logbook/widgets/odometer_gap_review_card.dart';
 import '../notifications/notifications_dropdown.dart';
 import '../tax/tax_summary_screen.dart';
+import '../tracking/tracking_setup_screen.dart';
 import '../trips/back_capture_trip_sheet.dart';
 import '../trips/weekly_swipe_review_screen.dart';
 import '../vehicle/vehicle_setup_flow.dart';
 import 'models/home_record_summary.dart';
+import 'models/logbook_habit_state.dart';
 import 'widgets/account_settings_sheet.dart';
+import 'widgets/auto_tracking_status_pill.dart';
 import 'widgets/home_recent_activity.dart';
 import 'widgets/home_record_hero.dart';
 import 'widgets/home_telemetry_capsule.dart';
+import 'widgets/logbook_habit_vault_card.dart';
 import 'widgets/method_arbitrage_card.dart';
 
 class TaskHomeBody extends StatefulWidget {
@@ -89,15 +90,50 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
   List<VehicleExpense> _inspectedExpenses = const [];
   String? _inspectedVehicleId;
   String? _inspectedYear;
+  late final Future<NotificationService> _notificationServiceFuture =
+      NotificationService.getInstance();
 
-  EvidenceReviewReport get _report => widget.evidenceService.evaluate(
-        vehicle: appState.primaryVehicle,
-        financialYear: appState.activeTaxRule.financialYear,
-        trips: appState.trips,
-        expenses: appState.expenses,
-        receiptFiles: _files,
-        hasOdometerGaps: appState.pendingOdometerGaps.isNotEmpty,
-      );
+  EvidenceReviewReport? _cachedReport;
+  String? _memoVehicleId;
+  TaxMethod? _memoTaxMethod;
+  String? _memoFy;
+  bool? _memoHasGaps;
+  List<Trip> _memoTrips = const [];
+  List<VehicleExpense> _memoExpenses = const [];
+  Map<String, ReceiptFileInspection> _memoFiles = const {};
+
+  EvidenceReviewReport get _report {
+    final vehicle = appState.primaryVehicle;
+    final fy = appState.activeTaxRule.financialYear;
+    final hasGaps = appState.pendingOdometerGaps.isNotEmpty;
+    if (_cachedReport != null &&
+        _memoVehicleId == vehicle?.id &&
+        _memoTaxMethod == vehicle?.taxMethod &&
+        _memoFy == fy &&
+        _memoHasGaps == hasGaps &&
+        identical(_memoFiles, _files) &&
+        listEquals(_memoTrips, appState.trips) &&
+        listEquals(_memoExpenses, appState.expenses)) {
+      return _cachedReport!;
+    }
+    final evaluated = widget.evidenceService.evaluate(
+      vehicle: vehicle,
+      financialYear: fy,
+      trips: appState.trips,
+      expenses: appState.expenses,
+      receiptFiles: _files,
+      hasOdometerGaps: hasGaps,
+    );
+    _cachedReport = evaluated;
+    _memoVehicleId = vehicle?.id;
+    _memoTaxMethod = vehicle?.taxMethod;
+    _memoFy = fy;
+    _memoHasGaps = hasGaps;
+    _memoFiles = _files;
+    _memoTrips = List.of(appState.trips);
+    _memoExpenses = List.of(appState.expenses);
+    return evaluated;
+  }
 
   @override
   void initState() {
@@ -180,52 +216,57 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
         ),
       );
 
+  bool get _isAutoTrackingHealthy =>
+      appState.locationPermissionStatus ==
+          AppLocationPermissionStatus.grantedBackground &&
+      appState.isPreciseLocationEnabled &&
+      !appState.isLowPowerModeActive;
+
   Widget _buildHeaderTitle(BuildContext context, Vehicle? vehicle) {
-    return Row(
-      children: [
-        const KiloClaimBrandMark(size: 36, tile: true),
-        const SizedBox(width: S.md),
-        Expanded(
-          child: vehicle == null
-              ? Semantics(
-                  button: true,
-                  header: true,
-                  label: 'Set up vehicle',
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      key: const ValueKey('home-vehicle-setup-trigger'),
-                      borderRadius: R.chipR,
-                      onTap: () {
-                        AppHaptic.light();
-                        _openVehicleSetup(context);
-                      },
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: S.huge),
-                        child: const Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'Set up vehicle',
-                            style: AppType.section,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                )
-              : Semantics(
-                  header: true,
-                  child: Text(
-                    vehicle.displayName,
-                    style: AppType.section,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+    if (vehicle == null) {
+      return Semantics(
+        button: true,
+        header: true,
+        label: 'Set up vehicle',
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: const ValueKey('home-vehicle-setup-trigger'),
+            borderRadius: R.chipR,
+            onTap: () {
+              AppHaptic.light();
+              _openVehicleSetup(context);
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: S.huge),
+              child: const Center(
+                widthFactor: 1,
+                child: Text(
+                  'Set up vehicle',
+                  style: AppType.section,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
+              ),
+            ),
+          ),
         ),
-      ],
+      );
+    }
+
+    return Semantics(
+      header: true,
+      child: Text.rich(
+        TextSpan(text: '${vehicle.make} ${vehicle.model}', children: [
+          if (vehicle.hasRegoPlate)
+            TextSpan(
+                text: ' (${vehicle.regoPlate})',
+                style: AppType.secondary.copyWith(color: AppColor.inkSubtle)),
+        ]),
+        style: AppType.cardTitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
     );
   }
 
@@ -260,7 +301,7 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
     double weeklyTaxBackDeltaAud = 0.0;
     for (final trip in report.trips) {
       if (trip.isDeleted || !trip.isBusiness) continue;
-      if (trip.date.isBefore(weekCutoff)) continue;
+      if (trip.date.isBefore(weekCutoff) || trip.date.isAfter(now)) continue;
       final estimate = TripTaxBackService.estimateTrip(
         trip: trip,
         useLogbookMethod: isLogbook,
@@ -293,159 +334,134 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
               )
             : const <MissedReceiptCandidate>[];
 
-    final actionStrip = _buildActionStrip(
-      context: context,
-      report: report,
+    final habitState = LogbookHabitState.compute(
       vehicle: vehicle,
-      pendingPassive: pendingPassive,
-      ghostTrips: ghostTrips,
-      missedReceipts: missedReceipts,
+      trips: report.trips,
+      now: now,
+      isAutoTrackingHealthy: _isAutoTrackingHealthy,
+      pendingPassiveCount: pendingPassive.length,
+      reviewItemsCount: homeSummary.pendingItems.length,
+      ghostTripsCount: ghostTrips.length,
+      missedReceiptsCount: missedReceipts.length,
     );
 
-    return Material(
-      type: MaterialType.transparency,
-      child: RefreshIndicator(
-        color: AppColor.brand,
-        onRefresh: () async {
-          await appState.restoreFromCloud();
-          await appState.refreshLocationPermission();
-          await appState.checkRealBluetoothConnection();
-        },
-        child: ListView(
-          key: const PageStorageKey('task-home'),
-          padding: EdgeInsets.fromLTRB(
-            S.xl,
-            S.lg,
-            S.xl,
-            ScaffoldBottomNavBar.clearanceFor(
-              context,
-              taxMethod: vehicle?.taxMethod,
-            ),
-          ),
-          children: [
-            Row(
-              children: [
-                Expanded(child: _buildHeaderTitle(context, vehicle)),
-                IconButton(
-                  tooltip: 'Notifications',
-                  onPressed: () async {
-                    final service = await NotificationService.getInstance();
-                    if (context.mounted) {
-                      await NotificationsDropdown.show(
-                        context,
-                        notificationService: service,
-                      );
-                    }
-                  },
-                  icon: const Icon(
-                    AppIcons.notifications,
-                    size: AppIconSize.control,
-                  ),
-                ),
-                Builder(
-                  builder: (context) {
-                    final currentUser = appState.currentUser;
-                    final isSignedIn =
-                        appState.isAuthenticated && currentUser != null;
-                    final accountLabel = isSignedIn
-                        ? (currentUser.displayName?.trim().isNotEmpty == true
-                            ? currentUser.displayName!.trim()
-                            : currentUser.email)
-                        : '';
-                    return IconButton(
-                      tooltip: isSignedIn
-                          ? 'Account · $accountLabel'
-                          : 'Account and settings',
-                      onPressed: () =>
-                          AccountSettingsSheet.show(context, appState),
-                      icon: isSignedIn
-                          ? AccountAvatar(user: currentUser, size: 28)
-                          : const Icon(
-                              AppIcons.account,
-                              size: AppIconSize.control,
-                            ),
-                    );
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: S.lg),
-            if (appState.isDriving)
-              HomeTelemetryCapsule(appState: appState, compact: isLogbook),
-            if (appState.syncStatus == SyncStatus.error)
-              Padding(
-                padding: const EdgeInsets.only(bottom: S.lg),
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(
-                    LucideIcons.cloudOff,
-                    size: AppIconSize.control,
-                    color: AppColor.inkMuted,
-                  ),
-                  title: const Text(
-                    'Couldn’t sync your records',
-                    style: AppType.bodyStrong,
-                  ),
-                  subtitle: const Text(
-                    'Your records on this device are still available.',
-                    style: AppType.secondary,
-                  ),
-                  trailing: TextButton(
-                    onPressed: () => appState.triggerSyncToCloud(),
-                    child: const Text('Retry'),
-                  ),
-                ),
+    return Scaffold(
+      backgroundColor: AppColor.canvas,
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
+          color: AppColor.brand,
+          onRefresh: () async {
+            await appState.restoreFromCloud();
+            await appState.refreshLocationPermission();
+            await appState.checkRealBluetoothConnection();
+          },
+          child: ListView(
+            key: const PageStorageKey('task-home'),
+            padding: EdgeInsets.fromLTRB(
+              S.xl,
+              S.sm,
+              S.xl,
+              ScaffoldBottomNavBar.clearanceFor(
+                context,
+                taxMethod: vehicle?.taxMethod,
               ),
-            if (!appState.isDriving) ...[
-              if (isLogbook)
-                LogbookHomeOverview(
-                    state: appState,
-                    summary: taxSummary,
-                    findings: report.items
-                        .where((i) => i is! SetupReviewItem)
-                        .map((i) => (
-                              label: i.description,
-                              open: () {
-                                if (i is TripReviewItem) {
-                                  WorkflowTripEditor.show(context,
-                                      trip: report.trips
-                                          .firstWhere((t) => t.id == i.tripId),
-                                      appState: appState);
-                                } else if (i is ExpenseReviewItem) {
-                                  ExpenseDetailScreen.show(context,
-                                      appState: appState,
-                                      expense: report.expenses.firstWhere(
-                                          (e) => e.id == i.expenseId));
-                                } else if (i is OdometerReviewItem) {
-                                  Navigator.push(
-                                      context,
-                                      MaterialPageRoute<void>(
-                                          builder: (_) =>
-                                              ScopedOdometerReviewScreen(
-                                                  appState: appState,
-                                                  vehicleId: vehicle!.id,
-                                                  financialYear:
-                                                      report.financialYear)));
-                                }
-                              }
-                            ))
-                        .toList(),
-                    reviewEvidence: () =>
-                        EvidenceReviewScreen.show(context, appState: appState),
-                    reviewStatus: !report.hasRecords
-                        ? null
-                        : _failed
-                            ? 'Receipt check unavailable'
-                            : _checking
-                                ? 'Checking receipts…'
-                                : null,
-                    logTrip: () =>
-                        QuickCaptureBottomSheet.showTripCaptureModeSheet(
-                            context, appState),
-                    addReceipt: () => ScanReceiptScreen.show(context, appState,
-                        stayOnCancel: true))
-              else
+            ),
+            children: [
+              Row(
+                children: [
+                  const KiloClaimBrandMark(size: 36, tile: true),
+                  const SizedBox(width: S.md),
+                  Expanded(child: _buildHeaderTitle(context, vehicle)),
+                  FutureBuilder<NotificationService>(
+                    future: _notificationServiceFuture,
+                    builder: (context, snapshot) {
+                      final unread = snapshot.data?.unreadCount ?? 0;
+                      return IconButton(
+                        tooltip: 'Notifications',
+                        onPressed: () async {
+                          final service =
+                              await NotificationService.getInstance();
+                          if (context.mounted) {
+                            await NotificationsDropdown.show(
+                              context,
+                              notificationService: service,
+                            );
+                            if (mounted) setState(() {});
+                          }
+                        },
+                        icon: Badge.count(
+                          count: unread,
+                          isLabelVisible: unread > 0,
+                          backgroundColor: AppColor.attention,
+                          textColor: AppColor.onNavy,
+                          child: const Icon(
+                            AppIcons.notifications,
+                            size: AppIconSize.control,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  Builder(
+                    builder: (context) {
+                      final currentUser = appState.currentUser;
+                      final isSignedIn =
+                          appState.isAuthenticated && currentUser != null;
+                      final accountLabel = isSignedIn
+                          ? (currentUser.displayName?.trim().isNotEmpty == true
+                              ? currentUser.displayName!.trim()
+                              : currentUser.email)
+                          : '';
+                      return IconButton(
+                        tooltip: isSignedIn
+                            ? 'Account · $accountLabel'
+                            : 'Account and settings',
+                        onPressed: () =>
+                            AccountSettingsSheet.show(context, appState),
+                        icon: isSignedIn
+                            ? AccountAvatar(user: currentUser, size: 28)
+                            : const Icon(
+                                AppIcons.account,
+                                size: AppIconSize.control,
+                              ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: S.lg),
+              if (appState.isDriving) HomeTelemetryCapsule(appState: appState),
+              if (appState.syncStatus == SyncStatus.error)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: S.lg),
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(
+                      LucideIcons.cloudOff,
+                      size: AppIconSize.control,
+                      color: AppColor.inkMuted,
+                    ),
+                    title: const Text(
+                      'Couldn’t sync your records',
+                      style: AppType.bodyStrong,
+                    ),
+                    subtitle: const Text(
+                      'You can still view your records on this device.',
+                      style: AppType.secondary,
+                    ),
+                    trailing: TextButton(
+                      onPressed: () => appState.triggerSyncToCloud(),
+                      child: const Text('Retry'),
+                    ),
+                  ),
+                ),
+              if (!appState.isDriving) ...[
                 HomeRecordHero(
+                  trackingStatus: vehicle == null
+                      ? null
+                      : AutoTrackingStatusPill(
+                          appState: appState, dashboard: true),
                   summary: homeSummary,
                   totalClaimOverride:
                       activeClaimAmount > 0 ? activeClaimAmount : null,
@@ -456,11 +472,7 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
                       : () => _openAuditShield(context, forensicReport),
                   onViewBasis: () => _openTax(context),
                   onViewSummary: () => _openTax(context),
-                  onLogbook: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => LogbookSetupScreen(appState: appState),
-                    ),
-                  ),
+                  onLogbook: () => _openLogbookScreen(context, habitState),
                   isCheckingReceipts: report.hasRecords && _checking,
                   receiptCheckFailed: report.hasRecords && _failed,
                   onRetryReceiptCheck: _inspect,
@@ -483,119 +495,141 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
                         )
                       : null,
                 ),
-              if (!report.hasRecords) ...[
-                const SizedBox(height: S.lg),
-                HomeTelemetryCapsule(appState: appState, compact: isLogbook),
-                if (vehicle != null && !isLogbook)
-                  Center(
-                    child: TextButton(
-                      key: const ValueKey('home-manual-trip-fallback'),
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(S.huge, S.huge),
-                      ),
-                      onPressed: () =>
-                          QuickCaptureBottomSheet.showTripCaptureModeSheet(
-                        context,
-                        appState,
-                      ),
-                      child: const Text('Or log a past trip manually'),
+                if (vehicle != null &&
+                    (isLogbook ||
+                        (report.hasRecords &&
+                            habitState.nextStep.kind !=
+                                HabitActionKind.fixTracking &&
+                            habitState.nextStep.kind !=
+                                HabitActionKind.allClear))) ...[
+                  const SizedBox(height: S.lg),
+                  LogbookHabitVaultCard(
+                    habitState: habitState,
+                    onOpenProgress: () =>
+                        _openLogbookScreen(context, habitState),
+                    onActionTap: () => _handleHabitAction(
+                      context: context,
+                      habitState: habitState,
+                      vehicle: vehicle,
+                      pendingPassive: pendingPassive,
+                      ghostTrips: ghostTrips,
                     ),
                   ),
-              ] else ...[
-                if (actionStrip != null) ...[
-                  const SizedBox(height: S.lg),
-                  actionStrip,
                 ],
-                const SizedBox(height: S.xxl),
-                HomeRecentActivity(
-                  appState: appState,
-                  forensicReport: forensicReport,
-                  marginalTaxRate: widget.marginalTaxRate,
-                  onViewAll: onViewAll,
-                ),
-                _buildArbitrageCard(context, report),
-                const SizedBox(height: S.lg),
-                HomeTelemetryCapsule(appState: appState, compact: isLogbook),
-                const SizedBox(height: S.sm),
-                if (appState.pendingOdometerGaps.isNotEmpty) ...[
-                  OdometerGapReviewCard(appState: appState),
+                if (!report.hasRecords) ...[
                   const SizedBox(height: S.lg),
-                ],
-                if (hasTrips && !appState.isAuthenticated) ...[
+                  if (vehicle != null)
+                    Center(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(LucideIcons.route, size: 18),
+                        key: const ValueKey('home-manual-trip-fallback'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(double.infinity, S.huge),
+                        ),
+                        onPressed: () =>
+                            QuickCaptureBottomSheet.showTripCaptureModeSheet(
+                          context,
+                          appState,
+                        ),
+                        label: const Text('Add a past trip'),
+                      ),
+                    ),
+                ] else ...[
                   const SizedBox(height: S.md),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Records on this device',
-                      style: AppType.bodyStrong,
-                    ),
-                    subtitle: const Text(
-                      'Account and backup options',
-                      style: AppType.secondary,
-                    ),
-                    trailing: const Icon(
-                      AppIcons.next,
-                      size: AppIconSize.control,
-                      color: AppColor.inkMuted,
-                    ),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (routeContext) => SignInScreen(
-                          onAuthSuccess: () => Navigator.of(routeContext).pop(),
-                          onContinueAsGuest: () =>
-                              Navigator.of(routeContext).pop(),
+                  HomeRecentActivity(
+                    appState: appState,
+                    forensicReport: forensicReport,
+                    marginalTaxRate: widget.marginalTaxRate,
+                    onViewAll: onViewAll,
+                  ),
+                  _buildArbitrageCard(context, report),
+                  if (appState.orphanedInFlightTrip != null) ...[
+                    const SizedBox(height: S.lg),
+                    HomeTelemetryCapsule(appState: appState),
+                  ],
+                  if (appState.pendingOdometerGaps.isNotEmpty) ...[
+                    const SizedBox(height: S.lg),
+                    OdometerGapReviewCard(appState: appState),
+                  ],
+                  if (hasTrips && !appState.isAuthenticated) ...[
+                    const SizedBox(height: S.lg),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Records on this device',
+                        style: AppType.bodyStrong,
+                      ),
+                      subtitle: const Text(
+                        'Back up or restore your records',
+                        style: AppType.secondary,
+                      ),
+                      trailing: const Icon(
+                        AppIcons.next,
+                        size: AppIconSize.control,
+                        color: AppColor.inkMuted,
+                      ),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (routeContext) => SignInScreen(
+                            onAuthSuccess: () =>
+                                Navigator.of(routeContext).pop(),
+                            onContinueAsGuest: () =>
+                                Navigator.of(routeContext).pop(),
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
               ],
             ],
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget? _buildActionStrip({
+  void _openLogbookScreen(BuildContext context, LogbookHabitState habitState) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => habitState.hasStarted
+            ? const LogbookProgressScreen()
+            : LogbookSetupScreen(appState: appState),
+      ),
+    );
+  }
+
+  void _handleHabitAction({
     required BuildContext context,
-    required EvidenceReviewReport report,
-    required Vehicle? vehicle,
+    required LogbookHabitState habitState,
+    required Vehicle vehicle,
     required List<PassiveTripCandidate> pendingPassive,
     required List<GhostTripCandidate> ghostTrips,
-    required List<MissedReceiptCandidate> missedReceipts,
   }) {
-    if (pendingPassive.isNotEmpty) {
-      final totalTaxBack = pendingPassive.fold<double>(
-        0.0,
-        (sum, c) => sum + c.estimatedTaxBackAud,
-      );
-      return _ActionStripCard(
-        cardKey: const ValueKey('home-action-strip'),
-        icon: LucideIcons.layers,
-        iconColor: AppColor.brand,
-        eyebrow: 'PASSIVE CAPTURE',
-        title:
-            '${pendingPassive.length} passive ${pendingPassive.length == 1 ? 'trip' : 'trips'} to swipe',
-        subtitle:
-            'Linkt & job invoices · +${Formatters.currency(totalTaxBack)} est. tax back',
-        actionLabel: 'Swipe now',
-        onAction: () => _openPassiveSwipeReview(context, pendingPassive),
-      );
-    }
-
-    if (ghostTrips.isNotEmpty && vehicle != null) {
-      final candidate = ghostTrips.first;
-      return _ActionStripCard(
-        cardKey: const ValueKey('home-ghost-trip-card'),
-        icon: LucideIcons.route,
-        iconColor: AppColor.attentionStrong,
-        eyebrow: 'UNLOGGED DRIVE',
-        title:
-            '${candidate.merchantName} · ${Formatters.currency(candidate.amount)}',
-        subtitle: candidate.promptText,
-        actionLabel: 'Add trip',
-        onAction: () {
+    switch (habitState.nextStep.kind) {
+      case HabitActionKind.fixTracking:
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const TrackingSetupScreen(),
+          ),
+        );
+      case HabitActionKind.startLogbook:
+      case HabitActionKind.closeLogbook:
+        _openLogbookScreen(context, habitState);
+      case HabitActionKind.reviewPassive:
+        if (pendingPassive.isNotEmpty) {
+          _openPassiveSwipeReview(context, pendingPassive);
+        }
+      case HabitActionKind.recoverMissed:
+      case HabitActionKind.reviewRecords:
+        if (onReviewTrips != null) {
+          onReviewTrips!();
+        } else {
+          EvidenceReviewScreen.show(context, appState: appState);
+        }
+      case HabitActionKind.ghostTrip:
+        if (ghostTrips.isNotEmpty) {
+          final candidate = ghostTrips.first;
           AppBottomSheet.show<void>(
             context,
             builder: (sheetContext) => BackCaptureTripSheet(
@@ -613,48 +647,12 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
               },
             ),
           );
-        },
-      );
+        }
+      case HabitActionKind.missedReceipt:
+        ScanReceiptScreen.show(context, appState, stayOnCancel: true);
+      case HabitActionKind.allClear:
+        break;
     }
-
-    if (vehicle?.taxMethod != TaxMethod.logbook && report.items.isNotEmpty) {
-      final count = report.items.length;
-      return _ActionStripCard(
-        cardKey: const ValueKey('home-next-task'),
-        icon: LucideIcons.clipboardCheck,
-        iconColor: AppColor.brand,
-        eyebrow: 'REVIEW NEEDED',
-        title: 'Review pending items',
-        subtitle:
-            '$count ${count == 1 ? 'record needs' : 'records need'} attention for FY ${report.financialYear}',
-        actionLabel: 'Review records',
-        onAction: () {
-          if (onReviewTrips != null) {
-            onReviewTrips!();
-          } else {
-            EvidenceReviewScreen.show(context, appState: appState);
-          }
-        },
-      );
-    }
-
-    if (missedReceipts.isNotEmpty && vehicle != null) {
-      final candidate = missedReceipts.first;
-      return _ActionStripCard(
-        cardKey: const ValueKey('home-missed-receipt-card'),
-        icon: LucideIcons.receipt,
-        iconColor: AppColor.attentionStrong,
-        eyebrow: 'MISSED RECEIPT',
-        title:
-            '${candidate.merchantName} · ${Formatters.date(candidate.tripTimestamp)}',
-        subtitle: candidate.promptText,
-        actionLabel: 'Scan receipt',
-        onAction: () =>
-            ScanReceiptScreen.show(context, appState, stayOnCancel: true),
-      );
-    }
-
-    return null;
   }
 
   void _openAuditShield(
@@ -775,83 +773,5 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
         ),
       );
     }
-  }
-}
-
-class _ActionStripCard extends StatelessWidget {
-  final Key cardKey;
-  final IconData icon;
-  final Color iconColor;
-  final String eyebrow;
-  final String title;
-  final String subtitle;
-  final String actionLabel;
-  final VoidCallback onAction;
-
-  const _ActionStripCard({
-    required this.cardKey,
-    required this.icon,
-    required this.iconColor,
-    required this.eyebrow,
-    required this.title,
-    required this.subtitle,
-    required this.actionLabel,
-    required this.onAction,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      key: cardKey,
-      color: AppColor.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: R.cardR,
-        side: const BorderSide(color: AppColor.hairline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: S.cardPad,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: AppIconSize.inline, color: iconColor),
-                const SizedBox(width: S.xs),
-                Expanded(
-                  child: Text(
-                    eyebrow,
-                    style: AppType.eyebrow.copyWith(color: iconColor),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: S.sm),
-            Text(
-              title,
-              style: AppType.cardTitle.copyWith(fontFeatures: AppType.tabular),
-            ),
-            const SizedBox(height: S.xs),
-            Text(
-              subtitle,
-              style: AppType.secondary.copyWith(fontFeatures: AppType.tabular),
-            ),
-            const SizedBox(height: S.lg),
-            FilledButton(
-              onPressed: () {
-                AppHaptic.light();
-                onAction();
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColor.brand,
-                foregroundColor: AppColor.onNavy,
-                minimumSize: const Size(S.huge, S.huge),
-              ),
-              child: Text(actionLabel),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

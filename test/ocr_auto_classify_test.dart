@@ -33,8 +33,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Review before export'), findsOneWidget);
-      expect(find.text('Receipt photo needed'), findsOneWidget);
+      expect(find.text('ATO Substantiation'), findsOneWidget);
+      expect(find.textContaining('/5 Audit Ready'), findsOneWidget);
       expect(find.textContaining('Draft extracted from photo'), findsNothing);
       expect(
           tester
@@ -43,25 +43,23 @@ void main() {
               .value,
           isFalse);
       expect(
-          find.text(
-              'Saving without confirmation keeps this expense in review.'),
+          find.text('I checked the amount, date, category and receipt'),
           findsOneWidget);
       expect(find.text('BP Connect Mascot'), findsOneWidget);
       expect(find.text('142.50'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Fuel & Oil').first);
-      await tester.tap(find.text('Fuel & Oil').first);
+      await tester.ensureVisible(find.byIcon(Icons.expand_more));
+      await tester.tap(find.byIcon(Icons.expand_more));
       await tester.pumpAndSettle();
 
-      expect(find.text('SELECT STATUTORY CATEGORY'), findsOneWidget);
-      expect(find.text('Core 3 Pillars (97% of Tradie Vehicle Claims)'),
-          findsOneWidget);
-      expect(find.text('Other Secondary Business Costs'), findsOneWidget);
+      expect(find.text('Expense category'), findsOneWidget);
+      expect(find.text('Vehicle costs'), findsOneWidget);
+      expect(find.text('Business costs'), findsOneWidget);
 
-      await tester.tap(find.text('Servicing, Repairs & Tyres'));
+      await tester.tap(find.text('Service & tyres'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Servicing, Repairs & Tyres'), findsWidgets);
+      expect(find.text('Service & tyres'), findsWidgets);
     });
   });
 }

@@ -9,7 +9,6 @@ import 'package:kiloclaim/ui/screens/expenses/evidence_expenses_screen.dart';
 import 'package:kiloclaim/ui/screens/expenses/expense_detail_screen.dart';
 import 'package:kiloclaim/ui/screens/logbook/logbook_progress_screen.dart';
 import 'package:kiloclaim/ui/screens/tax/tax_summary_screen.dart';
-import 'package:kiloclaim/ui/widgets/tactile_primary_button.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -165,7 +164,7 @@ void main() {
             value: state,
             child: EvidenceExpensesScreen(onOpenPack: () {}),
           ),
-          primaryCtaFinder: find.byType(TactilePrimaryButton),
+          primaryCtaFinder: find.widgetWithText(FilledButton, 'Scan receipt'),
           requireScrollAffordanceOnOverflow: true,
         );
       },

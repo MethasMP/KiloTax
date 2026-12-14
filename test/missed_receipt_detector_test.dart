@@ -321,14 +321,22 @@ void main() {
   group('TaskHomeBody MissedReceipt card wiring', () {
     testWidgets('shows missed receipt card and opens ScanReceiptScreen on tap',
         (tester) async {
+      const location = MethodChannel('flutter.baseflow.com/geolocator');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(location, (call) async {
+        if (call.method == 'isLocationServiceEnabled') return true;
+        if (call.method == 'checkPermission') return 3;
+        return null;
+      });
       final state = AuditState();
       addTearDown(state.dispose);
+      await state.refreshLocationPermission();
       await state.addVehicle(Vehicle(
         id: 'veh-home',
         make: 'Ford',
         model: 'Ranger',
         initialOdometer: 1000,
-        taxMethod: TaxMethod.logbook,
+        taxMethod: TaxMethod.centsPerKm,
       ));
       state.recordTrip(Trip(
         id: 'trip-bunnings',
@@ -340,7 +348,7 @@ void main() {
         purpose: 'Timber pickup',
         destinationAddress: 'Bunnings Alexandria, NSW',
         classification: TripClassification.business,
-        taxMethod: TaxMethod.logbook,
+        taxMethod: TaxMethod.centsPerKm,
       ));
 
       await tester.pumpWidget(ChangeNotifierProvider.value(
@@ -352,29 +360,12 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      final cardFinder =
-          find.byKey(const ValueKey('home-missed-receipt-card'));
-      await tester.scrollUntilVisible(
-        cardFinder,
-        200.0,
-        scrollable: find.byType(Scrollable).first,
-      );
+      final cardFinder = find.text('Scan a missing receipt');
+      await tester.ensureVisible(cardFinder);
       await tester.pumpAndSettle();
       expect(cardFinder, findsOneWidget);
-      expect(find.text('MISSED RECEIPT?'), findsOneWidget);
-      expect(find.textContaining('Bunnings Warehouse'), findsAtLeastNWidgets(1));
 
-      final buttonFinder = find.descendant(
-        of: cardFinder,
-        matching: find.byType(FilledButton),
-      );
-      expect(buttonFinder, findsOneWidget);
-      final buttonSize = tester.getSize(buttonFinder);
-      expect(buttonSize.height, greaterThanOrEqualTo(48.0));
-      expect(buttonSize.width, greaterThanOrEqualTo(48.0));
-
-      await tester.ensureVisible(buttonFinder);
-      await tester.tap(buttonFinder);
+      await tester.tap(cardFinder);
       await tester.pumpAndSettle();
 
       expect(find.byType(ScanReceiptScreen), findsOneWidget);

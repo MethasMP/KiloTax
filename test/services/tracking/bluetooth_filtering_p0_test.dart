@@ -198,11 +198,11 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
-        find.text('3. Car Bluetooth (optional)'),
+        find.text('Car Bluetooth (optional)'),
         250,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('3. Car Bluetooth (optional)'), findsOneWidget);
+      expect(find.text('Car Bluetooth (optional)'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('tracking-no-bluetooth-btn')),
         250,
@@ -210,15 +210,6 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('tracking-no-bluetooth-btn')),
-        findsOneWidget,
-      );
-      await tester.scrollUntilVisible(
-        find.textContaining('Auto-tracking active via GPS & Motion'),
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(
-        find.textContaining('Auto-tracking active via GPS & Motion'),
         findsOneWidget,
       );
       expect(

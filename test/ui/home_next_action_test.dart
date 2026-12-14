@@ -92,16 +92,16 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('pending trip is the first task and routes to review',
+  testWidgets('pending trip surfaces in habit next-step and routes to review',
       (tester) async {
     final state = await records(pending: true);
     addTearDown(state.dispose);
     var reviewed = false;
     await pump(tester, state, review: () => reviewed = true);
-    expect(find.text('Review pending items'), findsOneWidget);
-    expect(find.text('Your records are up to date'), findsNothing);
-    expect(find.byKey(const ValueKey('home-next-task')), findsOneWidget);
-    await tester.tap(find.text('Review records'));
+    expect(find.text('Review 1 record'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-habit-next-reviewRecords')),
+        findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('home-habit-next-reviewRecords')));
     expect(reviewed, isTrue);
     expect(tester.takeException(), isNull);
   });
@@ -114,7 +114,7 @@ void main() {
     var openedTax = false;
     await pump(tester, state, tax: () => openedTax = true);
     expect(find.byKey(const ValueKey('home-next-task')), findsNothing);
-    expect(find.text('ATO Ready'), findsOneWidget);
+    expect(find.text('Checks clear'), findsOneWidget);
     final summaryTap = find.byKey(const ValueKey('home-record-summary-tap'));
     await tester.ensureVisible(summaryTap);
     await tester.tap(summaryTap);

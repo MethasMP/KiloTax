@@ -156,7 +156,7 @@ class _WorkflowScreenState extends State<WorkflowScreen> {
             .where((t) => !_pendingOnly || pending.contains(t.id))
             .toList();
         return Scaffold(
-          appBar: AppBar(title: const Text('Trip → Job → Receipt → Pack')),
+          appBar: AppBar(title: const Text('Accountant workflow')),
           body: ListView(padding: const EdgeInsets.all(20), children: [
             Text(
                 '${state.primaryVehicle?.displayName ?? 'Choose a vehicle first'} · FY ${report.financialYear}'),
@@ -165,7 +165,7 @@ class _WorkflowScreenState extends State<WorkflowScreen> {
                   onPressed: () => state.triggerSyncToCloud(),
                   icon: const Icon(Icons.cloud_off),
                   label: const Text(
-                      'Retry cloud sync — records stay on this device')),
+                      'Retry syncing records')),
             if (state.syncStatus == SyncStatus.syncing)
               const Text('Syncing records…'),
             const SizedBox(height: 12),
@@ -174,14 +174,14 @@ class _WorkflowScreenState extends State<WorkflowScreen> {
                 children: ['Trips', 'Jobs', 'Receipts', 'Pack']
                     .indexed
                     .map((entry) => ChoiceChip(
-                        label: Text('${entry.$1 + 1}. ${entry.$2}'),
+                        label: Text(entry.$2),
                         selected: _step == entry.$1,
                         onSelected: (_) => setState(() => _step = entry.$1)))
                     .toList()),
             const SizedBox(height: 16),
             if (_step == 0) ...[
               const Text(
-                  'Capture automatically, then confirm only the facts that need review. Personal and undecided travel stays out of business kilometres.'),
+                  'Review recorded trips and confirm which ones were for work. Only confirmed work trips count towards business kilometres.'),
               Wrap(spacing: 8, children: [
                 OutlinedButton(
                     onPressed: state.primaryVehicle == null

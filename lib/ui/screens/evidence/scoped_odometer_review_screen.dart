@@ -119,8 +119,11 @@ class _ScopedOdometerReviewScreenState
                     controller: _reading,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
+                    style: AppType.cardNumeric,
                     decoration: InputDecoration(
                       labelText: 'Starting odometer (km)',
+                      hintText: '0',
+                      hintStyle: AppType.numericHint(AppType.cardNumeric),
                       errorText: _error,
                     ),
                   ),

@@ -1,3 +1,4 @@
+import '../../widgets/ledger_summary.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -133,8 +134,8 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
               if (candidate == null || candidate == imagePath) continue;
               try {
                 final tempFile = File(candidate);
-                if (tempFile.existsSync()) {
-                  tempFile.deleteSync();
+                if (await tempFile.exists()) {
+                  await tempFile.delete();
                 }
               } catch (_) {}
             }
@@ -157,8 +158,8 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
             _lastOcrConfidence = ocr.confidence;
             _lastOcrIsLowConfidence = true;
             _processingStatus = isImageBlurry
-                ? 'Image looks blurry. Please check details carefully…'
-                : 'Low confidence (${(ocr.confidence * 100).round()}%). Check details…';
+                ? 'This photo looks blurry. Check the details before saving.'
+                : 'Some details were hard to read. Check them before saving.';
           });
         }
 
@@ -293,11 +294,11 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
     return Scaffold(
       backgroundColor: AppColor.canvas,
       appBar: AppBar(
-        title: const Text('Receipt Scanner'),
+        title: const Text('Scan receipt'),
         backgroundColor: AppColor.canvas,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        centerTitle: false,
+        centerTitle: true,
       ),
       body: SafeArea(
         child: _isProcessing
@@ -327,29 +328,16 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
                       const Text('Opening receipt capture…',
                           style: AppType.secondary),
                     ],
-                    TextButton.icon(
-                      onPressed:
-                          _isBusy ? null : () => _processBatchImages(const []),
-                      icon: const Icon(Icons.inbox_outlined),
-                      label: const Text('Open saved receipt drafts'),
-                    ),
-                    const Text(
-                      'Scan a receipt or invoice',
-                      style: AppType.title,
-                    ),
-                    const SizedBox(height: 8),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 480),
-                      child: const Text(
-                        'Take a photo or choose one from your library, then check the details.',
-                        style: AppType.secondary,
-                      ),
-                    ),
-                    const SizedBox(height: 32),
+                    const LedgerSummary(
+                        icon: Icons.document_scanner_outlined,
+                        title: 'Scan a receipt or invoice',
+                        heading: Text(
+                            'Take a photo or choose one from your library, then check the details.')),
+                    const SizedBox(height: 24),
                     FilledButton.icon(
                       onPressed: _isBusy ? null : () => _scanReceipt(),
                       icon: const Icon(LucideIcons.camera, size: 20),
-                      label: const Text('Open camera scanner'),
+                      label: const Text('Take a photo'),
                       style: FilledButton.styleFrom(
                         backgroundColor: AppColor.brand,
                         foregroundColor: AppColor.onNavy,
@@ -364,7 +352,7 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
                     OutlinedButton.icon(
                       onPressed: _isBusy ? null : _pickFromGallery,
                       icon: const Icon(LucideIcons.image, size: 20),
-                      label: const Text('Choose from gallery'),
+                      label: const Text('Choose a photo'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColor.ink,
                         side: const BorderSide(color: AppColor.line, width: 1),
@@ -382,7 +370,14 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
                         minimumSize: const Size(double.infinity, 48),
                         textStyle: AppType.bodyStrong,
                       ),
-                      child: const Text('Enter details manually'),
+                      child: const Text('Enter expense'),
+                    ),
+                    const Divider(color: AppColor.hairline),
+                    TextButton.icon(
+                      onPressed:
+                          _isBusy ? null : () => _processBatchImages(const []),
+                      icon: const Icon(Icons.inbox_outlined),
+                      label: const Text('Open receipt drafts'),
                     ),
                   ],
                 ),

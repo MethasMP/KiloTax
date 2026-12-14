@@ -68,34 +68,31 @@ void main() {
         expect(filter, findsOneWidget);
         await tester.tap(filter);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Review').first);
+        await tester.tap(find.text('Review trip').first);
         await tester.pumpAndSettle();
         expect(find.byType(WorkflowTripEditor), findsOneWidget);
         expect(appState.trips.every((t) => t.purpose.isEmpty), isTrue);
       });
     }
-    testWidgets(
-        'EvidenceHomeScreen shows unified Review records CTA when pending trips <= 5',
-        (tester) async {
-      addPendingTrips(3);
-      await tester.pumpWidget(wrap(const EvidenceHomeScreen()));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Review records'), findsOneWidget);
-      expect(find.byKey(const ValueKey('home-1tap-batch-review-btn')),
-          findsNothing);
-    });
-
-    testWidgets(
-        'EvidenceHomeScreen keeps clean Review records CTA when pending trips > 5',
-        (tester) async {
-      addPendingTrips(8);
-      await tester.pumpWidget(wrap(const EvidenceHomeScreen()));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Review records'), findsOneWidget);
-      expect(find.byKey(const ValueKey('home-1tap-batch-review-btn')),
-          findsNothing);
-    });
+    for (final count in [3, 8]) {
+      testWidgets(
+          'Home opens the unified review queue for $count pending trips',
+          (tester) async {
+        addPendingTrips(count);
+        var opened = false;
+        await tester.pumpWidget(
+            wrap(EvidenceHomeScreen(onReviewTrips: () => opened = true)));
+        await tester.pumpAndSettle();
+        final action =
+            find.byKey(const ValueKey('home-habit-next-reviewRecords'));
+        expect(action, findsOneWidget);
+        expect(find.byKey(const ValueKey('home-1tap-batch-review-btn')),
+            findsNothing);
+        await tester.ensureVisible(action);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(opened, isTrue);
+      });
+    }
   });
 }

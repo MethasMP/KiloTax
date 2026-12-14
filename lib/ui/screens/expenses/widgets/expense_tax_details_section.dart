@@ -20,10 +20,12 @@ class ExpenseTaxDetailsSection extends StatefulWidget {
   final bool highlightAbn;
   final bool highlightInvoiceNumber;
   final String title;
+  final String? currency;
 
   const ExpenseTaxDetailsSection({
     super.key,
     this.initiallyExpanded = false,
+    this.currency,
     required this.abnController,
     required this.invoiceNumberController,
     required this.notesController,
@@ -79,7 +81,20 @@ class _ExpenseTaxDetailsSectionState extends State<ExpenseTaxDetailsSection> {
                   ),
                   const SizedBox(width: S.sm),
                   Expanded(
-                    child: Text(widget.title, style: AppType.cardTitle),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(widget.title, style: AppType.cardTitle),
+                          if (!_expanded) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                                [
+                                  widget.selectedVehicleLabel,
+                                  widget.allocationLabel
+                                ].whereType<String>().join(' · '),
+                                style: AppType.secondary)
+                          ]
+                        ]),
                   ),
                   if (hasAttention && !_expanded) ...[
                     Container(
@@ -93,9 +108,7 @@ class _ExpenseTaxDetailsSectionState extends State<ExpenseTaxDetailsSection> {
                     const SizedBox(width: S.sm),
                   ],
                   Icon(
-                    _expanded
-                        ? LucideIcons.chevronUp
-                        : LucideIcons.chevronDown,
+                    _expanded ? LucideIcons.chevronUp : LucideIcons.chevronDown,
                     size: 18,
                     color: AppColor.inkSubtle,
                   ),
@@ -111,7 +124,7 @@ class _ExpenseTaxDetailsSectionState extends State<ExpenseTaxDetailsSection> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _DetailInputField(
-                    label: 'SUPPLIER ABN',
+                    label: 'Supplier ABN (if printed)',
                     hintText: '11-digit ABN',
                     controller: widget.abnController,
                     highlighted: widget.highlightAbn,
@@ -124,6 +137,9 @@ class _ExpenseTaxDetailsSectionState extends State<ExpenseTaxDetailsSection> {
                     controller: widget.invoiceNumberController,
                     highlighted: widget.highlightInvoiceNumber,
                   ),
+                  const SizedBox(height: S.md),
+                  const Text('Receipt currency', style: AppType.eyebrow),
+                  Text(widget.currency ?? 'Unknown', style: AppType.bodyStrong),
                   const SizedBox(height: S.md),
                   _DetailPickerRow(
                     label: 'VEHICLE',
@@ -199,6 +215,10 @@ class _DetailInputField extends StatelessWidget {
               isDense: true,
               contentPadding: EdgeInsets.zero,
               border: InputBorder.none,
+              filled: false,
+              enabledBorder: InputBorder.none,
+              focusedBorder: const UnderlineInputBorder(
+                  borderSide: BorderSide(color: AppColor.brand)),
               hintText: hintText,
               hintStyle: AppType.body.copyWith(color: AppColor.inkSubtle),
             ),
@@ -248,8 +268,6 @@ class _DetailPickerRow extends StatelessWidget {
                   Text(
                     value,
                     style: AppType.bodyStrong,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),

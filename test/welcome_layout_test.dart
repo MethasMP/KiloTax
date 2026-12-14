@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiloclaim/core/theme/app_theme.dart';
 import 'package:kiloclaim/ui/screens/onboarding/onboarding_slides_screen.dart';
+import 'package:kiloclaim/ui/screens/onboarding/widgets/welcome_evidence_preview.dart';
 
 import 'helpers/device_matrix_harness.dart';
 
@@ -25,7 +26,14 @@ void main() {
           findsOneWidget,
           reason: profile.id,
         );
-        expect(find.text('ATO-ready'), findsOneWidget, reason: profile.id);
+        expect(
+          find.descendant(
+            of: find.byType(WelcomeEvidencePreview),
+            matching: find.text('ATO-ready'),
+          ),
+          findsOneWidget,
+          reason: profile.id,
+        );
         expect(find.text('24.6 km'), findsOneWidget, reason: profile.id);
         expect(find.text(r'$86.40'), findsOneWidget, reason: profile.id);
         expect(
@@ -37,7 +45,12 @@ void main() {
         if (profile == DeviceProfile.oppoColorOs3Button_100 ||
             profile == DeviceProfile.oppoColorOs3Button_115) {
           final titleRect = tester.getRect(find.text('Richmond kitchen fit-out'));
-          final pillRect = tester.getRect(find.text('ATO-ready'));
+          final pillRect = tester.getRect(
+            find.descendant(
+              of: find.byType(WelcomeEvidencePreview),
+              matching: find.text('ATO-ready'),
+            ),
+          );
           expect(
             pillRect.top,
             lessThan(titleRect.bottom),
@@ -45,7 +58,7 @@ void main() {
                 '[${profile.id}] ATO-ready pill must stay beside the title on 360dp',
           );
 
-          final atoRect = tester.getRect(find.text('ATO-compliant'));
+          final atoRect = tester.getRect(find.text('ATO-ready').last);
           final autoRect = tester.getRect(find.text('Auto-linked'));
           final exportRect = tester.getRect(find.text('1-tap export'));
           expect(
@@ -120,7 +133,13 @@ void main() {
       expect(find.text('Richmond kitchen fit-out'), findsOneWidget);
       expect(find.text('24.6 km'), findsOneWidget);
       expect(find.text(r'$86.40'), findsOneWidget);
-      expect(find.text('ATO-ready'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(WelcomeEvidencePreview),
+          matching: find.text('ATO-ready'),
+        ),
+        findsOneWidget,
+      );
 
       await tester.tap(detailsButton);
       await tester.pumpAndSettle();

@@ -142,12 +142,14 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Product feedback')),
+        appBar: AppBar(title: const Text('Send feedback')),
         backgroundColor: AppColor.canvas,
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : SafeArea(
                 child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.all(20),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -158,7 +160,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                       ),
                       const SizedBox(height: 8),
                       const Text(
-                        'Feedback is optional. Save a draft on this phone or preview it before you choose to share. No records are attached.',
+                        'Save a draft on this device or preview your feedback before sharing. The app shares only the feedback you enter.',
                       ),
                       const SizedBox(height: 24),
                       const Text('What was difficult?'),
