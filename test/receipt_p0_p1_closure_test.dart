@@ -77,7 +77,7 @@ void main() {
     });
 
     test('falls back to Mod-89 offline verification when unconfigured', () async {
-      const service = AustralianBusinessRegisterService(proxyUrl: '', abrGuid: '');
+      const service = AustralianBusinessRegisterService(proxyUrl: '');
       final record = await service.lookupAbn(rawAbn: '51 824 753 556');
       expect(record.isVerified, isTrue);
       expect(record.entityName, equals('ABN 51 824 753 556'));

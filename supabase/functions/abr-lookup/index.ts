@@ -53,12 +53,30 @@ Deno.serve(async (req: Request) => {
     const abrUrl =
       `https://abr.business.gov.au/json/AbnDetails.aspx?abn=${rawAbn}&guid=${encodeURIComponent(abrGuid)}`;
     const upstream = await fetch(abrUrl, {
-      headers: { Accept: "application/json" },
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "KiloClaim-ABR-Proxy/1.0 (+https://kiloclaim.com.au)",
+      },
+      signal: AbortSignal.timeout(5000),
     });
 
+    const rayId = upstream.headers.get("cf-ray");
+    const supportId = upstream.headers.get("x-support-id");
+
     if (!upstream.ok) {
+      const errSnippet = (await upstream.text()).slice(0, 300);
+      console.error("[abr-lookup] upstream blocked or failed", {
+        status: upstream.status,
+        rayId,
+        supportId,
+        body: errSnippet,
+      });
       return new Response(
-        JSON.stringify({ error: `ABR upstream returned ${upstream.status}` }),
+        JSON.stringify({
+          error: `ABR upstream returned ${upstream.status}`,
+          rayId,
+          supportId,
+        }),
         {
           status: 502,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -71,6 +89,25 @@ Deno.serve(async (req: Request) => {
       text = text.slice("callback(".length, -1).trim();
     }
     const payload = JSON.parse(text);
+
+    if (typeof payload?.Message === "string" && payload.Message.trim().length > 0) {
+      console.error("[abr-lookup] upstream returned API message", {
+        message: payload.Message,
+        rayId,
+        supportId,
+      });
+      return new Response(
+        JSON.stringify({
+          error: payload.Message,
+          rayId,
+          supportId,
+        }),
+        {
+          status: 502,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
+      );
+    }
 
     return new Response(
       JSON.stringify({

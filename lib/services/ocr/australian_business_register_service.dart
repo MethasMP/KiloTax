@@ -24,16 +24,12 @@ class AbrEntityRecord {
 /// Australian Business Register (ABR) / ABN Entity & GST Registration Lookup Service.
 ///
 /// Verifies 11-digit ABNs via Mod-89 offline, and when configured with
-/// `KILOCLAIM_ABR_PROXY_URL` (recommended Supabase Edge Function) or
-/// `KILOCLAIM_ABR_GUID` (official ABR Web Services GUID), resolves the
-/// legal entity name and GST registration status to prevent invalid GST claims.
+/// `KILOCLAIM_ABR_PROXY_URL` (the `abr-lookup` Supabase Edge Function),
+/// resolves the legal entity name and GST registration status through the
+/// server-side proxy so credentials never ship in client builds.
 class AustralianBusinessRegisterService {
   static const String _defaultProxyUrl = String.fromEnvironment(
     'KILOCLAIM_ABR_PROXY_URL',
-    defaultValue: '',
-  );
-  static const String _defaultAbrGuid = String.fromEnvironment(
-    'KILOCLAIM_ABR_GUID',
     defaultValue: '',
   );
 
@@ -41,12 +37,10 @@ class AustralianBusinessRegisterService {
 
   final http.Client? client;
   final String proxyUrl;
-  final String abrGuid;
 
   const AustralianBusinessRegisterService({
     this.client,
     this.proxyUrl = _defaultProxyUrl,
-    this.abrGuid = _defaultAbrGuid,
   });
 
   static void clearCache() => _cache.clear();
@@ -88,17 +82,10 @@ class AustralianBusinessRegisterService {
     final shouldCloseClient = client == null;
 
     try {
-      Uri? uri;
-      if (proxyUrl.trim().isNotEmpty) {
-        final base = proxyUrl.trim().replaceAll(RegExp(r'/+$'), '');
-        uri = Uri.parse('$base?abn=$digitsOnly');
-      } else if (abrGuid.trim().isNotEmpty) {
-        uri = Uri.parse(
-          'https://abr.business.gov.au/json/AbnDetails.aspx?abn=$digitsOnly&guid=${Uri.encodeQueryComponent(abrGuid.trim())}',
-        );
-      }
-
-      if (uri != null) {
+      final trimmedProxy = proxyUrl.trim();
+      if (trimmedProxy.isNotEmpty) {
+        final base = trimmedProxy.replaceAll(RegExp(r'/+$'), '');
+        final uri = Uri.parse('$base?abn=$digitsOnly');
         final response = await httpClient
             .get(uri, headers: {'Accept': 'application/json'})
             .timeout(const Duration(seconds: 4));
