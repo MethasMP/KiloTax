@@ -249,8 +249,7 @@ void main() {
       await tester.tap(find.descendant(of: nav, matching: find.text(label)));
       await tester.pumpAndSettle();
       final before = tester.widget<ScaffoldBottomNavBar>(nav).currentIndex;
-      await tester.tap(find.descendant(
-          of: nav, matching: find.bySemanticsLabel('Scan receipt')));
+      await tester.tap(find.bySemanticsLabel('Scan receipt'));
       await tester.pumpAndSettle();
       expect(find.byType(ScanReceiptScreen), findsOneWidget);
       expect(tester.widget<ScaffoldBottomNavBar>(nav).currentIndex, before);

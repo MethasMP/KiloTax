@@ -92,6 +92,37 @@ void main() {
   });
 
   group('TripLiveTracking Lifecycle Decoupling Tests', () {
+    test('late first fix and sub-50 m background checkpoint survive reload',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = await LocalStorageService.init();
+      final state = AppState(storageService: storage);
+      addTearDown(state.dispose);
+      state.startLiveDrive(originAddress: 'Depot');
+      final pos1 = Position(
+        latitude: -33.8688,
+        longitude: 151.2093,
+        timestamp: DateTime.now(),
+        accuracy: 5.0,
+        altitude: 10.0,
+        altitudeAccuracy: 1.0,
+        heading: 0.0,
+        headingAccuracy: 1.0,
+        speed: 15.0,
+        speedAccuracy: 1.0,
+      );
+
+      state.updateLiveDriveDistance(0, currentPosition: pos1);
+      expect(storage.loadInFlightTrip()?.startLatitude, pos1.latitude);
+      state.updateLiveDriveDistance(1.0, currentPosition: pos1);
+      state.updateLiveDriveDistance(1.012,
+          currentPosition: pos1, checkpoint: true);
+      final saved = (await LocalStorageService.init()).loadInFlightTrip();
+      expect(saved?.distanceKm, 1.012);
+      expect(saved?.originAddress, 'Depot');
+      state.endLiveDrive();
+    });
+
     test('AppState.startLiveDrive is idempotent when drive is already active',
         () {
       final appState = AppState();

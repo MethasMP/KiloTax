@@ -335,7 +335,7 @@ void main() {
       expect(
         capturedUri.toString(),
         equals(
-          '$supabaseUrl/rest/v1/trip_evidence_links?select=*&user_id=eq.user-101&order=linked_at.asc',
+          '$supabaseUrl/rest/v1/trip_evidence_links?select=*&user_id=eq.user-101&order=linked_at.asc,id.asc&limit=500&offset=0',
         ),
       );
       expect(capturedAuthHeader, equals('Bearer jwt_pull_token'));

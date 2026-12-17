@@ -192,13 +192,7 @@ void main() {
     await tester.ensureVisible(find.text('Save Changes'));
     await tester.tap(find.text('Save Changes'));
     await tester.pump();
-    if (find.text('1 split(s)').evaluate().isEmpty) {
-      final taxDetails = find.text('Tax & audit details');
-      await tester.ensureVisible(taxDetails);
-      await tester.tap(taxDetails);
-      await tester.pump();
-    }
-    final allocRow = find.text('1 split(s)');
+    final allocRow = find.byKey(const ValueKey('split-receipt'));
     await Scrollable.ensureVisible(tester.element(allocRow), alignment: 0.5);
     await tester.tap(allocRow, warnIfMissed: false);
     await tester.pump();

@@ -2,8 +2,8 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../data/models/job_site.dart';
-import '../../data/models/trade_persona.dart';
 import '../../data/models/trip.dart';
+import '../../data/models/vehicle.dart';
 import '../../data/models/user_profile.dart';
 import 'job_site_geofence_engine.dart';
 import 'sensor_fusion_tracking_engine.dart';
@@ -49,10 +49,12 @@ class AutonomousTripDetector {
   final RoadSnapRoutingService _routingService;
   final double Function()? odometerProvider;
   final String Function()? vehicleIdProvider;
+  final TaxMethod Function()? taxMethodProvider;
+  String? _departureVehicle;
+  TaxMethod? _departureMethod;
   final UserProfile Function()? userProfileProvider;
   final List<JobSite> Function()? jobSitesProvider;
-  final Future<String> Function(double lat, double lng)?
-      reverseGeocodeProvider;
+  final Future<String> Function(double lat, double lng)? reverseGeocodeProvider;
   final Queue<Position> _ringBuffer = Queue<Position>();
   final List<Position> _activeTripPath = [];
   final SensorFusionTrackingEngine _fusionEngine = SensorFusionTrackingEngine();
@@ -80,6 +82,7 @@ class AutonomousTripDetector {
     RoadSnapRoutingService? routingService,
     this.odometerProvider,
     this.vehicleIdProvider,
+    this.taxMethodProvider,
     this.userProfileProvider,
     this.jobSitesProvider,
     this.reverseGeocodeProvider,
@@ -134,6 +137,8 @@ class AutonomousTripDetector {
         _maintainRingBuffer(fix);
         if (isBluetoothCarConnected && speedKmh >= 8.0) {
           _state = AutonomousDetectorState.activeDriving;
+          _departureVehicle = vehicleIdProvider?.call();
+          _departureMethod = taxMethodProvider?.call();
           _departureOdometer = odometerProvider?.call();
           _seedActivePathFromRingBuffer(
             fix,
@@ -144,6 +149,8 @@ class AutonomousTripDetector {
           _firstSpeedExceededTime = null;
         } else if (speedKmh >= minDrivingSpeedKmh) {
           _state = AutonomousDetectorState.verifyingDeparture;
+          _departureVehicle = vehicleIdProvider?.call();
+          _departureMethod = taxMethodProvider?.call();
           _departureOdometer = odometerProvider?.call();
           _firstSpeedExceededTime = now;
         }
@@ -231,9 +238,7 @@ class AutonomousTripDetector {
 
         if (_ghostAnchor != null) {
           final walkingNow = isWalking ||
-              (!isBluetoothCarConnected &&
-                  speedKmh >= 3.0 &&
-                  speedKmh < 10.0);
+              (!isBluetoothCarConnected && speedKmh >= 3.0 && speedKmh < 10.0);
           if (walkingNow) {
             _walkingSince ??= now;
           } else {
@@ -399,7 +404,8 @@ class AutonomousTripDetector {
 
     final startOdo = _departureOdometer ?? (odometerProvider?.call() ?? 0.0);
     final endOdo = startOdo + routeResult.roadDistanceKm;
-    final vehicleId = vehicleIdProvider?.call() ?? 'primary_vehicle';
+    final vehicleId =
+        _departureVehicle ?? vehicleIdProvider?.call() ?? 'primary_vehicle';
     final profile = userProfileProvider?.call();
 
     if (profile != null && profile.hasHomeCoordinates) {
@@ -426,10 +432,10 @@ class AutonomousTripDetector {
           destLower.contains('home') || destLower.contains('residence');
     }
 
-    final poiMatch = TradePoiResolver.resolve(destName, persona: profile?.tradePersona);
+    final poiMatch =
+        TradePoiResolver.resolve(destName, persona: profile?.tradePersona);
     Map<String, dynamic>? detectedPoi;
     String initialPurpose = '';
-    TripClassification initialClassification = TripClassification.unclassified;
 
     if (poiMatch != null) {
       detectedPoi = {
@@ -439,15 +445,6 @@ class AutonomousTripDetector {
         'auditCategory': poiMatch.auditCategory,
       };
       initialPurpose = poiMatch.suggestedPurpose;
-
-      final allowsHomeToWorkClaim =
-          profile?.tradePersona.defaultBulkyToolsCarried ?? false;
-
-      if (_isOriginHome && !allowsHomeToWorkClaim) {
-        initialClassification = TripClassification.unclassified;
-      } else {
-        initialClassification = TripClassification.business;
-      }
     }
 
     final dwellSeconds = DateTime.now().difference(endTime).inSeconds;
@@ -461,7 +458,9 @@ class AutonomousTripDetector {
       endOdometer: endOdo,
       originAddress: originName,
       destinationAddress: destName,
-      classification: initialClassification,
+      // A merchant match is a suggestion, never confirmation of work use.
+      classification: TripClassification.unclassified,
+      taxMethod: _departureMethod ?? TaxMethod.centsPerKm,
       routePolyline: routeResult.geometryPolyline,
       detectedPoi: detectedPoi,
       startLat: startFix.latitude,
@@ -473,7 +472,8 @@ class AutonomousTripDetector {
     );
 
     if (sites != null && sites.isNotEmpty) {
-      final match = JobSiteGeofenceEngine().matchTripToJobSite(_finalizedTrip!, sites);
+      final match =
+          JobSiteGeofenceEngine().matchTripToJobSite(_finalizedTrip!, sites);
       if (match != null) {
         _finalizedTrip = JobSiteGeofenceEngine.enrichTripWithJobSite(
           trip: _finalizedTrip!,

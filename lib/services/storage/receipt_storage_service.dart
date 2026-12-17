@@ -197,8 +197,13 @@ class ReceiptStorageService {
         }
       }
 
-      final matches = storageHash != null &&
-          storageHash.toLowerCase() == clientSha256.toLowerCase();
+      final isSha256 = storageHash != null &&
+          RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(storageHash);
+      final matches = isSha256
+          ? storageHash.toLowerCase() == clientSha256.toLowerCase()
+          : (storageHash != null &&
+              !RegExp(r'^[a-fA-F0-9]{32}(?:-\d+)?$').hasMatch(storageHash) &&
+              storageHash.toLowerCase() == clientSha256.toLowerCase());
 
       if (!matches) {
         final err =
@@ -271,10 +276,15 @@ class ReceiptStorageService {
     required Directory cacheDirectory,
     String? sha256Hash,
     required String fallbackId,
+    String? remotePath,
   }) {
+    final ext = (remotePath != null &&
+            remotePath.toLowerCase().endsWith('.pdf'))
+        ? 'pdf'
+        : 'webp';
     final fileName = (sha256Hash != null && sha256Hash.trim().isNotEmpty)
-        ? '$sha256Hash.webp'
-        : '$fallbackId.webp';
+        ? '$sha256Hash.$ext'
+        : '$fallbackId.$ext';
     return File('${cacheDirectory.path}/$fileName');
   }
 
@@ -299,7 +309,10 @@ class ReceiptStorageService {
     String contentType = 'image/webp',
   }) async {
     try {
-      final cleanPath = remotePath.startsWith('/') ? remotePath.substring(1) : remotePath;
+      var cleanPath = remotePath.startsWith('/') ? remotePath.substring(1) : remotePath;
+      if (cleanPath.startsWith('$bucket/')) {
+        cleanPath = cleanPath.substring(bucket.length + 1);
+      }
       final uri = Uri.parse('$supabaseUrl/storage/v1/object/$bucket/$cleanPath');
       final headers = _buildHeaders(userToken, contentType: contentType);
 
@@ -340,12 +353,21 @@ class ReceiptStorageService {
       return (remotePath: null, sha256Hash: null);
     }
     final hash = computeSha256(bytes);
-    final remotePath = '$userId/$expenseId.webp';
+    final isPdf = file.path.toLowerCase().endsWith('.pdf') ||
+        (bytes.length >= 5 &&
+            bytes[0] == 0x25 &&
+            bytes[1] == 0x50 &&
+            bytes[2] == 0x44 &&
+            bytes[3] == 0x46 &&
+            bytes[4] == 0x2D);
+    final ext = isPdf ? 'pdf' : 'webp';
+    final contentType = isPdf ? 'application/pdf' : 'image/webp';
+    final remotePath = '$userId/$expenseId.$ext';
     final uploadedPath = await uploadBinary(
       bytes: bytes,
       remotePath: remotePath,
       userToken: userToken,
-      contentType: 'image/webp',
+      contentType: contentType,
     );
     return (remotePath: uploadedPath, sha256Hash: uploadedPath != null ? hash : null);
   }
@@ -395,7 +417,10 @@ class ReceiptStorageService {
     String? userToken,
   }) async {
     try {
-      final cleanPath = remotePath.startsWith('/') ? remotePath.substring(1) : remotePath;
+      var cleanPath = remotePath.startsWith('/') ? remotePath.substring(1) : remotePath;
+      if (cleanPath.startsWith('$bucket/')) {
+        cleanPath = cleanPath.substring(bucket.length + 1);
+      }
       final authUri = Uri.parse('$supabaseUrl/storage/v1/object/authenticated/$bucket/$cleanPath');
       final headers = {
         'apikey': anonKey,

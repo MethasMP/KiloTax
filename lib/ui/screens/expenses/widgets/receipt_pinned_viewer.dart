@@ -97,9 +97,8 @@ class _ReceiptPinnedViewerState extends State<ReceiptPinnedViewer> {
   Widget build(BuildContext context) {
     final pages = _effectivePages;
     final hasImage = pages.isNotEmpty;
-    final activePath = hasImage
-        ? pages[_activePageIndex.clamp(0, pages.length - 1)]
-        : null;
+    final activePath =
+        hasImage ? pages[_activePageIndex.clamp(0, pages.length - 1)] : null;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -179,6 +178,10 @@ class _ReceiptPinnedViewerState extends State<ReceiptPinnedViewer> {
                             : Center(
                                 child: Image.file(
                                   File(activePath!),
+                                  cacheHeight: (collapsedHeight *
+                                          MediaQuery.devicePixelRatioOf(
+                                              context))
+                                      .ceil(),
                                   fit: BoxFit.contain,
                                   errorBuilder: (_, __, ___) => Column(
                                     mainAxisAlignment: MainAxisAlignment.center,
@@ -294,7 +297,7 @@ class _EmptyReceiptState extends StatelessWidget {
               ),
               const SizedBox(height: S.xxs),
               Text(
-                'Pinch-to-zoom appears once a receipt photo is attached.',
+                'Scan to fill in details or enter them below.',
                 style: AppType.secondary.copyWith(
                   color: AppColor.onNavyMuted,
                 ),
@@ -383,7 +386,8 @@ class _MultiPageIndicator extends StatelessWidget {
                 onTap: onPrevious,
                 borderRadius: R.chipR,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
                   child: Center(
                     child: Icon(
                       LucideIcons.chevronLeft,
@@ -408,7 +412,8 @@ class _MultiPageIndicator extends StatelessWidget {
                 onTap: onNext,
                 borderRadius: R.chipR,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
                   child: Center(
                     child: Icon(
                       LucideIcons.chevronRight,

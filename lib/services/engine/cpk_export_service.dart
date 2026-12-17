@@ -64,6 +64,7 @@ class CpkExportService {
       ratePerKm: ratePerKm,
     );
   }
+
   /// Sanitize a CSV cell per CWE-1236 to prevent CSV formula injection
   /// Routes to centralized [CsvSecurity.sanitizeCsvCell].
   static String sanitizeCsvCell(String input) =>
@@ -85,7 +86,9 @@ class CpkExportService {
     int index = 1;
 
     for (final t in trips) {
-      if (!t.isBusiness) continue; // CPK only tracks claimable business trips
+      if (!t.isBusiness || t.isDeleted || t.vehicleId != vehicle.id) {
+        continue; // CPK only tracks claimable business trips
+      }
       cumulativeKm += t.businessDistanceKm;
 
       final tripId =
@@ -146,6 +149,8 @@ class CpkExportService {
     String taxpayerName = 'Tradie Client',
     String abn = '',
   }) {
+    trips =
+        trips.where((t) => !t.isDeleted && t.vehicleId == vehicle.id).toList();
     final businessKm = summary.businessKm;
     final cappedKm = businessKm > taxRule.centsPerKmMaxKm
         ? taxRule.centsPerKmMaxKm

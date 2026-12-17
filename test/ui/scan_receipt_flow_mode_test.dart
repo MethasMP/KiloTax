@@ -128,10 +128,7 @@ void main() {
 
     // Tap camera scanner
     await tester.tap(find.text('Take a photo'));
-    await tester.pump(); // Start async processing
-
-    // Shows processing status
-    expect(find.text('Reading receipt details…'), findsOneWidget);
+    await tester.pump(); // Start async navigation & OCR
 
     // Pump frames to complete async single shot navigation
     await tester.pump(const Duration(milliseconds: 100));

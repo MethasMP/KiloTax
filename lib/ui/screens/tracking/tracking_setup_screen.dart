@@ -30,8 +30,7 @@ class _TrackingSetupScreenState extends State<TrackingSetupScreen> {
     if (!mounted) return;
     try {
       await context.read<AppState>().refreshLocationPermission();
-    } catch (_) {
-    }
+    } catch (_) {}
   }
 
   Future<void> _request(bool background) async {
@@ -52,7 +51,8 @@ class _TrackingSetupScreenState extends State<TrackingSetupScreen> {
       await _refresh();
     } catch (_) {
       if (mounted) {
-        AppToast.show(context, 'Couldn’t check location access. Try again.', isError: true);
+        AppToast.show(context, 'Couldn’t check location access. Try again.',
+            isError: true);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -74,7 +74,8 @@ class _TrackingSetupScreenState extends State<TrackingSetupScreen> {
       await _refresh();
     } catch (_) {
       if (mounted) {
-        AppToast.show(context, 'Couldn’t check location access. Try again.', isError: true);
+        AppToast.show(context, 'Couldn’t check location access. Try again.',
+            isError: true);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -101,7 +102,8 @@ class _TrackingSetupScreenState extends State<TrackingSetupScreen> {
       appBar: AppBar(
         backgroundColor: AppColor.canvas,
         elevation: 0,
-        title: const Text('Auto-tracking', style: AppType.section),
+        centerTitle: false,
+        title: const Text('Auto-tracking', style: AppType.title),
       ),
       bottomNavigationBar: SafeArea(
         top: false,
@@ -131,49 +133,46 @@ class _TrackingSetupScreenState extends State<TrackingSetupScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
           children: [
-            // Contextual Hierarchy: Hero + Status Pill
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    background ? 'Ready to log drives' : 'Log drives hands-free',
-                    style: AppType.title,
-                  ),
-                ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: background
-                        ? AppColor.positiveTint
-                        : AppColor.surfaceMuted,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    background ? 'Active' : 'Off',
-                    style: AppType.navLabel.copyWith(
-                      color: background
-                          ? AppColor.positiveStrong
-                          : AppColor.inkMuted,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Detects trips in the background. Review and tag anytime.',
-              style: AppType.secondary,
-            ),
+            Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                    color: AppColor.surfaceNavy,
+                    borderRadius: BorderRadius.circular(22)),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CircleAvatar(
+                          backgroundColor: background
+                              ? AppColor.positiveTint
+                              : AppColor.brandTint,
+                          child: Icon(
+                              background
+                                  ? Icons.check_rounded
+                                  : Icons.navigation_rounded,
+                              color: background
+                                  ? AppColor.positiveStrong
+                                  : AppColor.brand)),
+                      const SizedBox(height: 16),
+                      Text(
+                          background
+                              ? 'Ready to log drives'
+                              : 'Log drives hands-free',
+                          style:
+                              AppType.titleSmall.copyWith(color: Colors.white)),
+                      const SizedBox(height: 6),
+                      Text(
+                          'Detect trips in the background, then review and tag them when you’re ready.',
+                          style:
+                              AppType.secondary.copyWith(color: Colors.white)),
+                    ])),
             const SizedBox(height: 16),
-
             // Card 1: Primary Toggle
             Card(
               margin: EdgeInsets.zero,
               color: AppColor.surface,
               elevation: 0,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(22),
                 side: const BorderSide(color: AppColor.hairline),
               ),
               child: SwitchListTile(
@@ -203,7 +202,7 @@ class _TrackingSetupScreenState extends State<TrackingSetupScreen> {
               color: AppColor.surface,
               elevation: 0,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(22),
                 side: const BorderSide(color: AppColor.hairline),
               ),
               child: Padding(
@@ -274,7 +273,7 @@ class _TrackingSetupScreenState extends State<TrackingSetupScreen> {
               color: AppColor.surface,
               elevation: 0,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(22),
                 side: const BorderSide(color: AppColor.hairline),
               ),
               child: Padding(
@@ -381,5 +380,4 @@ class _TrackingSetupScreenState extends State<TrackingSetupScreen> {
             ),
         ],
       );
-
 }

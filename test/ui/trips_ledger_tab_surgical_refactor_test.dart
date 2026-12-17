@@ -138,6 +138,7 @@ void main() {
       expect(find.text('+\$22.75'), findsNothing);
       final trip = find.byKey(const ValueKey('trip-timeline-trip_logbook'));
       await tester.ensureVisible(trip);
+      await tester.pumpAndSettle();
       await tester
           .tap(find.descendant(of: trip, matching: find.text('Site Delivery')));
       await tester.pumpAndSettle();

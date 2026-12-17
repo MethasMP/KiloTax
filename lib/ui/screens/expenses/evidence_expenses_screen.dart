@@ -1,5 +1,5 @@
-import '../../widgets/ledger_summary.dart';
-import '../../../core/layout/viewport_budget.dart';
+import 'widgets/expense_landscape.dart';
+import '../../widgets/ledger_header.dart';
 import '../../widgets/ledger_week_strip.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -22,7 +22,6 @@ import '../../../services/engine/evidence_review_service.dart';
 import '../vehicle/vehicle_setup_flow.dart';
 import 'receipt_inbox_screen.dart';
 import 'expense_detail_screen.dart';
-import 'scan_receipt_screen.dart';
 
 class EvidenceExpensesScreen extends StatefulWidget {
   final DateTime? selectedDay;
@@ -37,6 +36,7 @@ class EvidenceExpensesScreen extends StatefulWidget {
 }
 
 class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
+  bool _calendarOpen = false;
   DateTime? _localDay;
   DateTime? get _day =>
       widget.onDayChanged == null ? _localDay : widget.selectedDay;
@@ -213,55 +213,38 @@ class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
     return AdaptiveActionPage(
       backgroundColor: AppColor.canvas,
       centerWhenFits: false,
-      bottomAction: LayoutBuilder(builder: (context, constraints) {
-        final budget = ViewportBudget.fromConstraints(context, constraints);
-        final scan = FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColor.brand,
-            minimumSize: const Size(48, 48),
-          ),
-          label: Text(vehicle == null ? 'Add a vehicle' : 'Scan receipt'),
-          icon: Icon(vehicle == null ? AppIcons.add : AppIcons.camera),
-          onPressed: () {
-            if (vehicle != null) {
-              ScanReceiptScreen.show(context, appState);
-            } else {
-              Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (ctx) => VehicleSetupFlow(
-                      onVehicleCreated: (v) async {
-                        await appState.addVehicle(v);
-                        if (ctx.mounted) Navigator.of(ctx).pop();
-                      },
-                      onCancel: () => Navigator.of(ctx).pop())));
-            }
-          },
-        );
-        if (vehicle == null) {
-          return SizedBox(width: double.infinity, child: scan);
-        }
-        final manual = OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-            icon: const Icon(AppIcons.edit),
-            label: const Text('Enter expense'),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => ExpenseDetailScreen(
-                    appState: appState,
-                    merchant: '',
-                    amount: 0,
-                    categoryName: 'Materials',
-                    receiptDate: DateTime.now()))));
-        if (budget.maxWidth / budget.bodyScale < 348) {
-          return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [scan, const SizedBox(height: 4), manual]);
-        }
-        return Row(children: [
-          Expanded(child: scan),
-          const SizedBox(width: 8),
-          Expanded(child: manual)
-        ]);
-      }),
+      bottomAction: SizedBox(
+          width: double.infinity,
+          child: vehicle == null
+              ? FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: AppColor.brand,
+                      minimumSize: const Size(48, 48)),
+                  label: const Text('Add a vehicle'),
+                  icon: const Icon(AppIcons.add),
+                  onPressed: () {
+                    Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (ctx) => VehicleSetupFlow(
+                            onVehicleCreated: (v) async {
+                              await appState.addVehicle(v);
+                              if (ctx.mounted) Navigator.of(ctx).pop();
+                            },
+                            onCancel: () => Navigator.of(ctx).pop())));
+                  })
+              : FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: AppColor.brand,
+                      minimumSize: const Size(48, 48)),
+                  icon: const Icon(AppIcons.edit),
+                  label: const Text('Enter expense'),
+                  onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                          builder: (_) => ExpenseDetailScreen(
+                              appState: appState,
+                              merchant: '',
+                              amount: 0,
+                              categoryName: 'Materials',
+                              receiptDate: DateTime.now()))))),
       bodyBuilder: (context, budget) {
         final horizontalPad = budget.isNarrow ? S.lg : S.xl;
         final sectionGap = budget.isCompact ? S.md : S.lg;
@@ -275,6 +258,58 @@ class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              LedgerHeader(
+                title: 'Expenses',
+                calendarVisible: _calendarOpen || _day != null,
+                onToggleCalendar: () => setState(() {
+                  _calendarOpen = !(_calendarOpen || _day != null);
+                  if (!_calendarOpen) _day = null;
+                }),
+                action: IconButton(
+                    icon: Badge(
+                        isLabelVisible: _onlyWithReceipts || _sortByAmount,
+                        backgroundColor: AppColor.brand,
+                        child: const Icon(LucideIcons.sliders,
+                            color: AppColor.ink, size: AppIconSize.control)),
+                    tooltip: 'Filter and sort expenses',
+                    onPressed: () => _showFilterSheet(context)),
+              ),
+              if (_calendarOpen || _day != null)
+                LedgerWeekStrip(
+                    day: _day,
+                    recordDays: {
+                      for (final e in expenses) DateUtils.dateOnly(e.date)
+                    },
+                    anchor: _day ??
+                        (expenses.isEmpty
+                            ? DateTime.now()
+                            : expenses
+                                .map((e) => e.date)
+                                .reduce((a, b) => a.isAfter(b) ? a : b)),
+                    onChanged: (value) => setState(() => _day = value)),
+              const SizedBox(height: 12),
+              ExpenseLandscape(
+                  caption: 'Total shown\n' +
+                      [
+                        vehicle?.displayName ?? 'Vehicle setup',
+                        'FY ${report.financialYear}',
+                        if (vehicle?.taxMethod == TaxMethod.logbook) 'Logbook'
+                      ].join(' · '),
+                  values: [
+                    if (totals.isEmpty) Formatters.currency(0),
+                    for (final entry in totals.entries)
+                      _money(entry.key, entry.value)
+                  ],
+                  stats: [
+                    (
+                      Icons.receipt_long_outlined,
+                      '${filtered.where((e) => e.receiptPath?.trim().isNotEmpty ?? false).length}/${filtered.length} receipts'
+                    ),
+                    (
+                      LucideIcons.route,
+                      '${filtered.where((e) => trips.containsKey(e.linkedTripId)).length} linked'
+                    ),
+                  ]),
               Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -293,7 +328,8 @@ class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
                                   builder: (_) =>
                                       ReceiptInboxScreen(appState: appState)))),
                     if (expenses.isNotEmpty && widget.onOpenPack != null)
-                      TextButton(
+                      TextButton.icon(
+                          icon: const Icon(Icons.folder_outlined, size: 18),
                           onPressed: widget.onOpenPack,
                           style: TextButton.styleFrom(
                               foregroundColor: AppColor.ink,
@@ -301,18 +337,8 @@ class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
                                   .copyWith(fontFamily: 'Inter'),
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 4)),
-                          child: const Text('View accountant pack')),
-                    IconButton(
-                        icon: Badge(
-                            isLabelVisible: _onlyWithReceipts || _sortByAmount,
-                            backgroundColor: AppColor.brand,
-                            child: const Icon(LucideIcons.sliders,
-                                color: AppColor.ink,
-                                size: AppIconSize.control)),
-                        tooltip: 'Filter and sort expenses',
-                        onPressed: () => _showFilterSheet(context)),
+                          label: const Text('View accountant pack')),
                   ]),
-              const SizedBox(height: 4),
               if (appState.receiptStorageWarning != null) ...[
                 Card(
                   child: Padding(
@@ -325,18 +351,6 @@ class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
                 ),
                 SizedBox(height: sectionGap),
               ],
-              LedgerSummary(
-                  icon: Icons.receipt_long_rounded,
-                  heading: Wrap(spacing: 8, children: [
-                    Text(
-                        '${vehicle?.displayName ?? 'Vehicle setup'} · FY ${report.financialYear}'),
-                    if (vehicle?.taxMethod == TaxMethod.logbook)
-                      const Text('Logbook')
-                  ]),
-                  metrics: [
-                    for (final entry in totals.entries)
-                      'Total shown · ${_money(entry.key, entry.value)}'
-                  ]),
               const SizedBox(height: S.sm),
               if (pending.isNotEmpty)
                 Padding(
@@ -375,19 +389,6 @@ class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
                                           '${_merchant(pending.first)} · ${actions[pending.first.id]}',
                                           style: AppType.secondary)
                                     ]))))),
-              if (vehicle != null || expenses.isNotEmpty || _day != null)
-                LedgerWeekStrip(
-                    day: _day,
-                    recordDays: {
-                      for (final e in expenses) DateUtils.dateOnly(e.date)
-                    },
-                    anchor: _day ??
-                        (expenses.isEmpty
-                            ? DateTime.now()
-                            : expenses
-                                .map((e) => e.date)
-                                .reduce((a, b) => a.isAfter(b) ? a : b)),
-                    onChanged: (value) => setState(() => _day = value)),
               if (expenses.isEmpty) ...[
                 SizedBox(height: sectionGap),
                 Text(
@@ -401,7 +402,7 @@ class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
                   child: Text(
                     vehicle == null
                         ? 'Set up your vehicle to start saving expenses.'
-                        : 'Scan a receipt to fill in the details, or enter them yourself.',
+                        : 'Use the centre button to scan a receipt, or enter the expense manually.',
                     style: AppType.secondary,
                   ),
                 ),
@@ -553,6 +554,15 @@ class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
     return e.category.displayName;
   }
 
+  Widget _evidenceLine(IconData icon, String text, Color color) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 8),
+        Expanded(
+            child: Text(text, style: AppType.secondary.copyWith(color: color)))
+      ]));
+
   Widget _buildExpenseTile(VehicleExpense e, Trip? trip, String? action) {
     final hasReceipt = e.receiptPath?.trim().isNotEmpty ?? false;
     final route = [trip?.originAddress, trip?.destinationAddress]
@@ -564,6 +574,19 @@ class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
       padding: const EdgeInsets.all(S.md),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         AdaptiveRow(children: [
+          CircleAvatar(
+              radius: 20,
+              backgroundColor: AppColor.brandTint,
+              foregroundColor: AppColor.brand,
+              child: Icon(
+                  switch (e.category) {
+                    ExpenseCategory.fuel => LucideIcons.fuel,
+                    ExpenseCategory.maintenanceTyres => LucideIcons.wrench,
+                    ExpenseCategory.toolsMaterials => LucideIcons.hammer,
+                    _ => LucideIcons.receipt,
+                  },
+                  size: 19)),
+          const SizedBox(width: 10),
           Expanded(
               flex: 2, child: Text(_merchant(e), style: AppType.cardTitle)),
           const SizedBox(width: S.sm),
@@ -571,24 +594,25 @@ class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
               child: Text(_money(currency, e.amount),
                   style: AppType.cardNumeric, textAlign: TextAlign.end)),
         ]),
+        const SizedBox(height: 8),
         Text(
             '${e.category.displayName} · ${_sortByAmount ? Formatters.date(e.date) : TimeOfDay.fromDateTime(e.date).format(context)}',
             style: AppType.secondary),
-        const SizedBox(height: S.xs),
-        Text(
+        const Divider(height: 22, color: AppColor.hairline),
+        _evidenceLine(
+            hasReceipt ? Icons.task_alt : Icons.receipt_long_outlined,
             [
               if (e.isVaultOnly) 'Excluded from claim',
               hasReceipt ? 'Receipt attached' : 'No receipt attached'
             ].join(' · '),
-            style: AppType.secondary.copyWith(
-              color: hasReceipt ? AppColor.positiveInk : AppColor.inkMuted,
-            )),
+            hasReceipt ? AppColor.positiveInk : AppColor.inkMuted),
         if (trip != null)
-          Text(
+          _evidenceLine(
+              LucideIcons.route,
               !trip.shareRoute || route.isEmpty
                   ? 'Linked trip'
                   : 'Linked trip · $route',
-              style: AppType.secondary),
+              AppColor.brand),
         if (action != null) const Divider(color: AppColor.hairline),
         if (action != null)
           Text(action,

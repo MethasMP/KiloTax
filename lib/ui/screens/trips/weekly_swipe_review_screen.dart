@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../core/layout/app_text_scale.dart';
@@ -18,7 +19,7 @@ import '../../widgets/layout/adaptive_action_page.dart';
 /// - Clearly labels every card as inferred passive evidence ("Inferred from Linkt", etc.)
 class WeeklySwipeReviewScreen extends StatefulWidget {
   final List<PassiveTripCandidate> candidates;
-  final void Function(
+  final FutureOr<void> Function(
     PassiveTripCandidate candidate,
     TripClassification classification,
   ) onApprove;
@@ -72,10 +73,21 @@ class _WeeklySwipeReviewScreenState extends State<WeeklySwipeReviewScreen> {
     }
   }
 
-  void _handleApprove(
+  bool _saving = false;
+  Future<void> _handleApprove(
     PassiveTripCandidate candidate,
     TripClassification classification,
-  ) {
+  ) async {
+    if (_saving) return;
+    _saving = true;
+    try {
+      await widget.onApprove(candidate, classification);
+    } catch (_) {
+      return;
+    } finally {
+      _saving = false;
+    }
+    if (!mounted) return;
     setState(() {
       _queue.removeWhere((item) => item.id == candidate.id);
       _approvedCount++;
@@ -83,7 +95,6 @@ class _WeeklySwipeReviewScreenState extends State<WeeklySwipeReviewScreen> {
         _approvedTaxBackAud += candidate.estimatedTaxBackAud;
       }
     });
-    widget.onApprove(candidate, classification);
   }
 
   void _handleDismiss(PassiveTripCandidate candidate) {
@@ -193,12 +204,13 @@ class _WeeklySwipeReviewScreenState extends State<WeeklySwipeReviewScreen> {
           Dismissible(
             key: ValueKey('passive_swipe_card_${current.id}'),
             direction: DismissDirection.horizontal,
-            onDismissed: (direction) {
+            confirmDismiss: (direction) async {
               if (direction == DismissDirection.startToEnd) {
-                _handleApprove(current, TripClassification.business);
+                await _handleApprove(current, TripClassification.business);
               } else {
-                _handleApprove(current, TripClassification.personal);
+                await _handleApprove(current, TripClassification.personal);
               }
+              return false;
             },
             background: _buildSwipeBackdrop(
               alignment: Alignment.centerLeft,
@@ -271,8 +283,7 @@ class _WeeklySwipeReviewScreenState extends State<WeeklySwipeReviewScreen> {
 
     final personalButton = OutlinedButton.icon(
       key: const ValueKey('passive_action_personal'),
-      onPressed: () =>
-          _handleApprove(current, TripClassification.personal),
+      onPressed: () => _handleApprove(current, TripClassification.personal),
       icon: const Icon(Icons.person_outline_rounded),
       label: const Text('Personal'),
       style: OutlinedButton.styleFrom(
@@ -287,8 +298,7 @@ class _WeeklySwipeReviewScreenState extends State<WeeklySwipeReviewScreen> {
 
     final businessButton = FilledButton.icon(
       key: const ValueKey('passive_action_business'),
-      onPressed: () =>
-          _handleApprove(current, TripClassification.business),
+      onPressed: () => _handleApprove(current, TripClassification.business),
       icon: const Icon(Icons.work_outline_rounded),
       label: const Text('Business'),
       style: FilledButton.styleFrom(

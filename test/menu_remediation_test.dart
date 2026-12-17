@@ -179,7 +179,7 @@ void main() {
             merchant: 'Wilson Parking')));
     await tester.pumpAndSettle();
     expect(find.text('Ready for tax'), findsNothing);
-    expect(find.byKey(const ValueKey('ato-substantiation-score')), findsOneWidget);
+    expect(find.byKey(const ValueKey('receipt-evidence-guide')), findsOneWidget);
     expect(find.text('Business Account'), findsNothing);
     expect(tester.takeException(), isNull);
   });

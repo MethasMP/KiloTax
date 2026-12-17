@@ -265,7 +265,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byTooltip('Add trip'), findsOneWidget);
         expect(
-            find.byKey(const ValueKey('trips-auto-tracking-pill')), findsOneWidget);
+            find.byKey(const ValueKey('trips-auto-tracking-pill')), findsNothing);
         expect(tester.takeException(), isNull);
       } finally {
         semantics.dispose();

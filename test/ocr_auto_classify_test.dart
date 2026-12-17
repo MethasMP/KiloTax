@@ -33,8 +33,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('ATO Substantiation'), findsOneWidget);
-      expect(find.textContaining('/5 Audit Ready'), findsOneWidget);
+      expect(find.text('Work use'), findsOneWidget);
+      expect(find.textContaining('/5 Audit Ready'), findsNothing);
       expect(find.textContaining('Draft extracted from photo'), findsNothing);
       expect(
           tester

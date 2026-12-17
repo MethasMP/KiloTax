@@ -164,7 +164,7 @@ void main() {
             value: state,
             child: EvidenceExpensesScreen(onOpenPack: () {}),
           ),
-          primaryCtaFinder: find.widgetWithText(FilledButton, 'Scan receipt'),
+          primaryCtaFinder: find.widgetWithText(FilledButton, 'Enter expense'),
           requireScrollAffordanceOnOverflow: true,
         );
       },

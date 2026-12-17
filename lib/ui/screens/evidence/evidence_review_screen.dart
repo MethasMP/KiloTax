@@ -12,6 +12,7 @@ import '../../../services/engine/evidence_review_service.dart';
 import '../tax/tax_summary_screen.dart';
 import '../../../data/models/trip.dart';
 import '../../../services/evidence/evidence_auto_match_engine.dart';
+import '../../../services/tax/trip_tax_back_service.dart';
 import '../../../state/app_state.dart';
 import '../cpk/cpk_trip_entry_screen.dart';
 import '../expenses/expense_detail_screen.dart';
@@ -421,13 +422,42 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
                       Text(
                           'Possible related trip · ${Formatters.dateTime(suggestion.trip.date)}'),
                       Text('Optional suggestion. ${suggestion.matchReason}'),
-                      TextButton(
-                          onPressed: () => ExpenseDetailScreen.show(context,
-                              appState: widget.appState,
-                              expense: expense,
-                              suggestedTripId: suggestion.trip.id,
-                              suggestionReason: suggestion.matchReason),
-                          child: const Text('Review match')),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          FilledButton.tonal(
+                            onPressed: () {
+                              widget.appState.linkExpenseToTrip(
+                                expenseId: expense.id,
+                                tripId: suggestion.trip.id,
+                                confidenceScore: suggestion.confidenceScore,
+                              );
+                              final isLogbook = widget.appState.primaryVehicle?.taxMethod ==
+                                  TaxMethod.logbook;
+                              final estimate = TripTaxBackService.estimateTrip(
+                                trip: suggestion.trip,
+                                useLogbookMethod: isLogbook,
+                              );
+                              final taxDelta = estimate.estimatedTaxRefundAud;
+                              final message = taxDelta > 0
+                                  ? 'Trip linked · Est. +${Formatters.currency(taxDelta)} tax back'
+                                  : 'Trip linked · Evidence chain locked in';
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(message)),
+                              );
+                            },
+                            child: const Text('Link Trip'),
+                          ),
+                          TextButton(
+                              onPressed: () => ExpenseDetailScreen.show(context,
+                                  appState: widget.appState,
+                                  expense: expense,
+                                  suggestedTripId: suggestion.trip.id,
+                                  suggestionReason: suggestion.matchReason),
+                              child: const Text('Review match')),
+                        ],
+                      ),
                     ])),
         ]));
       } else {

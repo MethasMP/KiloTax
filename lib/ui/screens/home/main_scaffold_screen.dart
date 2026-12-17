@@ -7,12 +7,13 @@ import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../data/models/vehicle.dart';
+import '../../../services/scanner/receipt_camera_warmup.dart';
 import '../../../state/app_state.dart';
 import '../dashboard/evidence_home_screen.dart';
 import '../expenses/evidence_expenses_screen.dart';
 import '../tax/tax_summary_screen.dart';
 import '../evidence/evidence_review_screen.dart';
-import '../expenses/scan_receipt_screen.dart';
+import '../expenses/receipt_capture_coordinator.dart';
 import 'widgets/scaffold_bottom_nav_bar.dart';
 import 'widgets/trips_ledger_tab.dart';
 
@@ -45,7 +46,10 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: _checkWeeklyReview);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkWeeklyReview());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(ReceiptCameraWarmup.preDiscover());
+      _checkWeeklyReview();
+    });
   }
 
   Future<void> _checkWeeklyReview() async {
@@ -128,7 +132,7 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
 
   void _openScanReceipt() {
     final appState = context.read<AppState>();
-    ScanReceiptScreen.show(context, appState, stayOnCancel: true);
+    ReceiptCaptureCoordinator.openCamera(context, appState);
   }
 
   Widget _buildTabLayer({
@@ -156,8 +160,8 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final (primaryVehicleId, taxMethod, financialYear) = context.select<
-        AppState, (String?, TaxMethod, String)>(
+    final (primaryVehicleId, taxMethod, financialYear) =
+        context.select<AppState, (String?, TaxMethod, String)>(
       (s) => (
         s.primaryVehicle?.id,
         s.primaryVehicle?.taxMethod ?? TaxMethod.centsPerKm,
@@ -306,7 +310,7 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
                 selectedIndex: selectedIndex,
                 onDestinationSelected: onDestinationSelected,
                 labelType: NavigationRailLabelType.all,
-                indicatorColor: AppColor.brandTint,
+                useIndicator: false,
                 selectedIconTheme: const IconThemeData(
                   color: AppColor.brand,
                   size: 22,
@@ -326,6 +330,7 @@ class _MainScaffoldScreenState extends State<MainScaffoldScreen> {
                     dimension: 52,
                     radius: 18,
                     iconSize: AppIconSize.navigation,
+                    haloWidth: 0,
                   ),
                 ),
                 destinations: [

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:collection';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -10,6 +11,7 @@ import '../../data/models/vehicle.dart';
 import '../../data/models/vehicle_expense.dart';
 import '../auth/supabase_auth_service.dart';
 import '../storage/receipt_storage_service.dart';
+import 'offline_outbox_store.dart';
 
 class SyncResult {
   final bool success;
@@ -36,9 +38,11 @@ class SyncEngineService {
   final AuthUser? currentUser;
   final String? Function()? _tokenProvider;
   final ReceiptStorageService _receiptStorageService;
+  final OfflineOutboxStore _outboxStore;
 
   bool get isAuthenticated => currentUser != null || currentAccessToken != null;
   ReceiptStorageService get receiptStorageService => _receiptStorageService;
+  OfflineOutboxStore get outboxStore => _outboxStore;
   String? get currentAccessToken =>
       _tokenProvider != null ? _tokenProvider() : currentUser?.accessToken;
 
@@ -49,6 +53,7 @@ class SyncEngineService {
     this.currentUser,
     String? Function()? tokenProvider,
     ReceiptStorageService? receiptStorageService,
+    OfflineOutboxStore? outboxStore,
   })  : supabaseUrl = supabaseUrl ?? AppConstants.supabaseUrl,
         anonKey = anonKey ?? AppConstants.supabaseAnonKey,
         _httpClient = httpClient ?? http.Client(),
@@ -58,7 +63,8 @@ class SyncEngineService {
               supabaseUrl: supabaseUrl,
               anonKey: anonKey,
               httpClient: httpClient,
-            );
+            ),
+        _outboxStore = outboxStore ?? OfflineOutboxStore();
 
   Map<String, String> _buildHeaders([String? userToken]) => {
         'apikey': anonKey,
@@ -93,6 +99,277 @@ class SyncEngineService {
     return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-5${hex.substring(13, 16)}-a${hex.substring(17, 20)}-${hex.substring(20, 32)}';
   }
 
+  Map<String, dynamic> tripPayload(Trip t, String? effectiveUserId) {
+    final isBiz = t.isBusiness && !t.isDeleted;
+    return {
+      'id': cloudId(t.id, effectiveUserId),
+      'local_id': t.id,
+      if (effectiveUserId != null) 'user_id': effectiveUserId,
+      'vehicle_id': cloudId(t.vehicleId, effectiveUserId),
+      'date': t.date.toUtc().toIso8601String(),
+      'distance_km': t.distanceKm,
+      'purpose': isBiz ? t.purpose : 'Personal',
+      'start_odometer': t.startOdometer,
+      'end_odometer': t.endOdometer,
+      'classification': t.classification.name,
+      'job_id': isBiz ? t.jobId : null,
+      'job_reference': isBiz ? t.jobReference : null,
+      'review': {
+        if (isBiz) ...t.review,
+        if (!isBiz && !t.isDeleted && t.review['confirmedAt'] != null)
+          'confirmedAt': t.review['confirmedAt'],
+        if (t.recordedEndDate != null)
+          'journeyEndDate':
+              t.recordedEndDate!.toIso8601String().split('T').first
+      },
+      'origin_address': isBiz && t.shareRoute
+          ? t.originAddress
+          : (t.originAddress != null && t.originAddress!.isNotEmpty
+              ? 'Personal Location'
+              : null),
+      'destination_address': isBiz && t.shareRoute
+          ? t.destinationAddress
+          : (t.destinationAddress != null && t.destinationAddress!.isNotEmpty
+              ? 'Personal Destination'
+              : null),
+      'tax_method': t.taxMethod.name,
+      'evidence_source': t.evidenceSource,
+      'client_dedup_id': t.clientDedupId ?? cloudId(t.id, effectiveUserId),
+      'deleted_at': t.deletedAt?.toUtc().toIso8601String(),
+    };
+  }
+
+  String tripDigest(Trip trip, String? owner) => sha256
+      .convert(utf8.encode(jsonEncode(_canonical(tripPayload(trip, owner)))))
+      .toString();
+
+  // PostgreSQL JSONB may return keys in a different order from Dart.
+  Object? _canonical(Object? value) {
+    if (value is Map) {
+      return SplayTreeMap<String, Object?>.from({
+        for (final e in value.entries) e.key as String: _canonical(e.value)
+      });
+    }
+    if (value is List) return value.map(_canonical).toList();
+    if (value is double && value == value.truncateToDouble()) {
+      return value.toInt();
+    }
+    return value;
+  }
+
+  Future<List<dynamic>> _pages(Uri uri, Map<String, String> headers) async {
+    const limit = 500;
+    final rows = <dynamic>[];
+    final ids = <String>{};
+    while (true) {
+      final offset = rows.length;
+      final res = await _httpClient.get(
+          Uri.parse('$uri&limit=$limit&offset=$offset'),
+          headers: {...headers, 'Prefer': 'count=exact'});
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw StateError('Restore failed (HTTP ${res.statusCode}).');
+      }
+      final page = jsonDecode(res.body) as List;
+      final total =
+          int.tryParse(res.headers['content-range']?.split('/').last ?? '');
+      for (final row in page) {
+        if (row is Map &&
+            row['id'] is String &&
+            !ids.add(row['id'] as String)) {
+          throw StateError(
+              'Records changed during restore. Retry backup restore.');
+        }
+      }
+      rows.addAll(page);
+      if (total != null ? rows.length >= total : page.length < limit) {
+        return rows;
+      }
+      if (page.isEmpty) throw StateError('Incomplete backup.');
+    }
+  }
+
+  Future<T> _retryTransient<T>(Future<T> Function() action,
+      {int maxRetries = 2}) async {
+    var attempt = 0;
+    while (true) {
+      try {
+        return await action();
+      } catch (e) {
+        if (e is StateError || attempt >= maxRetries) rethrow;
+        attempt++;
+        await Future<void>.delayed(Duration(milliseconds: 250 * attempt));
+      }
+    }
+  }
+
+  Future<bool> _writeVersionedRecord({
+    required String table,
+    required String recordId,
+    required String owner,
+    required Map<String, dynamic> payload,
+    required String? serverVersion,
+    required String? token,
+  }) async {
+    final uri = Uri.parse('$supabaseUrl/rest/v1/$table');
+    final headers = _buildHeaders(token);
+    final body = {
+      ...payload,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    final response = serverVersion == null
+        ? await _httpClient.post(
+            uri.replace(queryParameters: {'on_conflict': 'id'}),
+            headers: {
+              ...headers,
+              'Prefer': 'resolution=ignore-duplicates,return=representation',
+            },
+            body: jsonEncode([body]),
+          )
+        : await _httpClient.patch(
+            uri.replace(queryParameters: {
+              'id': 'eq.${body['id']}',
+              'user_id': 'eq.$owner',
+              'updated_at': 'eq.$serverVersion',
+            }),
+            headers: {...headers, 'Prefer': 'return=representation'},
+            body: jsonEncode(body),
+          );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(
+          '$table save rejected (HTTP ${response.statusCode}).');
+    }
+    final rows = jsonDecode(response.body) as List;
+    if (rows.isEmpty) {
+      final check = await _httpClient.get(
+        uri.replace(queryParameters: {
+          'id': 'eq.${body['id']}',
+          'user_id': 'eq.$owner',
+          'select': '*',
+        }),
+        headers: headers,
+      );
+      final existing =
+          check.statusCode == 200 ? jsonDecode(check.body) as List : const [];
+      await _outboxStore.enqueueConflict(
+        SyncConflict(
+          id: '$table:$recordId',
+          table: table,
+          recordId: recordId,
+          localPayload: body,
+          remotePayload: existing.isNotEmpty
+              ? Map<String, dynamic>.from(existing.single as Map)
+              : const {},
+          detectedAt: DateTime.now().toUtc(),
+          reason: 'Server version mismatch on $table ($recordId).',
+        ),
+      );
+      return false;
+    }
+    return true;
+  }
+
+  /// Replays queued offline mutations with optimistic version checks.
+  Future<int> flushOutbox({String? userToken, String? userId}) async {
+    final effectiveUserId = userId ?? currentUser?.id;
+    final effectiveUserToken = userToken ?? currentAccessToken;
+    if (effectiveUserId == null || effectiveUserToken == null) return 0;
+    final mutations = await _outboxStore.loadMutations();
+    var flushed = 0;
+    for (final mutation in mutations) {
+      try {
+        final ok = await _retryTransient(
+          () => _writeVersionedRecord(
+            table: mutation.table,
+            recordId: mutation.recordId,
+            owner: mutation.ownerId,
+            payload: mutation.payload,
+            serverVersion: mutation.serverVersion,
+            token: effectiveUserToken,
+          ),
+        );
+        if (ok) {
+          await _outboxStore.removeMutation(mutation.id);
+          flushed++;
+        } else {
+          await _outboxStore.removeMutation(mutation.id);
+        }
+      } catch (e) {
+        await _outboxStore.incrementAttempt(mutation.id);
+        debugPrint(
+            '[SyncEngineService] Outbox flush deferred for ${mutation.table}:${mutation.recordId}: $e');
+      }
+    }
+    return flushed;
+  }
+
+  // New rows cannot overwrite another device's insert. Existing rows use
+  // PostgREST's atomic version predicate, including for soft deletion.
+  Future<Trip?> writeVersionedTrip(Trip trip, String owner, String? token,
+      {void Function(Trip)? onConflict}) async {
+    final body = {
+      ...tripPayload(trip, owner),
+      'updated_at': DateTime.now().toUtc().toIso8601String()
+    };
+    final version = trip.serverVersion;
+    final uri = Uri.parse('$supabaseUrl/rest/v1/trips');
+    final headers = _buildHeaders(token);
+    final response = version == null
+        ? await _httpClient.post(
+            uri.replace(queryParameters: {'on_conflict': 'id'}),
+            headers: {
+              ...headers,
+              'Prefer': 'resolution=ignore-duplicates,return=representation'
+            },
+            body: jsonEncode([body]))
+        : await _httpClient.patch(
+            uri.replace(queryParameters: {
+              'id': 'eq.${body['id']}',
+              'user_id': 'eq.$owner',
+              'updated_at': 'eq.$version',
+              'deleted_at': 'is.null'
+            }),
+            headers: {...headers, 'Prefer': 'return=representation'},
+            body: jsonEncode(body));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(
+          'Trip save rejected (HTTP ${response.statusCode}). Check for a locked logbook.');
+    }
+    final rows = jsonDecode(response.body) as List;
+    if (rows.isEmpty) {
+      // A previous response can be lost after commit. Only acknowledge the
+      // exact same payload. Never retry with an unconditional overwrite.
+      final check = await _httpClient.get(
+          uri.replace(queryParameters: {
+            'id': 'eq.${body['id']}',
+            'user_id': 'eq.$owner',
+            'select': '*'
+          }),
+          headers: headers);
+      if (check.statusCode != 200) return null;
+      final existing = jsonDecode(check.body) as List;
+      if (existing.length != 1 ||
+          existing.single['vehicle_id'] != body['vehicle_id']) { return null; }
+      final remote = Trip.fromJson({
+        ...Map<String, dynamic>.from(existing.single),
+        'id': trip.id,
+        'vehicle_id': trip.vehicleId
+      });
+      if (tripDigest(remote, owner) != tripDigest(trip, owner)) {
+        onConflict?.call(remote.copyWith(date: remote.date.toLocal()));
+        return null;
+      }
+      rows.add(existing.single);
+    }
+    if (rows.length != 1 ||
+        rows.single['id'] != body['id'] ||
+        rows.single['updated_at'] == null) {
+      return null;
+    }
+    return trip.copyWith(
+        serverVersion: rows.single['updated_at'] as String,
+        syncedDigest: tripDigest(trip, owner));
+  }
+
   Future<SyncResult> syncToCloud({
     required Vehicle vehicle,
     required List<Trip> trips,
@@ -100,6 +377,8 @@ class SyncEngineService {
     String? userToken,
     String? userId,
     bool requireAuth = false,
+    void Function(Trip)? onTripSaved,
+    void Function(Trip)? onTripConflict,
   }) async {
     final effectiveUserId = userId ?? currentUser?.id;
     final effectiveUserToken = userToken ?? currentAccessToken;
@@ -143,7 +422,11 @@ class SyncEngineService {
         }
       }
       final eligibleTrips = trips
-          .where((t) => !t.isDeleted && t.vehicleId == vehicle.id)
+          .where((t) =>
+              t.vehicleId == vehicle.id &&
+              (onTripSaved == null
+                  ? !t.isDeleted
+                  : t.syncedDigest != tripDigest(t, effectiveUserId)))
           .toList();
       final ignoredCount = trips.length - eligibleTrips.length;
       final telemetryWarnings = _detectTripTelemetryWarnings(eligibleTrips);
@@ -240,54 +523,49 @@ class SyncEngineService {
                 'vehicles sync failed (HTTP ${vehicleResponse.statusCode}).');
       }
 
-      if (eligibleTrips.isNotEmpty) {
-        final tripPayloads = eligibleTrips.map((t) {
-          final isBiz = t.isBusiness;
-          return {
-            'id': cloudId(t.id, effectiveUserId),
-            'local_id': t.id,
-            if (effectiveUserId != null) 'user_id': effectiveUserId,
-            'vehicle_id': cloudId(vehicle.id, effectiveUserId),
-            'date': t.date.toIso8601String(),
-            'distance_km': t.distanceKm,
-            'purpose': isBiz ? t.purpose : 'Personal',
-            'start_odometer': t.startOdometer,
-            'end_odometer': t.endOdometer,
-            'classification': t.classification.name,
-            'job_id': t.jobId,
-            'job_reference': isBiz ? t.jobReference : null,
-            'review': {...t.review, if (t.recordedEndDate != null) 'journeyEndDate': t.recordedEndDate!.toIso8601String().split('T').first},
-            'origin_address': isBiz
-                ? t.originAddress
-                : (t.originAddress != null && t.originAddress!.isNotEmpty
-                    ? 'Personal Location'
-                    : null),
-            'destination_address': isBiz
-                ? t.destinationAddress
-                : (t.destinationAddress != null &&
-                        t.destinationAddress!.isNotEmpty
-                    ? 'Personal Destination'
-                    : null),
-            'tax_method': t.taxMethod.name,
-            'evidence_source': t.evidenceSource,
-            'client_dedup_id':
-                t.clientDedupId ?? cloudId(t.id, effectiveUserId),
-            'deleted_at': t.deletedAt?.toIso8601String(),
-            'updated_at': DateTime.now().toIso8601String(),
-          };
-        }).toList();
-
-        final tripUri = Uri.parse('$supabaseUrl/rest/v1/trips?on_conflict=id');
-        final res = await _httpClient.post(
-          tripUri,
-          headers: headers,
-          body: jsonEncode(tripPayloads),
-        );
-
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          syncedTripCount = eligibleTrips.length;
-        } else {
-          failures.add('trips sync failed (HTTP ${res.statusCode}).');
+      if (eligibleTrips.isNotEmpty && effectiveUserId != null) {
+        for (final trip in eligibleTrips) {
+          try {
+            final saved = await _retryTransient(() => writeVersionedTrip(
+                trip, effectiveUserId, effectiveUserToken,
+                onConflict: onTripConflict));
+            if (saved == null) {
+              await _outboxStore.enqueueConflict(
+                SyncConflict(
+                  id: 'trips:${trip.id}',
+                  table: 'trips',
+                  recordId: trip.id,
+                  localPayload: tripPayload(trip, effectiveUserId),
+                  remotePayload: const {},
+                  detectedAt: DateTime.now().toUtc(),
+                  reason:
+                      'Trip changed on another device. Local edits kept. Review before retrying.',
+                ),
+              );
+              failures.add(
+                  'Trip changed on another device. Local edits kept. Review before retrying.');
+              continue;
+            }
+            onTripSaved?.call(saved);
+            syncedTripCount++;
+          } catch (error) {
+            if (error is! StateError) {
+              await _outboxStore.enqueueMutation(
+                OutboxMutation(
+                  id: 'trips:${trip.id}',
+                  table: 'trips',
+                  recordId: trip.id,
+                  ownerId: effectiveUserId,
+                  payload: tripPayload(trip, effectiveUserId),
+                  serverVersion: trip.serverVersion,
+                  queuedAt: DateTime.now().toUtc(),
+                ),
+              );
+            }
+            failures.add(error is StateError
+                ? error.message
+                : 'Trip backup interrupted. Queued for retry when connected.');
+          }
         }
       }
 
@@ -334,7 +612,20 @@ class SyncEngineService {
             final transportHashes = <String?>[];
             var pageUploadFailed = false;
             for (var page = 0; page < localPages.length; page++) {
-              final path = localPages[page] as String;
+              final rawPath = localPages[page];
+              if (rawPath is! String || rawPath.trim().isEmpty) {
+                pageUploadFailed = true;
+                break;
+              }
+              final path = rawPath;
+              if (localPages.length == 1 &&
+                  path == e.receiptPath &&
+                  cloudReceiptPath != null &&
+                  cloudReceiptPath.isNotEmpty) {
+                remotePages.add(cloudReceiptPath);
+                transportHashes.add(computedSha256);
+                continue;
+              }
               final local = File(path);
               if (await local.exists()) {
                 final uploaded =
@@ -590,18 +881,15 @@ class SyncEngineService {
           'id': cloudId(link.id, effectiveUserId),
           if (effectiveUserId != null) 'user_id': effectiveUserId,
           'trip_id': cloudId(rawTripId, effectiveUserId),
-          'job_site_id':
-              link.jobSiteId != null && link.jobSiteId!.isNotEmpty
-                  ? cloudId(link.jobSiteId!, effectiveUserId)
-                  : null,
-          'expense_id':
-              link.expenseId != null && link.expenseId!.isNotEmpty
-                  ? cloudId(link.expenseId!, effectiveUserId)
-                  : null,
-          'evidence_id':
-              link.evidenceId != null && link.evidenceId!.isNotEmpty
-                  ? cloudId(link.evidenceId!, effectiveUserId)
-                  : null,
+          'job_site_id': link.jobSiteId != null && link.jobSiteId!.isNotEmpty
+              ? cloudId(link.jobSiteId!, effectiveUserId)
+              : null,
+          'expense_id': link.expenseId != null && link.expenseId!.isNotEmpty
+              ? cloudId(link.expenseId!, effectiveUserId)
+              : null,
+          'evidence_id': link.evidenceId != null && link.evidenceId!.isNotEmpty
+              ? cloudId(link.evidenceId!, effectiveUserId)
+              : null,
           'confidence_score': link.confidenceScore,
           'association_method': link.associationMethod,
           'linked_at': link.linkedAt.toIso8601String(),
@@ -620,8 +908,8 @@ class SyncEngineService {
 
     try {
       final headers = _buildHeaders(effectiveUserToken);
-      final uri = Uri.parse(
-          '$supabaseUrl/rest/v1/trip_evidence_links?on_conflict=id');
+      final uri =
+          Uri.parse('$supabaseUrl/rest/v1/trip_evidence_links?on_conflict=id');
       final res = await _httpClient.post(
         uri,
         headers: headers,
@@ -665,18 +953,8 @@ class SyncEngineService {
       final userFilter =
           effectiveUserId != null ? '&user_id=eq.$effectiveUserId' : '';
       final uri = Uri.parse(
-          '$supabaseUrl/rest/v1/trip_evidence_links?select=*$userFilter&order=linked_at.asc');
-      final res = await _httpClient.get(uri, headers: headers);
-
-      if (res.statusCode < 200 || res.statusCode >= 300) {
-        debugPrint(
-            '[SyncEngine] Non-blocking error pulling evidence links: HTTP ${res.statusCode}');
-        return [];
-      }
-
-      final decoded = jsonDecode(res.body);
-      if (decoded is! List) return [];
-
+          '$supabaseUrl/rest/v1/trip_evidence_links?select=*$userFilter&order=linked_at.asc,id.asc');
+      final decoded = await _pages(uri, headers);
       final links = <TripEvidenceLink>[];
       for (final item in decoded) {
         try {
@@ -692,6 +970,36 @@ class SyncEngineService {
       debugPrint(
           '[SyncEngine] Non-blocking error pulling evidence links: $e\n$stack');
       return [];
+    }
+  }
+
+  /// Soft-deletes an expense in Supabase so it does not resurrect on restore.
+  Future<bool> softDeleteExpense({
+    required String expenseId,
+    required String userId,
+    String? userToken,
+  }) async {
+    if (supabaseUrl.isEmpty || anonKey.isEmpty) return false;
+    try {
+      final token = userToken ?? anonKey;
+      final cid = cloudId(expenseId, userId);
+      final uri = Uri.parse(
+        '$supabaseUrl/rest/v1/expenses?id=eq.$cid&user_id=eq.$userId',
+      );
+      final res = await _httpClient.patch(
+        uri,
+        headers: {
+          'apikey': anonKey,
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+          'Prefer': 'return=minimal',
+        },
+        body: jsonEncode({'deleted_at': DateTime.now().toIso8601String()}),
+      );
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (e) {
+      debugPrint('[SyncEngine] softDeleteExpense failed: $e');
+      return false;
     }
   }
 
@@ -756,13 +1064,12 @@ class SyncEngineService {
       final tripFilter = vehicleId != null
           ? '&vehicle_id=eq.${cloudId(vehicleId, effectiveUserId)}'
           : '';
-      final tripUri = Uri.parse(
-          '$supabaseUrl/rest/v1/trips?select=*$userFilter$tripFilter&order=date.asc');
-      final tripRes = await _httpClient.get(tripUri, headers: headers);
-
       final List<Trip> restoredTrips = [];
-      if (tripRes.statusCode >= 200 && tripRes.statusCode < 300) {
-        final List<dynamic> data = jsonDecode(tripRes.body);
+      try {
+        final data = await _pages(
+            Uri.parse(
+                '$supabaseUrl/rest/v1/trips?select=*$userFilter$tripFilter&order=date.asc,id.asc'),
+            headers);
         for (final item in data) {
           try {
             final row = Map<String, dynamic>.from(item as Map);
@@ -772,28 +1079,27 @@ class SyncEngineService {
             row['vehicle_id'] = row['vehicle_id'] == null
                 ? null
                 : (vehicleIds[row['vehicle_id']] ?? row['vehicle_id']);
-            restoredTrips.add(Trip.fromJson(row));
+            final parsed = Trip.fromJson(row);
+            restoredTrips.add(parsed.copyWith(date: parsed.date.toLocal()));
           } catch (e, stack) {
             failedRecords++;
             debugPrint('[SyncEngine] Warning parsing trip record: $e\n$stack');
           }
         }
-      }
-
-      if (tripRes.statusCode < 200 || tripRes.statusCode >= 300) {
+      } catch (e, stack) {
         failedRecords++;
+        debugPrint('[SyncEngineService] Failed restoring trips: $e\n$stack');
       }
       final expFilter = vehicleId != null
           ? '&vehicle_id=eq.${cloudId(vehicleId, effectiveUserId)}'
           : '';
       final expUri = Uri.parse(
-          '$supabaseUrl/rest/v1/expenses?select=*$userFilter$expFilter&order=date.asc');
-      final expRes = await _httpClient.get(expUri, headers: headers);
+          '$supabaseUrl/rest/v1/expenses?select=*$userFilter$expFilter&deleted_at=is.null&order=date.asc,id.asc');
 
       final List<VehicleExpense> restoredExpenses = [];
       final expenseIds = <String, String>{};
-      if (expRes.statusCode >= 200 && expRes.statusCode < 300) {
-        final List<dynamic> data = jsonDecode(expRes.body);
+      try {
+        final data = await _pages(expUri, headers);
         for (final item in data) {
           try {
             final row = Map<String, dynamic>.from(item as Map);
@@ -815,9 +1121,11 @@ class SyncEngineService {
                 '[SyncEngine] Warning parsing expense record: $e\n$stack');
           }
         }
+      } catch (e, stack) {
+        failedRecords++;
+        debugPrint(
+            '[SyncEngineService] Failed restoring expenses: $e\n$stack');
       }
-
-      if (expRes.statusCode < 200 || expRes.statusCode >= 300) failedRecords++;
       for (var i = 0; i < restoredTrips.length; i++) {
         final trip = restoredTrips[i];
         restoredTrips[i] = trip.copyWith(
@@ -864,8 +1172,11 @@ class SyncEngineService {
         for (var i = 0; i < restoredTrips.length; i++) restoredTrips[i].id: i,
       };
       final List<TripEvidenceLink> restoredEvidenceLinks = [];
+      final removedIds =
+          restoredTrips.where((t) => t.isDeleted).map((t) => t.id).toSet();
       for (final rawLink in pulledLinks) {
         final localTripId = tripIds[rawLink.tripId] ?? rawLink.tripId;
+        if (removedIds.contains(localTripId)) continue;
         final localExpenseId = rawLink.expenseId != null
             ? (expenseIds[rawLink.expenseId] ?? rawLink.expenseId)
             : null;
@@ -893,7 +1204,8 @@ class SyncEngineService {
         if (tripIdx == null) continue;
 
         final currentTrip = restoredTrips[tripIdx];
-        final currentLinks = List<TripEvidenceLink>.from(currentTrip.evidenceLinks);
+        final currentLinks =
+            List<TripEvidenceLink>.from(currentTrip.evidenceLinks);
         final existingIdx = currentLinks.indexWhere((l) =>
             l.tripId == remapped.tripId &&
             l.expenseId == remapped.expenseId &&
@@ -904,7 +1216,8 @@ class SyncEngineService {
           currentLinks.add(remapped);
         }
 
-        final currentExpenseIds = List<String>.from(currentTrip.linkedExpenseIds);
+        final currentExpenseIds =
+            List<String>.from(currentTrip.linkedExpenseIds);
         if (resolvedKind == EvidenceLinkKind.deduction &&
             localExpenseId != null &&
             !(matchedExpense?.isDeleted ?? false) &&
@@ -928,10 +1241,15 @@ class SyncEngineService {
             final hashes = audit.currentFields['transportPageHashes'];
             var pagesFailed = false;
             for (var page = 0; page < remotePages.length; page++) {
-              final path = remotePages[page] as String;
-              final expected = hashes is List && page < hashes.length
-                  ? hashes[page] as String?
-                  : null;
+              final rawPath = remotePages[page];
+              if (rawPath is! String || rawPath.trim().isEmpty) {
+                pagesFailed = true;
+                break;
+              }
+              final path = rawPath;
+              final rawExpected =
+                  hashes is List && page < hashes.length ? hashes[page] : null;
+              final expected = rawExpected is String ? rawExpected : null;
               if (await File(path).exists()) {
                 if (expected != null &&
                     sha256.convert(await File(path).readAsBytes()).toString() !=
@@ -945,7 +1263,8 @@ class SyncEngineService {
               final target = ReceiptStorageService.getCachedReceiptFile(
                   cacheDirectory: localCacheDir,
                   sha256Hash: expected,
-                  fallbackId: '${exp.id}-page-${page + 1}');
+                  fallbackId: '${exp.id}-page-${page + 1}',
+                  remotePath: path);
               final cached =
                   await _receiptStorageService.downloadAndCacheReceipt(
                       remotePath: path,
@@ -979,6 +1298,7 @@ class SyncEngineService {
                 cacheDirectory: localCacheDir,
                 sha256Hash: exp.sha256Hash,
                 fallbackId: exp.id,
+                remotePath: exp.receiptPath,
               );
               final cached =
                   await _receiptStorageService.downloadAndCacheReceipt(

@@ -1,3 +1,4 @@
+import 'package:kiloclaim/data/models/trip.dart';
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,10 +13,11 @@ class DelayedExpenseStorage extends LocalStorageService {
   final started = Completer<void>();
   final release = Completer<void>();
   @override
-  Future<bool> saveExpenses(List<VehicleExpense> expenses) async {
+  Future<bool> saveLedger(List<Trip> trips, List<VehicleExpense> expenses,
+      {String? deletionOwner, String? deletedReceipt}) async {
     started.complete();
     await release.future;
-    return super.saveExpenses(expenses);
+    return super.saveLedger(trips, expenses, deletionOwner: deletionOwner, deletedReceipt: deletedReceipt);
   }
 }
 

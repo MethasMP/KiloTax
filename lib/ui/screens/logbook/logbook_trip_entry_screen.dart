@@ -1,4 +1,4 @@
-import '../../widgets/ledger_summary.dart';
+import '../../widgets/trip_banner.dart';
 import '../../../services/tracking/odometer_gap_reconciler.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/utils/formatters.dart';
@@ -6,7 +6,7 @@ import '../../../data/models/vehicle.dart';
 import '../../../core/theme/app_color.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/app_space.dart';
-import 'widgets/logbook_design.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../data/models/trip.dart';
@@ -132,8 +132,7 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
       return;
     }
     HapticFeedback.heavyImpact();
-    final parsedDist =
-        double.tryParse(_distanceController.text.trim()) ?? _currentDistance;
+    final parsedDist = double.tryParse(_distanceController.text.trim()) ?? 0;
     if (!parsedDist.isFinite || parsedDist <= 0) {
       AppToast.show(context, 'Enter a valid distance', isError: true);
       return;
@@ -160,6 +159,11 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
     bool isPersonal = _privateUse == true;
     final origin = _originController.text.trim();
     final dest = _destinationController.text.trim();
+    if (!isPersonal && dest.isEmpty) {
+      AppToast.show(context, 'Enter the destination for this work trip',
+          isError: true);
+      return;
+    }
     final isBulkyTools = purpose == 'Heavy Tools & Equipment' ||
         purpose == 'Carrying Heavy Tools' ||
         purpose == 'Work Site (Bulky Tools Carried)';
@@ -239,7 +243,13 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
           isError: true);
       return;
     }
-    widget.appState.recordTrip(trip);
+    final saved = await widget.appState.saveTripChecked(trip);
+    if (!mounted) return;
+    if (!saved) {
+      AppToast.show(context, 'Trip not saved. Check the details and try again.',
+          isError: true);
+      return;
+    }
     AppToast.show(
       context,
       '${isPersonal ? 'Personal' : 'Business'} trip saved',
@@ -278,26 +288,27 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColor.canvas,
-      appBar: logbookAppBar(
-          context, widget.detectedTrip == null ? 'Add trip' : 'Review trip'),
-      bottomNavigationBar:
-          LogbookFooter(label: 'Save trip', onPressed: _saveTrip),
+      backgroundColor: tripCanvas,
+      appBar: tripBar(widget.detectedTrip == null ? 'Add trip' : 'Review trip'),
+      bottomNavigationBar: TripSaveBar(onSave: _saveTrip),
       body: SafeArea(
           top: false,
           child: SingleChildScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.all(S.xl),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  LedgerSummary(
-                      icon: Icons.menu_book_rounded,
-                      heading: const Text(
-                          'Check the route, distance and purpose for your logbook.'),
-                      title: widget.odometerGap == null
-                          ? 'Trip details'
-                          : 'Record a past trip'),
+                  TripDraftBanner(
+                      distance: _distanceController,
+                      method: widget.odometerGap == null
+                          ? 'Logbook'
+                          : 'Record a past trip',
+                      onChanged: (value) {
+                        final km = double.tryParse(value.trim()) ?? 0;
+                        _currentDistance = km.isFinite && km > 0 ? km : 0;
+                        _distanceNotifier.value = _currentDistance;
+                      }),
                   const SizedBox(height: S.lg),
                   if (widget.odometerGap != null) ...[
                     Text(
@@ -305,103 +316,99 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
                         style: AppType.secondary),
                     const SizedBox(height: S.lg),
                   ],
-                  LogbookPanel(
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                        const Text('WHEN', style: AppType.eyebrow),
-                        const SizedBox(height: S.sm),
-                        Wrap(spacing: S.sm, runSpacing: S.sm, children: [
-                          TextButton.icon(
-                              key: const ValueKey('trip-date'),
-                              onPressed: _chooseDate,
-                              style: TextButton.styleFrom(
-                                  foregroundColor: AppColor.ink,
-                                  minimumSize: const Size(48, 48)),
-                              icon: const Icon(AppIcons.calendar,
-                                  size: AppIconSize.control),
-                              label: Text(_dateConfirmed
-                                  ? Formatters.date(_tripDate)
-                                  : 'Choose the date you drove')),
-                          TextButton(
-                              key: const ValueKey('trip-time'),
-                              onPressed: _chooseTime,
-                              style: TextButton.styleFrom(
-                                  foregroundColor: AppColor.ink,
-                                  minimumSize: const Size(48, 48)),
-                              child: Text(TimeOfDay.fromDateTime(_tripDate)
-                                  .format(context))),
-                        ]),
-                        TextButton(
-                          onPressed: () async {
-                            final start = DateUtils.dateOnly(_tripDate);
-                            final end = await showDatePicker(
-                                context: context,
-                                initialDate: _endDate ?? start,
-                                firstDate: start,
-                                lastDate:
-                                    DateTime.now().isBefore(_endDate ?? start)
-                                        ? (_endDate ?? start)
-                                        : DateTime.now());
-                            if (mounted && end != null) {
-                              setState(() => _endDate = end);
-                            }
-                          },
-                          child: Text(
-                              'End date · ${Formatters.date(_endDate ?? _tripDate)}'),
-                        ),
-                        const Divider(height: S.xxl, color: AppColor.hairline),
-                        const Text('DISTANCE', style: AppType.eyebrow),
-                        const SizedBox(height: S.md),
-                        TextField(
-                            controller: _distanceController,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
-                            style: AppType.title.copyWith(
-                                fontFeatures: AppType.tabular,
-                                color: AppColor.surfaceNavy),
-                            decoration: logbookInput('Trip distance',
-                                hint: '0',
-                                suffix: 'km',
-                                hintStyle: AppType.numericHint(AppType.title)),
-                            onChanged: (val) {
-                              final parsed = double.tryParse(val.trim()) ?? 0.0;
-                              _currentDistance = parsed;
-                              _distanceNotifier.value = parsed;
-                            }),
-                        const SizedBox(height: S.xl),
-                        TextField(
-                            controller: _originController,
-                            style: AppType.body,
-                            textCapitalization: TextCapitalization.words,
-                            decoration: logbookInput('From (optional)',
-                                hint: 'Starting suburb or depot')),
-                        const SizedBox(height: S.md),
-                        TextField(
-                            controller: _destinationController,
-                            style: AppType.body,
-                            textCapitalization: TextCapitalization.words,
-                            decoration: logbookInput('To (optional)',
-                                hint: 'Destination suburb or address')),
-                      ])),
-                  const SizedBox(height: S.xxl),
-                  const Text('What was this trip for?', style: AppType.section),
-                  Wrap(spacing: 8, children: [
-                    for (final private in [false, true])
-                      ChoiceChip(
-                          label: Text(private ? 'Personal' : 'Business'),
-                          selected: _privateUse == private,
-                          onSelected: (_) =>
-                              setState(() => _privateUse = private)),
+                  TripPanel(children: [
+                    Wrap(spacing: S.sm, runSpacing: S.sm, children: [
+                      TextButton.icon(
+                          key: const ValueKey('trip-date'),
+                          onPressed: _chooseDate,
+                          style: TextButton.styleFrom(
+                              foregroundColor: AppColor.ink,
+                              minimumSize: const Size(48, 48)),
+                          icon: const Icon(AppIcons.calendar,
+                              size: AppIconSize.control),
+                          label: Text(_dateConfirmed
+                              ? Formatters.date(_tripDate)
+                              : 'Choose the date you drove')),
+                      TextButton.icon(
+                          icon: const Icon(Icons.schedule_rounded,
+                              size: 18, color: tripInk),
+                          key: const ValueKey('trip-time'),
+                          onPressed: _chooseTime,
+                          style: TextButton.styleFrom(
+                              foregroundColor: AppColor.ink,
+                              minimumSize: const Size(48, 48)),
+                          label: Text(TimeOfDay.fromDateTime(_tripDate)
+                              .format(context))),
+                    ]),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                          alignment: Alignment.centerLeft,
+                          foregroundColor: tripInk),
+                      icon: const Icon(Icons.flag_outlined, size: 20),
+                      onPressed: () async {
+                        final start = DateUtils.dateOnly(_tripDate);
+                        final end = await showDatePicker(
+                            context: context,
+                            initialDate: _endDate ?? start,
+                            firstDate: start,
+                            lastDate: DateTime.now().isBefore(_endDate ?? start)
+                                ? (_endDate ?? start)
+                                : DateTime.now());
+                        if (mounted && end != null) {
+                          setState(() => _endDate = end);
+                        }
+                      },
+                      label: Text(
+                          'End date · ${Formatters.date(_endDate ?? _tripDate)}'),
+                    ),
                   ]),
-                  if (_privateUse == false)
-                    TextField(
-                        controller: _reason,
-                        maxLines: 2,
-                        decoration: logbookInput('Business purpose',
-                            hint:
-                                'e.g. Inspect roof damage for the Wilson repair')),
-                  const SizedBox(height: S.xxl),
+                  const SizedBox(height: 12),
+                  TripRouteFields(
+                      origin: _originController,
+                      destination: _destinationController,
+                      logbook: true,
+                      personal: _privateUse == true),
+                  const SizedBox(height: 12),
+                  TripPanel(children: [
+                    Wrap(spacing: 8, runSpacing: 6, children: [
+                      for (final private in [false, true])
+                        ChoiceChip(
+                            avatar: Icon(
+                                private
+                                    ? Icons.home_outlined
+                                    : Icons.work_outline_rounded,
+                                size: 18,
+                                color: _privateUse == private
+                                    ? Colors.white
+                                    : tripInk),
+                            showCheckmark: false,
+                            shape: const StadiumBorder(),
+                            side: BorderSide.none,
+                            selectedColor: tripInk,
+                            backgroundColor: tripCanvas,
+                            label: Text(private ? 'Personal' : 'Business',
+                                style: AppType.bodyStrong.copyWith(
+                                    color: _privateUse == private
+                                        ? Colors.white
+                                        : tripInk)),
+                            selected: _privateUse == private,
+                            onSelected: (_) =>
+                                setState(() => _privateUse = private))
+                    ]),
+                    if (_privateUse == false)
+                      TextField(
+                          controller: _reason,
+                          minLines: 1,
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                              labelText: 'Business purpose',
+                              hintText:
+                                  'Inspect roof damage for the Wilson repair',
+                              filled: false,
+                              enabledBorder: InputBorder.none,
+                              border: InputBorder.none)),
+                  ]),
+                  const SizedBox(height: 12),
                   ValueListenableBuilder<double>(
                       valueListenable: _distanceNotifier,
                       builder: (context, distance, _) => LogbookOdometerCard(
@@ -416,7 +423,15 @@ class _LogbookTripEntryScreenState extends State<LogbookTripEntryScreen> {
                               }),
                           onStartOdometerChanged: (val) =>
                               setState(() => _customStartOdo = val))),
-                  const SizedBox(height: S.xxl),
+                  const SizedBox(height: 12),
+                  DraftChecks(
+                      distance: _distanceController,
+                      origin: _originController,
+                      destination: _destinationController,
+                      purpose: _reason,
+                      dateConfirmed: _dateConfirmed,
+                      logbook: true,
+                      personal: _privateUse),
                 ]),
           )),
     );

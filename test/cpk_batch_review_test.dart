@@ -141,12 +141,19 @@ void main() {
       await tester.tap(claimAction);
       await tester.pumpAndSettle();
 
+      expect(appState.trips.single.classification,
+          TripClassification.unclassified);
+      await tester.enterText(find.widgetWithText(TextField, 'Business purpose'),
+          'Repair customer kitchen cabinet');
+      await tester.ensureVisible(find.text('Save review'));
+      await tester.tap(find.text('Save review'));
+      await tester.pumpAndSettle();
       final approved = appState.trips.firstWhere((trip) => trip.id == t1.id);
       expect(approved.classification, TripClassification.business);
-      expect(approved.purpose, 'Client Site');
+      expect(approved.purpose, 'Repair customer kitchen cabinet');
       expect(
-          appState.trips
-              .where((t) => t.classification == TripClassification.unclassified),
+          appState.trips.where(
+              (t) => t.classification == TripClassification.unclassified),
           isEmpty);
     });
   });

@@ -25,7 +25,8 @@ class LocalStorageService {
   static const String _keyUserProfile = 'kiloclaim_user_profile_v1';
   static const String _keyJobSites = 'kiloclaim_job_sites_v1';
   static const String _keyLogbookPeriods = 'kiloclaim_logbook_periods_v1';
-  static const String _keyHasSeenOnboarding = 'kiloclaim_has_seen_onboarding_v1';
+  static const String _keyHasSeenOnboarding =
+      'kiloclaim_has_seen_onboarding_v1';
   static const String _keyIsGuestMode = 'kiloclaim_is_guest_mode_v1';
   static const String _keySupplierRules = 'kiloclaim_supplier_rules_v1';
   static const String _keyBankTransactions = 'kiloclaim_bank_transactions_v1';
@@ -89,21 +90,41 @@ class LocalStorageService {
     return _prefs.setString(_keyPrimaryVehicleId, id);
   }
 
+  bool _tripReadCorrupt = false;
+  static const _tripRecoveryKey = '${_keyTrips}_recovery';
+
   List<Trip> loadTrips() {
     final raw = _prefs.getString(_keyTrips);
+    _tripReadCorrupt = false;
     if (raw == null || raw.isEmpty) return [];
+    final trips = <Trip>[];
     try {
-      final list = jsonDecode(raw) as List<dynamic>;
-      return list
-          .map((item) => Trip.fromJson(item as Map<String, dynamic>))
-          .toList();
-    } catch (e, stack) {
-      debugPrint('[LocalStorageService] Warning loading trips: $e\n$stack');
-      return [];
+      for (final item in jsonDecode(raw) as List<dynamic>) {
+        try {
+          trips.add(Trip.fromJson(item as Map<String, dynamic>));
+        } catch (_) {
+          _tripReadCorrupt = true;
+        }
+      }
+    } catch (_) {
+      _tripReadCorrupt = true;
     }
+    if (_tripReadCorrupt) {
+      debugPrint('[LocalStorageService] Trip recovery required.');
+    }
+    return trips;
   }
 
-  Future<bool> saveTrips(List<Trip> trips) {
+  Future<bool> saveTrips(List<Trip> trips) async {
+    if (_pendingRestore) return false;
+    if (_tripReadCorrupt) {
+      final original = _prefs.getString(_keyTrips);
+      if (original != null &&
+          !await _prefs.setString(_tripRecoveryKey, original)) {
+        return false;
+      }
+      _tripReadCorrupt = false;
+    }
     final raw = jsonEncode(trips.map((t) => t.toJson()).toList());
     return _prefs.setString(_keyTrips, raw);
   }
@@ -126,7 +147,7 @@ class LocalStorageService {
   }
 
   Future<bool> saveExpenses(List<VehicleExpense> expenses) {
-    if (_expenseReadCorrupt) return Future.value(false);
+    if (_expenseReadCorrupt || _pendingRestore) return Future.value(false);
     final raw = jsonEncode(expenses.map((e) => e.toJson()).toList());
     return _prefs.setString(_keyExpenses, raw);
   }
@@ -157,8 +178,7 @@ class LocalStorageService {
     try {
       final list = jsonDecode(raw) as List<dynamic>;
       return list
-          .map((item) =>
-              BankTransaction.fromJson(item as Map<String, dynamic>))
+          .map((item) => BankTransaction.fromJson(item as Map<String, dynamic>))
           .toList();
     } catch (e, stack) {
       debugPrint(
@@ -292,6 +312,45 @@ class LocalStorageService {
   Future<bool> saveRawString(String key, String value) =>
       _prefs.setString(key, value);
 
+  String _deletionKey(String owner) => 'kiloclaim_receipt_deletions_v1_$owner';
+
+  Set<String> pendingReceiptDeletes(String owner) =>
+      (jsonDecode(_prefs.getString(_deletionKey(owner)) ?? '[]') as List)
+          .cast<String>()
+          .toSet();
+
+  Future<bool> acknowledgeReceiptDelete(String owner, String id) async {
+    if (_pendingRestore) return false;
+    final pending = pendingReceiptDeletes(owner)..remove(id);
+    return _prefs.setString(_deletionKey(owner), jsonEncode(pending.toList()));
+  }
+
+  // Journal both after-images before changing either collection. Startup
+  // replays the same idempotent writes before AppState reads the ledger.
+  Future<bool> saveLedger(List<Trip> trips, List<VehicleExpense> expenses,
+      {String? deletionOwner, String? deletedReceipt}) async {
+    if (_expenseReadCorrupt || _tripReadCorrupt || _pendingRestore) {
+      return false;
+    }
+    final writes = {
+      _keyTrips: jsonEncode(trips.map((t) => t.toJson()).toList()),
+      _keyExpenses: jsonEncode(expenses.map((e) => e.toJson()).toList()),
+      if (deletionOwner != null && deletedReceipt != null)
+        _deletionKey(deletionOwner): jsonEncode(
+            (pendingReceiptDeletes(deletionOwner)..add(deletedReceipt))
+                .toList()),
+    };
+    if (!await _prefs.setString(_intentKey, jsonEncode(writes))) {
+      await _prefs.reload();
+      return false;
+    }
+    await recoverRestoreIntent();
+    return true;
+  }
+
+  static const _intentKey = 'kiloclaim_restore_intent_v2';
+  bool get _pendingRestore => _prefs.containsKey(_intentKey);
+
   Future<void> recoverRestoreIntent() async {
     final raw = _prefs.getString('kiloclaim_restore_intent_v2');
     if (raw == null) return;
@@ -312,6 +371,7 @@ class LocalStorageService {
   }
 
   Future<void> restoreSnapshot(Map<String, dynamic> payload) async {
+    if (_pendingRestore) throw StateError('Finish pending recovery first.');
     final writes = <String, dynamic>{
       _keyVehicles: jsonEncode(payload['vehicles']),
       _keyTrips: jsonEncode(payload['trips']),

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import '../../data/models/vehicle_expense.dart';
 import '../ocr/receipt_intelligence_service.dart';
+import '../storage/receipt_image_optimization_service.dart';
 import 'receipt_inbox_service.dart';
 
 class PdfReceiptImportResult {
@@ -57,6 +58,18 @@ class ReceiptPdfImportService {
     }
 
     final hash = sha256.convert(bytes).toString();
+    var durablePath = pdfFile.path;
+    try {
+      final vaultDir =
+          await ReceiptImageOptimizationService().getEvidenceVaultDirectory();
+      final retained = File('${vaultDir.path}/source_$hash.pdf');
+      if (!await retained.exists()) {
+        await retained.writeAsBytes(bytes, flush: true);
+      }
+      durablePath = retained.path;
+    } catch (_) {
+      // Fallback to original path in environments without path_provider.
+    }
     final extractedText = extractReadableTextFromPdfBytes(bytes);
     final ocrResult = intelligence.analyseText(extractedText);
 
@@ -70,7 +83,7 @@ class ReceiptPdfImportService {
       date: ocrResult.date,
       supplier: ocrResult.merchant.isNotEmpty ? ocrResult.merchant : null,
       supplierAbn: ocrResult.abn,
-      receiptPath: pdfFile.path,
+      receiptPath: durablePath,
       sha256Hash: hash,
       notes: ocrResult.invoiceNumber != null
           ? 'PDF Tax Invoice #${ocrResult.invoiceNumber}'

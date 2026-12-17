@@ -1,4 +1,5 @@
-import '../../../widgets/kiloclaim_brand_lockup.dart';
+import '../../../widgets/preferences_panel.dart';
+import '../../../../services/tracking/location_permission_service.dart';
 import '../../tracking/tracking_setup_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,15 +23,15 @@ class AccountSettingsSheet {
     HapticFeedback.mediumImpact();
     appState.prewarmAuthConnection();
 
+    String section = 'Settings';
+    bool isSyncing = false;
+    bool isExporting = false;
+    bool isSigningIn = false;
+
     AppBottomSheet.show(
       context,
-      backgroundColor: AppColor.surface,
+      backgroundColor: AppColor.canvas,
       builder: (sCtx) {
-        String section = 'Settings';
-        bool isSyncing = false;
-        bool isExporting = false;
-        bool isSigningIn = false;
-
         return ListenableBuilder(
           listenable: appState,
           builder: (_, __) => StatefulBuilder(
@@ -40,137 +41,142 @@ class AccountSettingsSheet {
                 section = 'Account & sync';
               }
 
-              return SafeArea(
-                child: LayoutBuilder(
-                  builder: (_, constraints) => ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: constraints.maxHeight.isFinite
-                          ? constraints.maxHeight * 0.88
-                          : double.infinity,
-                    ),
-                    child: SingleChildScrollView(
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    key: ValueKey(section),
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+              final schedule = appState.userProfile.workSchedule;
+              final background = appState.locationPermissionStatus ==
+                  AppLocationPermissionStatus.grantedBackground;
+              return PreferencesPanel(
+                  title: section,
+                  closeLabel: 'Close settings',
+                  onBack: section == 'Settings'
+                      ? null
+                      : () {
+                          if (!isSigningIn && !isSyncing && !isExporting) {
+                            setSheetState(() => section = 'Settings');
+                          }
+                        },
+                  child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Center(
-                            child: Container(
-                                width: 40,
-                                height: 4,
-                                decoration: BoxDecoration(
-                                    color: AppColor.line,
-                                    borderRadius: BorderRadius.circular(2)))),
-                        const SizedBox(height: 12),
-                        Row(children: [
-                          if (section != 'Settings')
-                            IconButton(
-                              tooltip: 'Back to Settings',
-                              constraints: const BoxConstraints(
-                                  minWidth: 48, minHeight: 48),
-                              onPressed: isSigningIn || isSyncing || isExporting
-                                  ? null
-                                  : () =>
-                                      setSheetState(() => section = 'Settings'),
-                              icon:
-                                  const Icon(LucideIcons.chevronLeft, size: 24),
-                            ),
-                          Expanded(
-                              child: Text(section, style: AppType.section)),
-                          IconButton(
-                            tooltip: 'Close settings',
-                            constraints: const BoxConstraints(
-                                minWidth: 48, minHeight: 48),
-                            onPressed: () => Navigator.of(sheetCtx).pop(),
-                            icon: const Icon(LucideIcons.x, size: 20),
-                          ),
-                        ]),
-                        const SizedBox(height: 12),
                         if (section == 'Settings') ...[
-                          const KiloClaimBrandLockup(compact: true),
-                          const SizedBox(height: 16),
                           if (appState.isAuthenticated && user != null) ...[
                             _buildAccountProfileCard(
                               user: user,
                               syncSubtitle: _syncSubtitle(appState, isSyncing),
-                              onTap: () =>
-                                  setSheetState(() => section = 'Account & sync'),
-                            ),
-                            const SizedBox(height: 20),
-                          ] else if (!appState.isAuthenticated) ...[
-                            FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: AppColor.ink,
-                                foregroundColor: Colors.white,
-                                minimumSize: const Size.fromHeight(52),
-                                padding: const EdgeInsets.all(16),
-                              ),
-                              onPressed: () =>
-                                  setSheetState(() => section = 'Sign in'),
-                              icon: const Icon(LucideIcons.logIn, size: 20),
-                              label: const Text('Sign in'),
-                            ),
-                            const SizedBox(height: 20),
-                          ],
-                          _sectionLabel('Recording'),
-                          _settingsRow(
-                            icon: LucideIcons.navigation,
-                            title: 'Automatic trip recording',
-                            onTap: () {
-                              Navigator.of(sheetCtx).pop();
-                              Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                      builder: (_) =>
-                                          const TrackingSetupScreen()));
-                            },
-                          ),
-                          _settingsRow(
-                            icon: LucideIcons.clock,
-                            title: appState.userProfile.workSchedule.enabled
-                                ? 'Work hours · Active'
-                                : 'Work hours',
-                            onTap: () =>
-                                setSheetState(() => section = 'Work hours'),
-                          ),
-                          const SizedBox(height: 20),
-                          _sectionLabel('Data'),
-                          if (appState.isAuthenticated) ...[
-                            _settingsRow(
-                              icon: LucideIcons.cloud,
-                              title: 'Account & sync',
-                              subtitle: _syncSubtitle(appState, false),
                               onTap: () => setSheetState(
                                   () => section = 'Account & sync'),
                             ),
-                            const Divider(
-                                height: 1, indent: 48, color: AppColor.line),
+                            const SizedBox(height: 20),
+                          ] else if (!appState.isAuthenticated) ...[
+                            Material(
+                                color: AppColor.surfaceNavy,
+                                borderRadius: BorderRadius.circular(22),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                    onTap: () => setSheetState(
+                                        () => section = 'Sign in'),
+                                    child: Padding(
+                                        padding: const EdgeInsets.all(16),
+                                        child: Row(children: [
+                                          const CircleAvatar(
+                                              backgroundColor:
+                                                  AppColor.brandTint,
+                                              child: Icon(LucideIcons.cloud,
+                                                  color: AppColor.brand)),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                              child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                Text('Sign in',
+                                                    style: AppType.section
+                                                        .copyWith(
+                                                            color:
+                                                                Colors.white)),
+                                                const SizedBox(height: 4),
+                                                Text(
+                                                    'Back up your records across devices.',
+                                                    style: AppType.secondary
+                                                        .copyWith(
+                                                            color:
+                                                                Colors.white)),
+                                              ])),
+                                          const Icon(LucideIcons.chevronRight,
+                                              color: Colors.white, size: 18),
+                                        ])))),
+                            const SizedBox(height: 16),
                           ],
-                          _settingsRow(
-                            icon: LucideIcons.database,
-                            title: 'Manage data',
-                            onTap: () =>
-                                setSheetState(() => section = 'Manage data'),
-                          ),
+                          _sectionLabel('Recording'),
+                          PreferenceGroup(children: [
+                            _settingsRow(
+                              icon: LucideIcons.navigation,
+                              title: 'Automatic trip recording',
+                              subtitle: background
+                                  ? 'Background access enabled'
+                                  : 'Set up background access',
+                              onTap: () {
+                                Navigator.of(sheetCtx).pop();
+                                Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                        builder: (_) =>
+                                            const TrackingSetupScreen()));
+                              },
+                            ),
+                            const Divider(
+                                height: 1, indent: 64, color: AppColor.line),
+                            _settingsRow(
+                              icon: LucideIcons.clock,
+                              subtitle: schedule.enabled
+                                  ? '${schedule.workDays.length} days · ${_time(schedule.startHour, schedule.startMinute)} – ${_time(schedule.endHour, schedule.endMinute)}'
+                                  : 'Set your usual working days and times',
+                              title: appState.userProfile.workSchedule.enabled
+                                  ? 'Work hours · Active'
+                                  : 'Work hours',
+                              onTap: () =>
+                                  setSheetState(() => section = 'Work hours'),
+                            ),
+                          ]),
+                          const SizedBox(height: 20),
+                          _sectionLabel('Data'),
+                          PreferenceGroup(children: [
+                            if (appState.isAuthenticated) ...[
+                              _settingsRow(
+                                icon: LucideIcons.cloud,
+                                title: 'Account & sync',
+                                subtitle: _syncSubtitle(appState, false),
+                                onTap: () => setSheetState(
+                                    () => section = 'Account & sync'),
+                              ),
+                              const Divider(
+                                  height: 1, indent: 64, color: AppColor.line),
+                            ],
+                            _settingsRow(
+                              icon: LucideIcons.database,
+                              title: 'Manage data',
+                              subtitle: 'Back up, restore or erase records',
+                              onTap: () =>
+                                  setSheetState(() => section = 'Manage data'),
+                            ),
+                          ]),
                           const SizedBox(height: 20),
                           _sectionLabel('Support'),
-                          _settingsRow(
-                            icon: LucideIcons.messageSquare,
-                            title: 'Send feedback',
-                            onTap: () {
-                              Navigator.of(sheetCtx).pop();
-                              FeedbackScreen.show(context);
-                            },
-                          ),
-                          const Divider(
-                              height: 1, indent: 48, color: AppColor.line),
-                          _settingsRow(
-                            icon: LucideIcons.shield,
-                            title: 'Privacy & terms',
-                            onTap: () => LegalDocumentSheet.show(sheetCtx),
-                          ),
+                          PreferenceGroup(children: [
+                            _settingsRow(
+                              icon: LucideIcons.messageSquare,
+                              title: 'Send feedback',
+                              onTap: () {
+                                Navigator.of(sheetCtx).pop();
+                                FeedbackScreen.show(context);
+                              },
+                            ),
+                            const Divider(
+                                height: 1, indent: 64, color: AppColor.line),
+                            _settingsRow(
+                              icon: LucideIcons.shield,
+                              title: 'Privacy & terms',
+                              onTap: () => LegalDocumentSheet.show(sheetCtx),
+                            ),
+                          ]),
                           if (appState.isAuthenticated) ...[
                             const SizedBox(height: 20),
                             _buildSignOutButton(
@@ -182,8 +188,6 @@ class AccountSettingsSheet {
                         ] else if (section == 'Work hours') ...[
                           Builder(
                             builder: (ctx) {
-                              final schedule =
-                                  appState.userProfile.workSchedule;
                               const dayLabels = [
                                 (1, 'Mon'),
                                 (2, 'Tue'),
@@ -193,10 +197,8 @@ class AccountSettingsSheet {
                                 (6, 'Sat'),
                                 (7, 'Sun'),
                               ];
-                              String fmtTime(int h, int m) =>
-                                  '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
-
-                              Future<void> saveSchedule(WorkSchedule next) async {
+                              Future<void> saveSchedule(
+                                  WorkSchedule next) async {
                                 await appState.updateUserProfile(
                                   appState.userProfile.copyWith(
                                     workSchedule: next,
@@ -205,129 +207,149 @@ class AccountSettingsSheet {
                               }
 
                               return Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  const Text(
-                                    'Trips during work hours to saved depots, suppliers, or job sites unlock 1-tap approval while keeping ATO home-commute gates active.',
-                                    style: AppType.secondary,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  SwitchListTile.adaptive(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: const Text(
-                                      'Enable work hours rules',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColor.ink,
-                                      ),
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    const Text(
+                                      'Quickly approve trips to saved work locations during these hours. Home commutes still need review.',
+                                      style: AppType.secondary,
                                     ),
-                                    subtitle: Text(
-                                      '${fmtTime(schedule.startHour, schedule.startMinute)} – ${fmtTime(schedule.endHour, schedule.endMinute)}',
-                                      style: const TextStyle(
-                                        color: AppColor.inkMuted,
-                                      ),
-                                    ),
-                                    value: schedule.enabled,
-                                    onChanged: (val) => saveSchedule(
-                                      schedule.copyWith(enabled: val),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
-                                    children: dayLabels.map((entry) {
-                                      final isOn =
-                                          schedule.workDays.contains(entry.$1);
-                                      return FilterChip(
-                                        label: Text(entry.$2),
-                                        selected: isOn,
-                                        onSelected: !schedule.enabled
-                                            ? null
-                                            : (selected) {
-                                                final nextDays = Set<int>.from(
-                                                    schedule.workDays);
-                                                if (selected) {
-                                                  nextDays.add(entry.$1);
-                                                } else if (nextDays.length > 1) {
-                                                  nextDays.remove(entry.$1);
-                                                }
-                                                saveSchedule(schedule.copyWith(
-                                                    workDays: nextDays));
-                                              },
-                                      );
-                                    }).toList(),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: OutlinedButton.icon(
-                                          onPressed: !schedule.enabled
-                                              ? null
-                                              : () async {
-                                                  final picked =
-                                                      await showTimePicker(
-                                                    context: ctx,
-                                                    initialTime: TimeOfDay(
-                                                      hour: schedule.startHour,
-                                                      minute:
-                                                          schedule.startMinute,
-                                                    ),
-                                                  );
-                                                  if (picked != null) {
-                                                    await saveSchedule(
-                                                      schedule.copyWith(
-                                                        startHour: picked.hour,
-                                                        startMinute:
-                                                            picked.minute,
-                                                      ),
-                                                    );
-                                                  }
-                                                },
-                                          icon: const Icon(LucideIcons.sunrise,
-                                              size: 16),
-                                          label: Text(
-                                            'Start ${fmtTime(schedule.startHour, schedule.startMinute)}',
+                                    const SizedBox(height: 16),
+                                    PreferenceGroup(
+                                      padding: const EdgeInsets.all(16),
+                                      children: [
+                                        SwitchListTile.adaptive(
+                                          contentPadding: EdgeInsets.zero,
+                                          title: const Text(
+                                            'Enable work hours rules',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColor.ink,
+                                            ),
+                                          ),
+                                          subtitle: Text(
+                                            '${_time(schedule.startHour, schedule.startMinute)} – ${_time(schedule.endHour, schedule.endMinute)}',
+                                            style: const TextStyle(
+                                              color: AppColor.inkMuted,
+                                            ),
+                                          ),
+                                          value: schedule.enabled,
+                                          onChanged: (val) => saveSchedule(
+                                            schedule.copyWith(enabled: val),
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: OutlinedButton.icon(
-                                          onPressed: !schedule.enabled
-                                              ? null
-                                              : () async {
-                                                  final picked =
-                                                      await showTimePicker(
-                                                    context: ctx,
-                                                    initialTime: TimeOfDay(
-                                                      hour: schedule.endHour,
-                                                      minute:
-                                                          schedule.endMinute,
-                                                    ),
-                                                  );
-                                                  if (picked != null) {
-                                                    await saveSchedule(
-                                                      schedule.copyWith(
-                                                        endHour: picked.hour,
-                                                        endMinute:
-                                                            picked.minute,
-                                                      ),
-                                                    );
-                                                  }
-                                                },
-                                          icon: const Icon(LucideIcons.sunset,
-                                              size: 16),
-                                          label: Text(
-                                            'End ${fmtTime(schedule.endHour, schedule.endMinute)}',
-                                          ),
+                                        const SizedBox(height: 12),
+                                        _sectionLabel('Working days'),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 8,
+                                          children: dayLabels.map((entry) {
+                                            final isOn = schedule.workDays
+                                                .contains(entry.$1);
+                                            return FilterChip(
+                                              label: Text(entry.$2),
+                                              selected: isOn,
+                                              onSelected: !schedule.enabled
+                                                  ? null
+                                                  : (selected) {
+                                                      final nextDays =
+                                                          Set<int>.from(schedule
+                                                              .workDays);
+                                                      if (selected) {
+                                                        nextDays.add(entry.$1);
+                                                      } else if (nextDays
+                                                              .length >
+                                                          1) {
+                                                        nextDays
+                                                            .remove(entry.$1);
+                                                      }
+                                                      saveSchedule(
+                                                          schedule.copyWith(
+                                                              workDays:
+                                                                  nextDays));
+                                                    },
+                                            );
+                                          }).toList(),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              );
+                                        const SizedBox(height: 16),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: OutlinedButton.icon(
+                                                onPressed: !schedule.enabled
+                                                    ? null
+                                                    : () async {
+                                                        final picked =
+                                                            await showTimePicker(
+                                                          context: ctx,
+                                                          initialTime:
+                                                              TimeOfDay(
+                                                            hour: schedule
+                                                                .startHour,
+                                                            minute: schedule
+                                                                .startMinute,
+                                                          ),
+                                                        );
+                                                        if (picked != null) {
+                                                          await saveSchedule(
+                                                            schedule.copyWith(
+                                                              startHour:
+                                                                  picked.hour,
+                                                              startMinute:
+                                                                  picked.minute,
+                                                            ),
+                                                          );
+                                                        }
+                                                      },
+                                                icon: const Icon(
+                                                    LucideIcons.sunrise,
+                                                    size: 16),
+                                                label: Text(
+                                                  'Start ${_time(schedule.startHour, schedule.startMinute)}',
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: OutlinedButton.icon(
+                                                onPressed: !schedule.enabled
+                                                    ? null
+                                                    : () async {
+                                                        final picked =
+                                                            await showTimePicker(
+                                                          context: ctx,
+                                                          initialTime:
+                                                              TimeOfDay(
+                                                            hour: schedule
+                                                                .endHour,
+                                                            minute: schedule
+                                                                .endMinute,
+                                                          ),
+                                                        );
+                                                        if (picked != null) {
+                                                          await saveSchedule(
+                                                            schedule.copyWith(
+                                                              endHour:
+                                                                  picked.hour,
+                                                              endMinute:
+                                                                  picked.minute,
+                                                            ),
+                                                          );
+                                                        }
+                                                      },
+                                                icon: const Icon(
+                                                    LucideIcons.sunset,
+                                                    size: 16),
+                                                label: Text(
+                                                  'End ${_time(schedule.endHour, schedule.endMinute)}',
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ]);
                             },
                           ),
                         ] else if (section == 'Sign in') ...[
@@ -365,67 +387,65 @@ class AccountSettingsSheet {
                             ),
                           ],
                         ] else ...[
-                          Text(
-                              'Manage the records stored on this device.',
+                          Text('Manage the records stored on this device.',
                               style: AppType.body
                                   .copyWith(color: AppColor.inkMuted)),
                           const SizedBox(height: 20),
-
-                          _buildLocalBackupTile(
-                              sheetCtx,
-                              appState,
-                              setSheetState,
-                              isExporting,
-                              (val) => isExporting = val),
-                          _settingsRow(
-                            icon: LucideIcons.upload,
-                            title: 'Restore backup file',
-                            subtitle:
-                                'Merge records, receipt images and pending drafts',
-                            onTap: () => LocalBackupService.restoreFromFile(
-                                sheetCtx, appState),
-                          ),
-                          const Divider(
-                              height: 1, indent: 40, color: AppColor.line),
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            minVerticalPadding: 16,
-                            leading: const Icon(LucideIcons.trash2,
-                                size: 22, color: AppColor.critical),
-                            title: Text(
-                                appState.isAuthenticated
-                                    ? 'Delete Account & All Data'
-                                    : 'Reset Local Data',
-                                style: AppType.cardTitle.copyWith(
-                                    fontWeight: FontWeight.w500,
-                                    color: AppColor.critical)),
-                            subtitle: Text(
-                                appState.isAuthenticated
-                                    ? 'Permanently erase your account and records.'
-                                    : 'Erase the records saved on this device.',
-                                style: AppType.body
-                                    .copyWith(color: AppColor.inkMuted)),
-                            trailing: const Icon(LucideIcons.chevronRight,
-                                size: 18, color: AppColor.inkSubtle),
-                            onTap: () {
-                              Navigator.of(sCtx).pop();
-                              if (appState.isAuthenticated) {
-                                _showDeleteAccountConfirmation(
-                                    context, appState);
-                              } else {
-                                _showResetLocalDataConfirmation(
-                                    context, appState);
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 10),
+                          PreferenceGroup(children: [
+                            _buildLocalBackupTile(
+                                sheetCtx,
+                                appState,
+                                setSheetState,
+                                isExporting,
+                                (val) => isExporting = val),
+                            _settingsRow(
+                              icon: LucideIcons.upload,
+                              title: 'Restore backup file',
+                              subtitle:
+                                  'Merge records, receipt images and pending drafts',
+                              onTap: () => LocalBackupService.restoreFromFile(
+                                  sheetCtx, appState),
+                            ),
+                          ]),
+                          const SizedBox(height: 20),
+                          PreferenceGroup(
+                              color: AppColor.criticalTint,
+                              children: [
+                                ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 14),
+                                  minVerticalPadding: 16,
+                                  leading: const Icon(LucideIcons.trash2,
+                                      size: 22, color: AppColor.critical),
+                                  title: Text(
+                                      appState.isAuthenticated
+                                          ? 'Delete Account & All Data'
+                                          : 'Reset Local Data',
+                                      style: AppType.cardTitle.copyWith(
+                                          fontWeight: FontWeight.w500,
+                                          color: AppColor.critical)),
+                                  subtitle: Text(
+                                      appState.isAuthenticated
+                                          ? 'Permanently erase your account and records.'
+                                          : 'Erase the records saved on this device.',
+                                      style: AppType.body
+                                          .copyWith(color: AppColor.inkMuted)),
+                                  trailing: const Icon(LucideIcons.chevronRight,
+                                      size: 18, color: AppColor.inkSubtle),
+                                  onTap: () {
+                                    Navigator.of(sCtx).pop();
+                                    if (appState.isAuthenticated) {
+                                      _showDeleteAccountConfirmation(
+                                          context, appState);
+                                    } else {
+                                      _showResetLocalDataConfirmation(
+                                          context, appState);
+                                    }
+                                  },
+                                ),
+                              ]),
                         ],
-                      ],
-                    ),
-                  ),
-                ),
-                ),
-              );
+                      ]));
             },
           ),
         );
@@ -465,8 +485,6 @@ class AccountSettingsSheet {
               children: [
                 Text(
                   title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: AppType.cardTitle,
                 ),
                 if (showEmailSubtitle) ...[
@@ -481,8 +499,6 @@ class AccountSettingsSheet {
                 const SizedBox(height: 4),
                 Text(
                   metaLine,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: AppType.navLabel.copyWith(
                     fontWeight: FontWeight.w500,
                     color: AppColor.inkSubtle,
@@ -505,8 +521,8 @@ class AccountSettingsSheet {
 
     return Container(
       decoration: BoxDecoration(
-        color: AppColor.surfaceMuted,
-        borderRadius: BorderRadius.circular(16),
+        color: AppColor.brandTint,
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: AppColor.hairline),
       ),
       child: onTap == null
@@ -820,12 +836,14 @@ class AccountSettingsSheet {
     );
   }
 
+  static String _time(int h, int m) =>
+      "${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}";
+
   static Widget _sectionLabel(String label) => Padding(
-        padding: const EdgeInsets.only(bottom: 4),
+        padding: const EdgeInsets.only(left: 6, bottom: 8),
         child: Text(label,
             style: AppType.secondary.copyWith(
-                fontWeight: FontWeight.w600,
-                color: AppColor.inkMuted)),
+                fontWeight: FontWeight.w600, color: AppColor.inkMuted)),
       );
 
   static Widget _settingsRow(
@@ -834,20 +852,23 @@ class AccountSettingsSheet {
           String? subtitle,
           required VoidCallback? onTap}) =>
       ListTile(
-        contentPadding: EdgeInsets.zero,
-        minLeadingWidth: 24,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+        minLeadingWidth: 36,
         minVerticalPadding: 12,
         minTileHeight: 56,
-        horizontalTitleGap: 16,
-        leading: Icon(icon, size: 22, color: AppColor.ink),
+        horizontalTitleGap: 12,
+        leading: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+                color: AppColor.brandTint,
+                borderRadius: BorderRadius.circular(12)),
+            child: Icon(icon, size: 19, color: AppColor.brand)),
         title: Text(title,
-            style: AppType.cardTitle.copyWith(
-                fontWeight: FontWeight.w500,
-                color: AppColor.ink)),
-        subtitle: subtitle == null
-            ? null
-            : Text(subtitle,
-                style: AppType.body.copyWith(color: AppColor.inkMuted)),
+            style: AppType.cardTitle
+                .copyWith(fontWeight: FontWeight.w500, color: AppColor.ink)),
+        subtitle:
+            subtitle == null ? null : Text(subtitle, style: AppType.secondary),
         trailing: const Icon(LucideIcons.chevronRight,
             size: 18, color: AppColor.inkSubtle),
         onTap: onTap,
@@ -1000,8 +1021,8 @@ class AccountSettingsSheet {
     Function(bool) setSigningIn,
   ) {
     if (appState.isAuthenticated) {
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('Cloud sync', style: AppType.cardTitle),
+      return PreferenceGroup(padding: const EdgeInsets.all(20), children: [
+        const Text('Cloud sync', style: AppType.section),
         const SizedBox(height: 8),
         Text(_syncSubtitle(appState, isSyncing),
             style: AppType.body.copyWith(color: AppColor.inkMuted)),
@@ -1046,8 +1067,15 @@ class AccountSettingsSheet {
       }
     }
 
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Text('Back up across devices', style: AppType.cardTitle),
+    return PreferenceGroup(padding: const EdgeInsets.all(20), children: [
+      const Align(
+          alignment: Alignment.centerLeft,
+          child: CircleAvatar(
+              radius: 24,
+              backgroundColor: AppColor.brandTint,
+              child: Icon(LucideIcons.cloud, color: AppColor.brand))),
+      const SizedBox(height: 16),
+      const Text('Back up across devices', style: AppType.section),
       const SizedBox(height: 8),
       Text(
           'Your records are saved on this device. Sign in to connect cloud backup.',
@@ -1113,7 +1141,6 @@ class AccountSettingsSheet {
     );
   }
 }
-
 
 class _ResetLocalDataSheetContent extends StatefulWidget {
   const _ResetLocalDataSheetContent({
@@ -1181,7 +1208,8 @@ class _ResetLocalDataSheetContentState
                   const SizedBox(height: 2),
                   Text(
                     'This permanently removes data on this device.',
-                    style: AppType.secondary.copyWith(color: AppColor.inkSubtle),
+                    style:
+                        AppType.secondary.copyWith(color: AppColor.inkSubtle),
                   ),
                 ],
               ),

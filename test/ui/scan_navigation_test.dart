@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiloclaim/data/models/vehicle.dart';
 import 'package:kiloclaim/ui/screens/home/widgets/scaffold_bottom_nav_bar.dart';
-import 'package:kiloclaim/ui/screens/dashboard/widgets/auto_tracking_status_pill.dart';
 import 'package:kiloclaim/ui/screens/home/widgets/trips_ledger_tab.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../support/main_menu_fixtures.dart' as fixtures;
@@ -68,8 +67,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: TripsLedgerTab(appState: state)));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(FilledButton, 'Add a trip'), findsOneWidget);
-    expect(find.byKey(const ValueKey('trips-auto-tracking-pill')), findsOneWidget);
-    expect(find.byType(AutoTrackingStatusPill), findsOneWidget);
+    expect(find.byKey(const ValueKey('trips-auto-tracking-pill')), findsNothing);
     expect(find.text('Live trip'), findsNothing);
     expect(find.byTooltip('Trip tools'), findsNothing);
     expect(tester.takeException(), isNull);

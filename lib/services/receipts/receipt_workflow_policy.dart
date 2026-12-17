@@ -1,5 +1,6 @@
 import '../../data/models/trip.dart';
 import '../../data/models/vehicle_expense.dart';
+import '../ocr/receipt_document_classifier.dart';
 import '../ocr/receipt_fallback_engine.dart';
 import '../ocr/receipt_intelligence_service.dart';
 import '../ocr/receipt_ocr_engine.dart';
@@ -32,6 +33,15 @@ class ReceiptWorkflowPolicy {
       blocks: blocks,
       spatialParsed: spatialParsed,
     );
+
+    final classification = const ReceiptDocumentClassifier().classify(
+      rawText: rawText,
+      parsedAmount: initial.amount,
+      parsedMerchant: initial.merchant,
+    );
+    if (!classification.isReceipt) {
+      return initial;
+    }
 
     final activeExpenses = existingExpenses
         .where((e) => !e.isDeleted)

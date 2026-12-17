@@ -27,13 +27,15 @@ class ScanReceiptNavButton extends StatelessWidget {
   final double dimension;
   final double radius;
   final double iconSize;
+  final double haloWidth;
 
   const ScanReceiptNavButton({
     super.key,
     required this.onTap,
-    this.dimension = 48,
-    this.radius = 24,
-    this.iconSize = AppIconSize.control,
+    this.dimension = 60,
+    this.radius = 30,
+    this.iconSize = 26,
+    this.haloWidth = 3.5,
   });
 
   @override
@@ -55,8 +57,26 @@ class ScanReceiptNavButton extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: AppColor.brand,
+            gradient: haloWidth > 0
+                ? const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [AppColor.brandBright, AppColor.brand],
+                  )
+                : null,
             borderRadius: borderRadius,
-            boxShadow: AppElevation.accentGlow(AppColor.brand),
+            border: haloWidth > 0
+                ? Border.all(color: AppColor.surface, width: haloWidth)
+                : null,
+            boxShadow: [
+              ...AppElevation.accentGlow(AppColor.brandBright),
+              if (haloWidth > 0)
+                const BoxShadow(
+                  color: AppColor.scrimMedium,
+                  blurRadius: 12,
+                  offset: Offset(0, 4),
+                ),
+            ],
           ),
           child: Material(
             color: Colors.transparent,
@@ -103,8 +123,9 @@ class ScaffoldBottomNavBar extends StatelessWidget {
     const destinations = MainDestination.values;
 
     return Material(
-      color: AppColor.surface,
+      color: AppColor.canvas,
       child: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(12, 4, 12, 8),
         top: false,
         child: Container(
           constraints: const BoxConstraints(
@@ -115,15 +136,15 @@ class ScaffoldBottomNavBar extends StatelessWidget {
             vertical: S.xs,
           ),
           decoration: const BoxDecoration(
-            color: AppColor.surface,
-            border: Border(top: BorderSide(color: AppColor.hairline)),
+            color: AppColor.surfaceNavy,
+            borderRadius: BorderRadius.all(Radius.circular(30)),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(child: _destination(context, destinations[0], 0)),
               Expanded(child: _destination(context, destinations[1], 1)),
-              Expanded(child: _captureAction()),
+              _captureAction(),
               Expanded(child: _destination(context, destinations[2], 2)),
               Expanded(child: _destination(context, destinations[3], 3)),
             ],
@@ -136,7 +157,7 @@ class ScaffoldBottomNavBar extends StatelessWidget {
   Widget _destination(
       BuildContext context, MainDestination destination, int index) {
     final selected = currentIndex == index;
-    final foreground = selected ? AppColor.brand : AppColor.inkMuted;
+    final foreground = selected ? AppColor.onNavy : AppColor.onNavyMuted;
     final duration = AppMotion.respecting(context, AppMotion.state);
 
     return Semantics(
@@ -148,7 +169,8 @@ class ScaffoldBottomNavBar extends StatelessWidget {
           onTabSelected(index);
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: S.xxs, vertical: S.xs),
+          padding:
+              const EdgeInsets.symmetric(horizontal: S.xxs, vertical: S.xs),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
@@ -164,15 +186,15 @@ class ScaffoldBottomNavBar extends StatelessWidget {
                     height: 30,
                     decoration: BoxDecoration(
                       color: selected
-                          ? AppColor.brandTint
+                          ? AppColor.brandTintStrong
                           : Colors.transparent,
                       borderRadius: R.chipR,
                     ),
                     child: Center(
                       child: Icon(
                         destination.icon,
-                        size: 22,
-                        color: foreground,
+                        size: 21,
+                        color: selected ? AppColor.brand : foreground,
                       ),
                     ),
                   ),
@@ -186,7 +208,8 @@ class ScaffoldBottomNavBar extends StatelessWidget {
                   curve: AppMotion.pressIn,
                   style: AppType.navLabel.copyWith(
                     color: foreground,
-                    fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+                    fontFamily:
+                        Theme.of(context).textTheme.bodyMedium?.fontFamily,
                   ),
                   child: Text(
                     destination.label,
@@ -204,10 +227,8 @@ class ScaffoldBottomNavBar extends StatelessWidget {
     );
   }
 
-  Widget _captureAction() {
-    return Center(
+  Widget _captureAction() => Center(
       heightFactor: 1,
-      child: ScanReceiptNavButton(onTap: onCenterActionTap),
-    );
-  }
+      child: ScanReceiptNavButton(
+          onTap: onCenterActionTap, dimension: 50, radius: 17, haloWidth: 0));
 }

@@ -26,6 +26,40 @@ Position createMockFix({
 
 void main() {
   group('Trip Stitching Buffer & Passenger Disambiguation Tests', () {
+    test('Keeps reviewed, differently allocated and late legs separate', () {
+      final first = Trip(
+        id: 'first',
+        vehicleId: 'v',
+        date: DateTime(2026, 11, 13, 8),
+        purpose: 'Customer repair',
+        distanceKm: 5,
+        startOdometer: 100,
+        endOdometer: 105,
+      );
+      final next = first.copyWith(
+        id: 'next',
+        date: first.date.add(const Duration(minutes: 3)),
+        startOdometer: 105,
+        endOdometer: 110,
+      );
+      for (final leg in [
+        next.copyWith(classification: TripClassification.unclassified),
+        next.copyWith(taxMethod: TaxMethod.logbook),
+        next.copyWith(jobId: 'different'),
+        next.copyWith(date: first.date.add(const Duration(seconds: 301))),
+        next,
+      ]) {
+        final state = AppState();
+        state.recordTrip(identical(leg, next)
+            ? first.copyWith(review: {'businessKm': 3.0})
+            : first);
+        state.handleFinalizedAutonomousTrip(leg);
+        expect(state.trips, hasLength(2));
+        expect(state.trips.firstWhere((t) => t.id == 'first').distanceKm, 5);
+        state.dispose();
+      }
+    });
+
     test('Stitches consecutive trips starting within 5 minutes into a single unbroken trip', () async {
       final appState = AppState();
       final vehicle = Vehicle(

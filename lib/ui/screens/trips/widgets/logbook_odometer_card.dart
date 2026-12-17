@@ -2,7 +2,7 @@ import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_color.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/theme/app_space.dart';
-import '../../logbook/widgets/logbook_design.dart';
+import '../../../widgets/trip_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../state/app_state.dart';
@@ -59,7 +59,8 @@ class LogbookOdometerCard extends StatelessWidget {
             const SizedBox(height: 12),
             TextField(
               controller: controller,
-              keyboardType: TextInputType.number,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
               autofocus: true,
               style: AppType.section.copyWith(
                 fontWeight: FontWeight.w700,
@@ -113,36 +114,42 @@ class LogbookOdometerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LogbookPanel(
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Odometer', style: AppType.section),
-        TextButton.icon(
-            onPressed: () => _showEditOdoDialog(context),
-            style: TextButton.styleFrom(
-                foregroundColor: AppColor.ink, minimumSize: const Size(48, 48)),
-            icon: const Icon(AppIcons.edit, size: AppIconSize.inline),
-            label: const Text('Edit start')),
-      ]),
-      const SizedBox(height: S.md),
-      _reading('Start', startOdometer),
-      const Divider(height: S.xxl, color: AppColor.hairline),
-      _reading('End', endOdometer),
-      TextButton(
-          onPressed: () => _showEditOdoDialog(context, end: true),
-          child: const Text('Edit end')),
-      const SizedBox(height: S.lg),
+    return TripPanel(children: [
+      const Text('Odometer', style: AppType.cardTitle),
+      const SizedBox(height: S.sm),
+      Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            for (final end in [false, true])
+              InkWell(
+                  onTap: () => _showEditOdoDialog(context, end: end),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(mainAxisSize: MainAxisSize.min, children: [
+                              Flexible(
+                                  child: Text(end ? 'Edit end' : 'Edit start',
+                                      style: AppType.secondary)),
+                              const SizedBox(width: 6),
+                              const Icon(AppIcons.edit,
+                                  size: 14, color: tripInk)
+                            ]),
+                            const SizedBox(height: 4),
+                            Text(
+                                '${(end ? endOdometer : startOdometer).toStringAsFixed(1)} km',
+                                style: AppType.bodyStrong
+                                    .copyWith(fontFeatures: AppType.tabular))
+                          ])))
+          ]),
+      const SizedBox(height: S.sm),
       const Text(
-          'Check both readings against your dashboard. The suggested end uses the start reading plus distance.',
-          style: AppType.secondary),
-    ]));
+          'Check both readings against your dashboard. The end reading is calculated from distance.',
+          style: AppType.secondary)
+    ]);
   }
-
-  Widget _reading(String label, double value) =>
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: AppType.secondary),
-        const SizedBox(height: S.xs),
-        Text('${value.toStringAsFixed(1)} km', style: AppType.cardNumeric),
-      ]);
 }

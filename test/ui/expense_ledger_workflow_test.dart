@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kiloclaim/ui/widgets/ledger_week_strip.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:kiloclaim/data/models/trip.dart';
@@ -48,10 +49,19 @@ void main() {
         child: MaterialApp(
             home:
                 EvidenceExpensesScreen(onOpenPack: () => packOpened = true))));
+    expect(find.byType(LedgerWeekStrip), findsNothing);
+    await t.tap(find.byTooltip('Filter by date'));
+    await t.pumpAndSettle();
+    expect(find.byType(LedgerWeekStrip), findsOneWidget);
+    await t.tap(find.byTooltip('Filter by date'));
+    await t.pumpAndSettle();
+    expect(find.byType(LedgerWeekStrip), findsNothing);
     expect(find.text('1 expense needs review'), findsOneWidget);
     expect(find.text('2 expenses'), findsOneWidget);
-    expect(find.text('Total shown · \$35.00'), findsOneWidget);
+    expect(find.text('\$35.00'), findsOneWidget);
     expect(find.text('Linked trip · Depot → Work site'), findsOneWidget);
+    expect(find.text('1 linked'), findsOneWidget);
+    expect(find.text('0/2 receipts'), findsOneWidget);
     expect(find.text('Timber shop'), findsOneWidget);
     final review = find.text('Review expense');
     await t.ensureVisible(review);
@@ -70,6 +80,7 @@ void main() {
     await t.tap(pack);
     expect(packOpened, isTrue);
 
+    await t.ensureVisible(find.byTooltip('Filter and sort expenses'));
     await t.tap(find.byTooltip('Filter and sort expenses'));
     await t.pumpAndSettle();
     await t.tap(find.text('Only expenses with receipts'));

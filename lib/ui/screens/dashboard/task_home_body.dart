@@ -1,3 +1,4 @@
+import '../trips/trip_save.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -26,7 +27,7 @@ import '../../widgets/app_bottom_sheet.dart';
 import '../audit/ato_audit_shield_sheet.dart';
 import '../auth/sign_in_screen.dart';
 import '../evidence/evidence_review_screen.dart';
-import '../expenses/scan_receipt_screen.dart';
+import '../expenses/receipt_capture_coordinator.dart';
 import '../home/widgets/quick_capture_bottom_sheet.dart';
 import '../home/widgets/scaffold_bottom_nav_bar.dart';
 import '../logbook/logbook_progress_screen.dart';
@@ -496,6 +497,21 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
                       : null,
                 ),
                 if (vehicle != null &&
+                    (pendingPassive.isNotEmpty ||
+                        appState.buildAuditShieldSnapshot().slaReport.pendingWithin7DaysCount >
+                            0 ||
+                        appState.buildAuditShieldSnapshot().slaReport.breachedCount >
+                            0)) ...[
+                  const SizedBox(height: S.lg),
+                  _buildSlaAndPassiveActionCard(
+                    context: context,
+                    pendingPassive: pendingPassive,
+                    slaPending: appState.buildAuditShieldSnapshot().slaReport.pendingWithin7DaysCount,
+                    breachedCount: appState.buildAuditShieldSnapshot().slaReport.breachedCount,
+                    forensicReport: forensicReport,
+                  ),
+                ],
+                if (vehicle != null &&
                     (isLogbook ||
                         (report.hasRecords &&
                             habitState.nextStep.kind !=
@@ -641,15 +657,16 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
                   appState.getVehicleCurrentOdometer(vehicle.id),
               initialPurpose: candidate.suggestedPurpose,
               initialDepartureTime: candidate.receiptTimestamp,
-              onSave: (trip) {
-                appState.recordTrip(trip);
+              onSave: (trip) async {
+                if (!await saveTripFromUi(sheetContext, appState, trip) ||
+                    !sheetContext.mounted) { return; }
                 Navigator.of(sheetContext).pop();
               },
             ),
           );
         }
       case HabitActionKind.missedReceipt:
-        ScanReceiptScreen.show(context, appState, stayOnCancel: true);
+        ReceiptCaptureCoordinator.openCamera(context, appState);
       case HabitActionKind.allClear:
         break;
     }
@@ -674,6 +691,81 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
     );
   }
 
+  Widget _buildSlaAndPassiveActionCard({
+    required BuildContext context,
+    required List<PassiveTripCandidate> pendingPassive,
+    required int slaPending,
+    required int breachedCount,
+    required ForensicAuditReport? forensicReport,
+  }) {
+    final hasPassive = pendingPassive.isNotEmpty;
+    final hasBreached = breachedCount > 0;
+
+    final String title;
+    final String subtitle;
+    if (hasPassive) {
+      title =
+          '${pendingPassive.length} trip${pendingPassive.length == 1 ? '' : 's'} ready to confirm';
+      subtitle = slaPending > 0 || hasBreached
+          ? 'Confirm before the 7-day ATO contemporaneous window closes.'
+          : '1-tap swipe to lock in your deduction.';
+    } else if (hasBreached) {
+      title =
+          '$breachedCount trip${breachedCount == 1 ? '' : 's'} past 7-day ATO SLA';
+      subtitle = 'Review driving record checks to protect your audit shield.';
+    } else {
+      title =
+          '$slaPending trip${slaPending == 1 ? '' : 's'} approaching 7-day ATO SLA';
+      subtitle = 'Confirm within 7 days to keep your logbook contemporaneous.';
+    }
+
+    return Container(
+      key: const ValueKey('home-sla-passive-action-card'),
+      padding: const EdgeInsets.all(S.lg),
+      decoration: BoxDecoration(
+        color: AppColor.surface,
+        borderRadius: R.cardR,
+        border: Border.all(
+          color: hasBreached ? AppColor.brand : AppColor.line,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            hasBreached ? LucideIcons.triangleAlert : LucideIcons.clock,
+            color: AppColor.brand,
+            size: 20,
+          ),
+          const SizedBox(width: S.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: AppType.titleSmall),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: AppType.body.copyWith(color: AppColor.inkSubtle),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: S.md),
+          FilledButton.tonal(
+            onPressed: () {
+              if (hasPassive) {
+                _openPassiveSwipeReview(context, pendingPassive);
+              } else if (forensicReport != null) {
+                _openAuditShield(context, forensicReport);
+              }
+            },
+            child: Text(hasPassive ? 'Review' : 'Check'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _openPassiveSwipeReview(
     BuildContext context,
     List<PassiveTripCandidate> pendingPassive,
@@ -684,7 +776,7 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
       MaterialPageRoute<void>(
         builder: (_) => WeeklySwipeReviewScreen(
           candidates: pendingPassive,
-          onApprove: (candidate, classification) {
+          onApprove: (candidate, classification) async {
             if (widget.onApprovePassiveCandidate != null) {
               widget.onApprovePassiveCandidate!(candidate, classification);
             } else {
@@ -693,7 +785,9 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
                 classification: classification,
                 vehicleId: vehicleId,
               );
-              appState.recordTrip(result.trip);
+              if (!await saveTripFromUi(context, appState, result.trip)) {
+                throw StateError("Trip was not saved");
+              }
             }
           },
           onDismiss: (candidate) {

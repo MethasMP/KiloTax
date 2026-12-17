@@ -11,6 +11,7 @@ import 'core/theme/app_motion.dart';
 import 'core/theme/app_theme.dart';
 import 'state/app_state.dart';
 import 'ui/screens/launch/launch_splash_screen.dart';
+import 'ui/screens/launch/launch_reveal.dart';
 import 'ui/screens/onboarding/onboarding_flow_screen.dart';
 import 'ui/screens/home/main_scaffold_screen.dart';
 
@@ -109,7 +110,14 @@ class _KiloClaimAppState extends State<KiloClaimApp> {
             builder: (context, appState, _) => _resolveRootScreen(appState),
           );
 
-    if (!widget.showLaunchSplash) return child;
+    if (!widget.showLaunchSplash) {
+      if (kIsWeb ||
+          (defaultTargetPlatform != TargetPlatform.android &&
+              defaultTargetPlatform != TargetPlatform.iOS)) {
+        return child;
+      }
+      return LaunchReveal(child: child);
+    }
 
     return AnimatedSwitcher(
       duration: AppMotion.respecting(context, AppMotion.enter),

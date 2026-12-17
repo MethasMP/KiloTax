@@ -8,6 +8,38 @@ const orange = '#E74716', ink = '#351329';
 const planes = `<path d="M43 9Q43 5 48 7L103 27Q109 29 109 35V91L87 99V47L43 31Z"/><path d="M26 40Q26 36 31 38L76 54Q81 56 81 61V106L59 114V73L26 61Z"/><path d="M9 71Q9 67 14 69L48 81Q53 83 53 88V121L13 106Q9 104 9 100Z"/>`;
 const svg = (body, size=128) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 128 128">${body}</svg>`;
 const mark = color => `<g fill="${color}">${planes}</g>`;
+// Keep the entire lockup inside Android 12's 192dp circular safe area.
+async function buildLaunch() {
+  const colors = ['#A92D13', '#E74716', '#FF713A'];
+  const paths = [...planes.matchAll(/d="([^"]+)"/g)].map(m => m[1]);
+  // Optical centre of the folded mark is (59,64) in the source SVG.
+  const artwork = paths.map((d,i) => `<path fill="${colors[i]}" d="${d}"/>`).join('');
+  for (const scale of [1, 2, 3]) {
+    const size = 192 * scale;
+    const image = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 192 192"><g transform="translate(51.75 48) scale(.75)">${artwork}</g></svg>`;
+    const suffix = scale === 1 ? '' : `@${scale}x`;
+    await sharp(Buffer.from(image)).png().toFile(
+      `ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage${suffix}.png`);
+  }
+  for (const size of [192, 288]) {
+    const inset = (size - 192) / 2;
+    const vectors = paths.map((d,i) =>
+      `<path android:fillColor="${colors[i]}" android:pathData="${d}"/>`).join('\n        ');
+    const suffix = inset ? '_system' : '';
+    fs.writeFileSync(`android/app/src/main/res/drawable/folio_splash${suffix}.xml`,
+      `<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="${size}dp" android:height="${size}dp"
+    android:viewportWidth="${size}" android:viewportHeight="${size}">
+    <group android:translateX="${inset+51.75}" android:translateY="${inset+48}" android:scaleX="0.75" android:scaleY="0.75">
+        ${vectors}
+    </group>
+</vector>\n`);
+  }
+}
+if (process.argv.includes('--launch-only')) {
+  buildLaunch();
+  return;
+}
 const master = svg(`<rect width="128" height="128" fill="${orange}"/><g transform="translate(18 12) scale(.76)">${mark('#FFFFFF')}</g>`,1024);
 const files = {'folio-mark.svg':svg(mark(orange)), 'folio-mono.svg':svg(mark(ink)), 'folio-app-icon.svg':master};
 for(const [name,data] of Object.entries(files)) fs.writeFileSync(path.join(out,name),data);
@@ -21,16 +53,8 @@ for(const [name,data] of Object.entries(files)) fs.writeFileSync(path.join(out,n
    const tile=svg(`<rect width="128" height="128" rx="28" fill="${orange}"/><g transform="translate(18 12) scale(.76)">${mark('#FFFFFF')}</g>`,1024);
    await sharp(Buffer.from(tile)).resize(size,size).png().toFile(`android/app/src/main/res/mipmap-${density}/ic_launcher.png`);
  }
- // Native launch artwork uses a transparent mark on the app's warm canvas.
- const launchDir='ios/Runner/Assets.xcassets/LaunchImage.imageset';
- for(const scale of [1,2,3]) {
-   const filename=scale===1?'LaunchImage.png':`LaunchImage@${scale}x.png`;
-   await sharp(Buffer.from(svg(mark(orange),80*scale))).png().toFile(path.join(launchDir,filename));
- }
+ await buildLaunch();
  const androidPaths=[...planes.matchAll(/d="([^"]+)"/g)].map(m=>`<path android:fillColor="${orange}" android:pathData="${m[1]}"/>`).join('');
- fs.writeFileSync('android/app/src/main/res/drawable/folio_splash.xml',`<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="80dp" android:height="80dp" android:viewportWidth="128" android:viewportHeight="128">${androidPaths}</vector>`);
- // Android 12 masks the central two-thirds of its splash icon.
- fs.writeFileSync('android/app/src/main/res/drawable/folio_splash_system.xml',`<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="288dp" android:height="288dp" android:viewportWidth="384" android:viewportHeight="384"><group android:translateX="128" android:translateY="128">${androidPaths}</group></vector>`);
  const whitePaths=androidPaths.replaceAll(orange,'#FFFFFF');
  fs.writeFileSync('android/app/src/main/res/drawable/ic_stat_kiloclaim.xml',`<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="128" android:viewportHeight="128">${whitePaths}</vector>`);
  fs.writeFileSync('android/app/src/main/res/drawable/folio_launcher_foreground.xml',`<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="192" android:viewportHeight="192"><group android:translateX="32" android:translateY="32">${whitePaths}</group></vector>`);

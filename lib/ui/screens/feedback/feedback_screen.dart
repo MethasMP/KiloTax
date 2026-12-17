@@ -142,7 +142,10 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Send feedback')),
+        appBar: AppBar(
+            backgroundColor: AppColor.canvas,
+            centerTitle: false,
+            title: const Text('Send feedback', style: AppType.title)),
         backgroundColor: AppColor.canvas,
         body: _loading
             ? const Center(child: CircularProgressIndicator())
@@ -154,14 +157,24 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text(
-                        'Tell us what got in the way',
-                        style: AppType.metricSmall,
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Save a draft on this device or preview your feedback before sharing. The app shares only the feedback you enter.',
-                      ),
+                      Container(
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                              color: AppColor.brandTint,
+                              borderRadius: BorderRadius.circular(22)),
+                          child: const Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(Icons.chat_bubble_outline_rounded,
+                                    color: AppColor.brand),
+                                SizedBox(height: 12),
+                                Text('Tell us what got in the way',
+                                    style: AppType.section),
+                                SizedBox(height: 6),
+                                Text(
+                                    'Save a draft on this device or preview your feedback before sharing. The app shares only the feedback you enter.',
+                                    style: AppType.secondary),
+                              ])),
                       const SizedBox(height: 24),
                       const Text('What was difficult?'),
                       const SizedBox(height: 8),

@@ -12,7 +12,9 @@ import '../../../core/theme/app_typography.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../data/models/vehicle_expense.dart';
 import '../../../services/ocr/receipt_audit_service.dart';
+import '../../../services/ocr/receipt_document_classifier.dart';
 import '../../../services/ocr/receipt_ocr_engine.dart';
+import '../../../services/ocr/thermal_receipt_image_preprocessor.dart';
 import '../../../services/receipts/receipt_document_integrity.dart';
 import '../../../services/receipts/receipt_inbox_service.dart';
 import '../../../services/receipts/receipt_pdf_import_service.dart';
@@ -20,7 +22,7 @@ import '../../../services/receipts/receipt_workflow_policy.dart';
 import '../../../state/app_state.dart';
 import '../../widgets/app_toast.dart';
 import '../../widgets/layout/adaptive_action_page.dart';
-import '../../widgets/ledger_summary.dart';
+import 'widgets/expense_landscape.dart';
 import '../../widgets/tactile_primary_button.dart';
 import 'expense_detail_screen.dart';
 import 'widgets/receipt_inbox_draft_card.dart';
@@ -30,12 +32,14 @@ class ReceiptInboxScreen extends StatefulWidget {
   final List<String> imagePaths;
   final ReceiptInboxService? inbox;
   final ReceiptOcrEngine? engine;
+  final ThermalReceiptImagePreprocessor? preprocessor;
   const ReceiptInboxScreen(
       {super.key,
       required this.appState,
       this.imagePaths = const [],
       this.inbox,
-      this.engine});
+      this.engine,
+      this.preprocessor});
   @override
   State<ReceiptInboxScreen> createState() => _ReceiptInboxScreenState();
 }
@@ -66,6 +70,8 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
     if (!d.processed) return d.issues;
     final confidence = d.expense.receiptAudit?.ocrConfidence;
     return {
+      if (d.suspectedNonReceipt && !d.extractionReviewed)
+        'This photo may not be a receipt — verify details or discard',
       ..._policy.reviewIssues(d.expense,
           purchaseDateUnknown: _unknownDate(d),
           extractionReviewed: d.extractionReviewed,
@@ -167,11 +173,42 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
           final texts = <String>[], blocks = <Map<String, dynamic>>[];
           final rawBlocks = <ReceiptOcrBlock>[];
           ReceiptOcrExtraction? extraction;
-          final paths = original.pagePaths.isEmpty
-              ? [original.expense.receiptPath!]
-              : original.pagePaths;
+          final rawReceiptPath = original.expense.receiptPath?.trim();
+          final paths = original.pagePaths.isNotEmpty
+              ? original.pagePaths
+              : (rawReceiptPath != null && rawReceiptPath.isNotEmpty
+                  ? [rawReceiptPath]
+                  : <String>[]);
+          if (paths.isEmpty) {
+            throw StateError('Receipt image path is missing.');
+          }
+          final preprocessor =
+              widget.preprocessor ?? const ThermalReceiptImagePreprocessor();
           for (var page = 0; page < paths.length; page++) {
-            extraction = await engine.recognizeFile(paths[page]);
+            final pagePath = paths[page];
+            final enhancedPath = '${pagePath}_enhanced.jpg';
+            String? enhancedTempPath;
+            try {
+              final preprocessed = await preprocessor.preprocessReceipt(
+                inputPath: pagePath,
+                outputPath: enhancedPath,
+              );
+              final targetPath = preprocessed.enhancedPath;
+              if (targetPath != pagePath) {
+                enhancedTempPath = targetPath;
+              }
+              extraction = await engine.recognizeFile(targetPath);
+            } finally {
+              for (final candidate in {enhancedPath, enhancedTempPath}) {
+                if (candidate == null || candidate == pagePath) continue;
+                try {
+                  final tempFile = File(candidate);
+                  if (await tempFile.exists()) {
+                    await tempFile.delete();
+                  }
+                } catch (_) {}
+              }
+            }
             _checkAccount();
             texts.add(extraction.text);
             rawBlocks.addAll(extraction.blocks);
@@ -182,12 +219,18 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
                   'score': b.score
                 }));
           }
+          final combinedText = texts.join('\n\n');
           final ocr = _policy.analyseWithContext(
-            texts.join('\n\n'),
+            combinedText,
             blocks: rawBlocks,
             fallbackDate: original.capturedAt,
             trips: widget.appState.trips,
             existingExpenses: widget.appState.expenses,
+          );
+          final classification = const ReceiptDocumentClassifier().classify(
+            rawText: combinedText,
+            parsedAmount: ocr.amount,
+            parsedMerchant: ocr.merchant,
           );
           final pageHashes = await ReceiptDocumentIntegrity.inspect(paths);
           final audit = await const ReceiptAuditService().create(
@@ -237,6 +280,7 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
               extractionReviewed: false,
               duplicateReviewed: false,
               groupingReviewed: paths.length == 1,
+              suspectedNonReceipt: !classification.isReceipt,
               issues: ocr.dateNeedsReview ? ['Choose purchase date'] : []);
           result = result.copyWith(issues: _issues(result));
         } catch (e) {
@@ -285,9 +329,13 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
                 }
                 var edited = updated;
                 final editedPages = updated.receiptPath != e.receiptPath
-                    ? [updated.receiptPath!, ...current.pagePaths.skip(1)]
+                    ? (updated.receiptPath != null &&
+                            updated.receiptPath!.trim().isNotEmpty
+                        ? [updated.receiptPath!, ...current.pagePaths.skip(1)]
+                        : <String>[])
                     : current.pagePaths;
-                if (updated.receiptPath != e.receiptPath) {
+                if (updated.receiptPath != e.receiptPath &&
+                    editedPages.isNotEmpty) {
                   final hashes =
                       await ReceiptDocumentIntegrity.inspect(editedPages);
                   _checkAccount();
@@ -317,6 +365,7 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
                     extractionReviewed: true,
                     duplicateReviewed: false,
                     groupingReviewed: true,
+                    suspectedNonReceipt: false,
                     state: ReceiptDraftState.needsReview);
                 final next = _drafts
                     .map((d) => d.documentId == current.documentId
@@ -402,6 +451,7 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
     try {
       await _store!.splitDocument(draft.documentId);
       _drafts = _store!.load().toList();
+      if (mounted) await _readPending();
     } catch (e) {
       _error = '$e';
     }
@@ -472,7 +522,7 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
                 e.vaultReason ?? (cpk ? 'cents_per_km_running_cost' : null));
         if (_store!.database != null) await _store!.stageCommit(approved);
         _checkAccount();
-        await widget.appState.saveWorkflowReceipt(approved);
+        await widget.appState.saveWorkflowReceipt(approved, triggerSync: false);
         if (_store!.database != null) {
           await _store!.completeCommit(e.id);
           _drafts = _store!.load().toList();
@@ -482,6 +532,17 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
               .toList());
         }
         _selected.remove(e.id);
+      }
+      widget.appState.triggerBackgroundSync();
+      if (mounted && chosen.isNotEmpty) {
+        if (_drafts.isEmpty && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop(true);
+        }
+        AppToast.show(
+          context,
+          'Saved ${chosen.length} receipt${chosen.length == 1 ? '' : 's'}',
+          isError: false,
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -581,7 +642,11 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
     if (tripId == null) return null;
     final trip = widget.appState.trips.where((t) => t.id == tripId).firstOrNull;
     if (trip == null) return 'Linked to work trip';
-    return 'Trip · ${trip.distanceKm.toStringAsFixed(1)} km';
+    final job = trip.jobReference?.trim() ?? '';
+    return [
+      if (trip.shareRoute && job.isNotEmpty) job else 'Trip',
+      '${trip.distanceKm.toStringAsFixed(1)} km'
+    ].join(' · ');
   }
 
   Widget _buildDraftCardWithActions(
@@ -623,6 +688,10 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
             onRetry: draft.state == ReceiptDraftState.failed && !_busy
                 ? () => _readPending(documentId: draft.documentId)
                 : null,
+            onDiscard:
+                draft.suspectedNonReceipt && !draft.extractionReviewed && !_busy
+                    ? () => _remove(draft)
+                    : null,
             linkedTripLabel: _linkedTripLabelFor(draft),
           ),
           const SizedBox(height: S.xs),
@@ -645,7 +714,8 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
                   label: const Text('Read again'),
                 ),
               FilterChip(
-                label: Text(isCombining ? 'Selected to combine' : 'Combine page'),
+                label:
+                    Text(isCombining ? 'Selected to combine' : 'Combine page'),
                 selected: isCombining,
                 onSelected: _busy
                     ? null
@@ -720,6 +790,20 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            ExpenseLandscape(inbox: true, caption: 'Receipt inbox', values: [
+              '${_drafts.length} ${_drafts.length == 1 ? 'draft' : 'drafts'}'
+            ], stats: [
+              (Icons.task_alt, '${readyDrafts.length} ready'),
+              (
+                Icons.edit_note,
+                '${needsReviewDrafts.length} ${needsReviewDrafts.length == 1 ? 'needs' : 'need'} review'
+              ),
+            ]),
+            const SizedBox(height: S.md),
+            const Text(
+                'Check the supplier, items, amount, currency, purchase and issue dates. Record the work purpose and work share. Combine photos of the same receipt before saving.',
+                style: AppType.secondary),
+            const SizedBox(height: S.md),
             AnimatedOpacity(
               opacity: showProcessingPill ? 1.0 : 0.0,
               duration: AppMotion.respecting(context, AppMotion.state),
@@ -803,18 +887,6 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
               ),
             ),
             const SizedBox(height: S.md),
-            LedgerSummary(
-              icon: Icons.inbox_outlined,
-              heading: const Text('Receipt inbox'),
-              metrics: [
-                '${_drafts.length} drafts · ${readyDrafts.length} ready · ${needsReviewDrafts.length} need review'
-              ],
-            ),
-            const SizedBox(height: S.sm),
-            const Text(
-              'Check the date, total, currency and work items. Combine photos of the same receipt before saving.',
-              style: AppType.secondary,
-            ),
             if (_error != null) ...[
               const SizedBox(height: S.md),
               Container(
@@ -874,7 +946,8 @@ class _ReceiptInboxScreenState extends State<ReceiptInboxScreen> {
                         if (selected.length == readyDrafts.length) {
                           _selected.clear();
                         } else {
-                          _selected.addAll(readyDrafts.map((d) => d.expense.id));
+                          _selected
+                              .addAll(readyDrafts.map((d) => d.expense.id));
                         }
                       }),
                       child: Text(

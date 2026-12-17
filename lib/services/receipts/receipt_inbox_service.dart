@@ -30,6 +30,7 @@ class ReceiptDraft {
   final bool extractionReviewed;
   final bool duplicateReviewed;
   final bool groupingReviewed;
+  final bool suspectedNonReceipt;
   ReceiptDraft(this.expense,
       {this.processed = false,
       this.issues = const [],
@@ -46,7 +47,8 @@ class ReceiptDraft {
       this.groupedDocuments = const [],
       this.extractionReviewed = false,
       this.duplicateReviewed = false,
-      this.groupingReviewed = false})
+      this.groupingReviewed = false,
+      this.suspectedNonReceipt = false})
       : pagePaths = pagePaths ??
             (expense.receiptPath == null ? const [] : [expense.receiptPath!]),
         documentId = documentId ?? expense.id,
@@ -66,7 +68,8 @@ class ReceiptDraft {
           String? error,
           bool? extractionReviewed,
           bool? duplicateReviewed,
-          bool? groupingReviewed}) =>
+          bool? groupingReviewed,
+          bool? suspectedNonReceipt}) =>
       ReceiptDraft(expense ?? this.expense,
           processed: processed ?? this.processed,
           issues: issues ?? this.issues,
@@ -85,7 +88,9 @@ class ReceiptDraft {
           groupedDocuments: groupedDocuments,
           extractionReviewed: extractionReviewed ?? this.extractionReviewed,
           duplicateReviewed: duplicateReviewed ?? this.duplicateReviewed,
-          groupingReviewed: groupingReviewed ?? this.groupingReviewed);
+          groupingReviewed: groupingReviewed ?? this.groupingReviewed,
+          suspectedNonReceipt:
+              suspectedNonReceipt ?? this.suspectedNonReceipt);
   Map<String, dynamic> toJson() => {
         'expense': expense.toJson(),
         'processed': processed,
@@ -103,6 +108,7 @@ class ReceiptDraft {
         'extractionReviewed': extractionReviewed,
         'duplicateReviewed': duplicateReviewed,
         'groupingReviewed': groupingReviewed,
+        'suspectedNonReceipt': suspectedNonReceipt,
         'error': error
       };
   factory ReceiptDraft.fromJson(Map<String, dynamic> j) => ReceiptDraft(
@@ -129,7 +135,8 @@ class ReceiptDraft {
           .toList(),
       extractionReviewed: j['extractionReviewed'] == true,
       duplicateReviewed: j['duplicateReviewed'] == true,
-      groupingReviewed: j['groupingReviewed'] == true);
+      groupingReviewed: j['groupingReviewed'] == true,
+      suspectedNonReceipt: j['suspectedNonReceipt'] == true);
 }
 
 class ReceiptInboxService {
@@ -230,7 +237,8 @@ class ReceiptInboxService {
           groupedDocuments: d.groupedDocuments,
           extractionReviewed: d.extractionReviewed,
           duplicateReviewed: d.duplicateReviewed,
-          groupingReviewed: d.groupingReviewed));
+          groupingReviewed: d.groupingReviewed,
+          suspectedNonReceipt: d.suspectedNonReceipt));
     }
     if (database != null) {
       await database!.replace(scope, next.map((d) => d.toJson()).toList(),

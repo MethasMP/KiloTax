@@ -19,6 +19,7 @@ class ReceiptInboxDraftCard extends StatelessWidget {
   final VoidCallback? onTap;
   final ValueChanged<bool?>? onSelectionChanged;
   final VoidCallback? onRetry;
+  final VoidCallback? onDiscard;
   final String? linkedTripLabel;
   final String? atoAbrLabel;
 
@@ -30,6 +31,7 @@ class ReceiptInboxDraftCard extends StatelessWidget {
     this.onTap,
     this.onSelectionChanged,
     this.onRetry,
+    this.onDiscard,
     this.linkedTripLabel,
     this.atoAbrLabel,
   });
@@ -50,27 +52,42 @@ class ReceiptInboxDraftCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final expense = draft.expense;
     final isFailed = draft.state == ReceiptDraftState.failed;
+    final isNonReceipt =
+        !isFailed && draft.suspectedNonReceipt && !draft.extractionReviewed;
     final isReady = !isFailed &&
+        !isNonReceipt &&
         draft.state == ReceiptDraftState.ready &&
         draft.issues.isEmpty;
     final merchant = (expense.supplier ?? '').trim().isNotEmpty
         ? expense.supplier!.trim()
-        : (isFailed ? 'Unreadable receipt' : 'Unknown merchant');
+        : (isFailed
+            ? 'Unreadable receipt'
+            : isNonReceipt
+                ? 'Not a receipt?'
+                : 'Unknown merchant');
+    final currency = expense.currency ?? 'AUD';
+    final prefix = currency == 'AUD' ? r'$' : '$currency ';
     final amountText = expense.amount > 0
-        ? '\$${expense.amount.toStringAsFixed(2)}'
+        ? '$prefix${expense.amount.toStringAsFixed(2)}'
         : '--';
     final displayDate = draft.purchaseDate ?? expense.date;
     final dateText = _dateFormat.format(displayDate);
     final categoryText = expense.category.displayName;
-    final pill = _buildStatusPill(isFailed: isFailed, isReady: isReady);
+    final pill = _buildStatusPill(
+      isFailed: isFailed,
+      isNonReceipt: isNonReceipt,
+      isReady: isReady,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final budget = ViewportBudget.fromConstraints(context, constraints);
-        final stackHeader = budget.isNarrow || budget.isAccessibilityText;
+        final stackHeader = budget.isNarrow ||
+            budget.isAccessibilityText ||
+            amountText.length > 9;
 
         return Material(
-          color: AppColor.surface,
+          color: isSelected ? AppColor.brandTint : AppColor.surface,
           borderRadius: R.cardR,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -83,7 +100,7 @@ class ReceiptInboxDraftCard extends StatelessWidget {
                 border: Border.all(
                   color: isSelected
                       ? AppColor.brand
-                      : isFailed
+                      : (isFailed || isNonReceipt)
                           ? AppColor.criticalTintStrong
                           : AppColor.line,
                   width: isSelected ? 1.5 : 1.0,
@@ -161,8 +178,12 @@ class ReceiptInboxDraftCard extends StatelessWidget {
                             pill,
                           ],
                         ),
-                        const SizedBox(height: S.xs),
-                        _buildFooterLine(isFailed: isFailed, isReady: isReady),
+                        const Divider(height: 20, color: AppColor.hairline),
+                        _buildFooterLine(
+                          isFailed: isFailed,
+                          isNonReceipt: isNonReceipt,
+                          isReady: isReady,
+                        ),
                       ],
                     ),
                   ),
@@ -175,7 +196,11 @@ class ReceiptInboxDraftCard extends StatelessWidget {
     );
   }
 
-  Widget _buildStatusPill({required bool isFailed, required bool isReady}) {
+  Widget _buildStatusPill({
+    required bool isFailed,
+    required bool isNonReceipt,
+    required bool isReady,
+  }) {
     final String label;
     final Color bg;
     final Color fg;
@@ -196,9 +221,13 @@ class ReceiptInboxDraftCard extends StatelessWidget {
       label = 'Failed';
       bg = AppColor.criticalTint;
       fg = AppColor.criticalInk;
+    } else if (isNonReceipt) {
+      label = 'Not a receipt?';
+      bg = AppColor.criticalTint;
+      fg = AppColor.criticalInk;
     } else if (isReady) {
       final hasAbn = (draft.expense.supplierAbn ?? '').trim().isNotEmpty;
-      label = hasAbn ? 'ATO Ready · ABN' : 'ATO Ready';
+      label = hasAbn ? 'Ready to save · ABN' : 'Ready to save';
       bg = AppColor.positiveTint;
       fg = AppColor.positiveInk;
     } else if (!draft.processed) {
@@ -224,7 +253,46 @@ class ReceiptInboxDraftCard extends StatelessWidget {
     );
   }
 
-  Widget _buildFooterLine({required bool isFailed, required bool isReady}) {
+  Widget _buildFooterLine({
+    required bool isFailed,
+    required bool isNonReceipt,
+    required bool isReady,
+  }) {
+    if (isNonReceipt) {
+      return Row(
+        children: [
+          const Icon(
+            LucideIcons.circleAlert,
+            size: 13,
+            color: AppColor.critical,
+          ),
+          const SizedBox(width: S.xs),
+          Expanded(
+            child: Text(
+              'May not be a receipt — check or discard',
+              style: AppType.secondary.copyWith(color: AppColor.criticalInk),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (onDiscard != null) ...[
+            const SizedBox(width: S.sm),
+            TextButton.icon(
+              onPressed: onDiscard,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColor.critical,
+                padding: const EdgeInsets.symmetric(horizontal: S.sm),
+                minimumSize: const Size(48, 48),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              icon: const Icon(LucideIcons.trash2, size: 13),
+              label: const Text('Discard'),
+            ),
+          ],
+        ],
+      );
+    }
+
     if (isFailed) {
       final message = (draft.error ?? '').trim().isNotEmpty
           ? draft.error!.trim()

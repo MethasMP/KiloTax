@@ -19,7 +19,7 @@ import '../../widgets/app_toast.dart';
 import '../../widgets/layout/keyboard_inset_padding.dart';
 import '../../widgets/tactile_primary_button.dart';
 import 'receipt_inbox_screen.dart';
-import 'scan_receipt_screen.dart';
+import 'receipt_capture_coordinator.dart';
 
 /// Surface A (Unified Capture Sheet):
 /// 1-tap receipt scan hero, batch/PDF secondary actions, and collapsible
@@ -115,7 +115,7 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
     }
     final navigator = Navigator.of(context);
     navigator.pop();
-    ScanReceiptScreen.show(navigator.context, widget.appState, openCamera: true);
+    ReceiptCaptureCoordinator.openCamera(navigator.context, widget.appState);
   }
 
   void _handleBatchScan() {
@@ -126,11 +126,10 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
     }
     final navigator = Navigator.of(context);
     navigator.pop();
-    ScanReceiptScreen.show(
+    ReceiptCaptureCoordinator.openCamera(
       navigator.context,
       widget.appState,
-      openCamera: true,
-      stayOnCancel: true,
+      batchMode: true,
     );
   }
 
@@ -240,11 +239,11 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
     _commitSaveExpense(amount);
   }
 
-  void _commitSaveExpense(
+  Future<void> _commitSaveExpense(
     double amount, {
     bool isVaultOnly = false,
     String? vaultReason,
-  }) {
+  }) async {
     HapticFeedback.heavyImpact();
     final statutoryGst = (_selectedCategory == ExpenseCategory.fuel ||
             _selectedCategory == ExpenseCategory.maintenanceTyres ||
@@ -257,7 +256,7 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
     final notes = _notesController.text.trim();
 
     final expense = VehicleExpense(
-      id: 'exp_${DateTime.now().millisecondsSinceEpoch}',
+      id: 'exp_${DateTime.now().microsecondsSinceEpoch}',
       vehicleId: widget.appState.primaryVehicle?.id ?? 'default_vehicle',
       amount: amount,
       supplier: merchant.isNotEmpty ? merchant : null,
@@ -272,9 +271,16 @@ class _ExpenseCaptureSheetState extends State<ExpenseCaptureSheet> {
       captureLongitude: _capturedLongitude,
     );
 
-    widget.appState.recordExpense(expense);
-    Navigator.of(context).pop();
-    AppToast.show(context, 'Expense saved', isError: false);
+    try {
+      await widget.appState.saveWorkflowReceipt(expense);
+      if (!mounted) return;
+      AppToast.show(context, 'Expense saved', isError: false);
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (!mounted) return;
+      AppToast.show(context, error is FormatException
+          ? error.message : 'Could not save expense. Try again.', isError: true);
+    }
   }
 
   @override

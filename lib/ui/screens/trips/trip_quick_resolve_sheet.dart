@@ -1,3 +1,4 @@
+import 'trip_save.dart';
 import '../../../services/engine/evidence_review_service.dart';
 import 'package:flutter/material.dart';
 import '../../widgets/layout/keyboard_inset_padding.dart';
@@ -180,7 +181,7 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
     });
   }
 
-  void _saveAndClose() {
+  Future<void> _saveAndClose() async {
     HapticFeedback.mediumImpact();
     var enteredPurpose = _purposeController.text.trim();
     final bool qualifiesForBulkyTools = _isHomeCommute && _bulkyToolsCarried;
@@ -215,7 +216,8 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
       classification: effectiveClassification,
     );
 
-    widget.appState.updateTrip(updatedTrip);
+    if (!await saveTripFromUi(context, widget.appState, updatedTrip) ||
+        !mounted) { return; }
     final navigator = Navigator.of(context);
     navigator.pop();
 

@@ -23,6 +23,10 @@ class RejectingWorkflowStorage extends LocalStorageService {
   RejectingWorkflowStorage(super.prefs);
   bool reject = false;
   @override
+  Future<bool> saveLedger(List<Trip> trips, List<VehicleExpense> expenses,
+      {String? deletionOwner, String? deletedReceipt}) =>
+      reject ? Future.value(false) : super.saveLedger(trips, expenses, deletionOwner: deletionOwner, deletedReceipt: deletedReceipt);
+  @override
   Future<bool> saveTrips(List<Trip> trips) =>
       reject ? Future.value(false) : super.saveTrips(trips);
   @override
@@ -259,7 +263,12 @@ void main() {
     final client = MockClient((request) async {
       final table = request.url.path.split('/').last;
       if (request.method == 'POST') {
-        tables[table] = jsonDecode(request.body) as List<dynamic>;
+        final rows = jsonDecode(request.body) as List<dynamic>;
+        tables.putIfAbsent(table, () => []).addAll(rows);
+        if (table == 'trips') {
+          return http.Response(jsonEncode(rows), 201,
+              headers: {'content-type': 'application/json; charset=utf-8'});
+        }
         return http.Response('[]', 201);
       }
       return http.Response(jsonEncode(tables[table] ?? []), 200,
@@ -284,7 +293,7 @@ void main() {
         expenses: [],
         userToken: 'test-token',
         userId: 'test-user');
-    expect(result.success, isTrue);
+    expect(result.success, isTrue, reason: result.errorMessage);
     await sync.syncJobSitesToCloud(
         jobSites: state.jobSites, userToken: 'test-token', userId: 'test-user');
     expect(tables['job_sites']!.single['id'], isNot('job'));

@@ -606,12 +606,14 @@ void main() {
     test(
         'syncToCloud syncs both business and personal trips with privacy masking',
         () async {
-      List<dynamic>? capturedTrips;
+      final capturedTrips = <dynamic>[];
 
       final mockClient = MockClient((request) async {
         if (request.url.path.contains('trips')) {
-          capturedTrips = jsonDecode(request.body) as List<dynamic>;
-          return http.Response(jsonEncode(capturedTrips), 201);
+          final rows = jsonDecode(request.body) as List<dynamic>;
+          expect(rows, hasLength(1));
+          capturedTrips.addAll(rows);
+          return http.Response(jsonEncode(rows), 201);
         }
         return http.Response('[]', 200);
       });
@@ -659,17 +661,17 @@ void main() {
       expect(result.success, isTrue);
       expect(result.syncedTrips, equals(2));
       expect(result.rejectedOrIgnored, equals(0));
-      expect(capturedTrips?.length, equals(2));
+      expect(capturedTrips.length, equals(2));
 
       final bizJson =
-          capturedTrips!.firstWhere((t) => t['local_id'] == 'biz-1');
+          capturedTrips.firstWhere((t) => t['local_id'] == 'biz-1');
       expect(bizJson['classification'], equals('business'));
       expect(bizJson['purpose'], equals('Client Consultation'));
       expect(bizJson['origin_address'], equals('Office Headquarters'));
       expect(bizJson['destination_address'], equals('Client Office'));
 
       final persJson =
-          capturedTrips!.firstWhere((t) => t['local_id'] == 'pers-1');
+          capturedTrips.firstWhere((t) => t['local_id'] == 'pers-1');
       expect(persJson['classification'], equals('personal'));
       expect(persJson['purpose'], equals('Personal'));
       expect(persJson['origin_address'], equals('Personal Location'));
@@ -1100,6 +1102,9 @@ void main() {
 
       final service = SyncEngineService(
         httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/trips') && request.method == 'POST') {
+            return http.Response(request.body, 201);
+          }
           return http.Response('[]', 201);
         }),
       );

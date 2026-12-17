@@ -46,9 +46,17 @@ void main() {
     }
 
     await tab('Trips');
+    final calendar = find.byTooltip('Filter by date');
+    final tripsCalendarPosition = tester.getCenter(calendar);
+    await tester.tap(calendar);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('${DateFormat.E().format(day)}\n12'));
     await tester.pumpAndSettle();
     await tab('Expenses');
+    expect(tester.getCenter(calendar), tripsCalendarPosition);
+    expect(find.text('Scan receipt'), findsNothing);
+    expect(find.bySemanticsLabel('Scan receipt'), findsOneWidget);
+    expect(find.text('Enter expense'), findsOneWidget);
     expect(find.byKey(const ValueKey('expense0')), findsOneWidget);
     expect(find.byKey(const ValueKey('expense1')), findsNothing);
     await tester.tap(find.text('Show all dates'));

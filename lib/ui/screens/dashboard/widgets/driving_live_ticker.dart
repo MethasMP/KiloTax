@@ -24,9 +24,16 @@ class DrivingLiveTicker extends StatelessWidget {
     );
   }
 
-  void _onStopDrive(BuildContext context) {
+  Future<void> _onStopDrive(BuildContext context) async {
     HapticFeedback.heavyImpact();
-    final trip = appState.finishLiveDriveForReview();
+    final trip = await appState
+        .finishLiveDriveForReviewWithEnrichment()
+        .onError<StateError>((error, stack) {
+      if (context.mounted) AppToast.show(context, error.message, isError: true);
+      return null;
+    });
+    if (!context.mounted) return;
+    if (trip == null && appState.activeDriveDistanceKm > 0) return;
     if (trip == null) {
       AppToast.show(context, 'No distance recorded yet', isError: true);
       return;

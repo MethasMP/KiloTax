@@ -21,22 +21,31 @@ class TripDetectionScreen extends StatelessWidget {
 
   static Future<void> show(BuildContext context, AppState appState,
       {Trip? trip}) {
-    final isLogbook = appState.primaryVehicle?.taxMethod == TaxMethod.logbook;
     return Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => isLogbook
-            ? LogbookTripEntryScreen(appState: appState, detectedTrip: trip)
-            : CpkTripEntryScreen(appState: appState, detectedTrip: trip),
-      ),
+      MaterialPageRoute(builder: (_) => entryFor(appState, trip)),
+    );
+  }
+
+  // A vehicle switch during tracking must not change the captured method.
+  static Widget entryFor(AppState state, Trip? trip) {
+    final method = trip?.taxMethod ?? state.primaryVehicle?.taxMethod;
+    if (method == TaxMethod.logbook) {
+      return LogbookTripEntryScreen(
+        appState: state,
+        detectedTrip: trip,
+        vehicleId: trip?.vehicleId,
+      );
+    }
+    return CpkTripEntryScreen(
+      appState: state,
+      detectedTrip: trip,
+      vehicleId: trip?.vehicleId,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isLogbook = appState.primaryVehicle?.taxMethod == TaxMethod.logbook;
-    final content = isLogbook
-        ? LogbookTripEntryScreen(appState: appState, detectedTrip: detectedTrip)
-        : CpkTripEntryScreen(appState: appState, detectedTrip: detectedTrip);
+    final content = entryFor(appState, detectedTrip);
 
     if (detectedTrip == null) {
       return content;
@@ -47,7 +56,8 @@ class TripDetectionScreen extends StatelessWidget {
         SafeArea(
           bottom: false,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
+            padding:
+                const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
             child: TripEvidenceBadge(detectedTrip!, appState: appState),
           ),
         ),

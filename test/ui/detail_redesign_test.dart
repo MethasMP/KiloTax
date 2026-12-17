@@ -114,7 +114,7 @@ void main() {
     merchant.controller!.selection = const TextSelection.collapsed(offset: 1);
     await tester.pump();
     expect(tester.widget<CheckboxListTile>(check).value, isTrue);
-    final choose = find.text('All categories');
+    final choose = find.text('Category');
     await tester.ensureVisible(choose);
     await tester.tap(choose);
     await tester.pumpAndSettle();

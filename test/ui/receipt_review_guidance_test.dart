@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -71,6 +72,77 @@ void main() {
     await font.load();
   });
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('Work use keeps item, work purpose and a separate issue date',
+      (tester) async {
+    final state = await _state();
+    addTearDown(state.dispose);
+    VehicleExpense? saved;
+    final now = DateTime.now();
+    final purchase = DateTime(now.year, now.month, 1);
+    final issued = DateTime(now.year, now.month, 2);
+    await tester.pumpWidget(MaterialApp(
+        home: ExpenseDetailScreen(
+      appState: state,
+      receiptDate: purchase,
+      merchant: 'Shop',
+      amount: 42,
+      onSaveDraft: (expense) async {
+        saved = expense;
+      },
+    )));
+    await tester.pumpAndSettle();
+    Future<void> tapText(String text) async {
+      final target = find.text(text).last;
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tapText('Work use');
+    final inputs = find.descendant(
+        of: find.byType(BottomSheet), matching: find.byType(TextField));
+    await tester.enterText(inputs.first, 'Fixings');
+    await tester.enterText(inputs.last, 'Carlton job');
+    await tapText('Receipt issue date');
+    if (now.day >= 2) await tapText('2');
+    await tapText('OK');
+    await tapText('Done');
+    expect(find.textContaining('Fixings · Carlton job'), findsOneWidget);
+    await tapText('Work use');
+    expect(find.text('Fixings'), findsOneWidget);
+    await tapText('Done');
+    await tapText('Update Receipt Draft');
+    expect(saved?.receiptAudit?.currentFields['itemDescription'], 'Fixings');
+    expect(saved?.receiptAudit?.currentFields['issueDate'],
+        (now.day >= 2 ? issued : purchase).toIso8601String());
+    expect(saved?.notes, 'Carlton job');
+    expect(saved?.date, purchase);
+  });
+
+  testWidgets('Late OCR fills untouched fields and respects a cleared amount',
+      (tester) async {
+    final state = await _state();
+    addTearDown(state.dispose);
+    final result = Completer<ReceiptOcrResult?>();
+    await tester.pumpWidget(MaterialApp(
+        home: ExpenseDetailScreen(
+      appState: state,
+      receiptDate: DateTime(2026, 11, 14),
+      asyncOcrFuture: result.future,
+    )));
+    expect(find.text('Reading receipt…'), findsOneWidget);
+    final amount = find.descendant(
+        of: find.byKey(const ValueKey('expense-amount')),
+        matching: find.byType(TextField));
+    await tester.enterText(amount, '15');
+    await tester.enterText(amount, '');
+    result.complete(_ocr());
+    await tester.pumpAndSettle();
+    expect(find.text('Reading receipt…'), findsNothing);
+    expect(tester.widget<TextField>(amount).controller!.text, isEmpty);
+    expect(find.text('Workshop Supplies'), findsOneWidget);
+  });
 
   testWidgets(
       'Extracted receipt is explicitly an unsaved draft without field confidence claims',
@@ -167,11 +239,19 @@ void main() {
             .dy));
     expect(tester.getTopLeft(find.byKey(const ValueKey('expense-amount'))).dy,
         lessThan(tester.getTopLeft(find.text('Tax & audit details')).dy));
-    expect(tester.getTopLeft(find.text('CATEGORY')).dy,
+    expect(tester.getTopLeft(find.text('Category')).dy,
         lessThan(tester.getTopLeft(find.text('Tax & audit details')).dy));
+    expect(find.text('Supplier ABN (if printed)'), findsNothing);
+    expect(find.text('100% Business'), findsNothing);
+    expect(find.text('Work use'), findsOneWidget);
+    final extras = find.text('Tax & audit details');
+    await tester.ensureVisible(extras);
+    await tester.tap(extras);
+    await tester.pumpAndSettle();
     expect(find.text('Supplier ABN (if printed)'), findsOneWidget);
-    expect(find.text('Receipt currency'), findsOneWidget);
-    expect(find.text('100% Business'), findsOneWidget);
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('inspect-receipt-photo')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('inspect-receipt-photo')));
     await tester.pumpAndSettle();
     expect(find.text('Receipt photo'), findsOneWidget);

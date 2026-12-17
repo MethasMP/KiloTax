@@ -16,7 +16,7 @@ import 'openxml_workbook_builder.dart';
 /// Aligned strictly with ITAA 1997 Subdivision 28-F & TR 97/11
 /// Produces:
 /// 1. The Multi-Page Audit Dossier Text/PDF layout
-/// 2. Standard ATO Continuous Odometer Audit Schedule CSV (16 Columns)
+/// 2. Standard ATO Continuous Odometer Audit Schedule CSV
 /// 3. Standard Xero Manual Journal CSV (with custom or default COA)
 /// 4. Standard MYOB General Journal CSV (with custom or default COA)
 class LogbookExportService {
@@ -38,11 +38,17 @@ class LogbookExportService {
     double closingOdometer = 0.0,
     List<AuditEvidence> auditEvidenceList = const [],
   }) async {
+    trips = trips
+        .where((t) => !t.isDeleted && t.vehicleId == vehicle.id)
+        .toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
     final builder = OpenXmlWorkbookBuilder();
 
     final effectiveOpening = openingOdometer > 0
         ? openingOdometer
-        : (trips.isNotEmpty ? trips.first.startOdometer : vehicle.initialOdometer);
+        : (trips.isNotEmpty
+            ? trips.first.startOdometer
+            : vehicle.initialOdometer);
     final effectiveClosing = closingOdometer > 0
         ? closingOdometer
         : (trips.isNotEmpty ? trips.last.endOdometer : effectiveOpening);
@@ -122,6 +128,7 @@ class LogbookExportService {
       'ATO_Business_Purpose',
       'Driver_Name',
       'Linked_Expense_IDs',
+      'Business_KM',
       'End_Date',
     ]);
     var tripNum = 1;
@@ -136,15 +143,19 @@ class LogbookExportService {
         t.distanceKm,
         t.isMixed ? 'MIXED' : t.classification.name.toUpperCase(),
         t.shareRoute ? t.originAddress ?? '[Origin]' : '[Private Journey]',
-        t.shareRoute ? t.destinationAddress ?? '[Destination]' : '[Private Journey]',
+        t.shareRoute
+            ? t.destinationAddress ?? '[Destination]'
+            : '[Private Journey]',
         t.isBusiness ? t.purpose : '[Private Journey]',
         'Primary Driver',
         t.linkedExpenseIds.join('; '),
+        t.businessDistanceKm,
         t.recordedEndDate?.toIso8601String().split('T').first ?? '',
       ]);
     }
 
-    final expensesSheet = builder.addSheet('Expenses & Receipts', tabular: true);
+    final expensesSheet =
+        builder.addSheet('Expenses & Receipts', tabular: true);
     expensesSheet.addRow([
       'Merchant_Name',
       'Merchant_ABN',
@@ -160,7 +171,8 @@ class LogbookExportService {
 
     for (final exp in expenses) {
       AuditEvidence? matchedEvidence = auditEvidenceList
-          .where((e) => e.entityId == exp.id || e.id == exp.receiptAudit?.batchId)
+          .where(
+              (e) => e.entityId == exp.id || e.id == exp.receiptAudit?.batchId)
           .firstOrNull;
 
       if (matchedEvidence == null) {
@@ -216,6 +228,7 @@ class LogbookExportService {
 
     return builder.buildBytes();
   }
+
   /// Sanitize a CSV cell per CWE-1236 to prevent CSV formula injection
   /// Routes to centralized [CsvSecurity.sanitizeCsvCell].
   static String sanitizeCsvCell(String input) =>
@@ -233,15 +246,19 @@ class LogbookExportService {
     return rawYear;
   }
 
-  /// Generates the standard 16-column ATO continuous odometer audit ledger CSV
+  /// Generates the standard ATO continuous odometer audit ledger CSV
   static String generateLogbookAuditLedgerCsv({
     required Vehicle vehicle,
     required List<Trip> trips,
     String driverName = 'Primary Driver',
   }) {
+    trips = trips
+        .where((t) => !t.isDeleted && t.vehicleId == vehicle.id)
+        .toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
     final buffer = StringBuffer();
     buffer.writeln(
-      'Trip_Number,Trip_Date,Start_Time,Vehicle_Rego,Odometer_Start_KM,Odometer_End_KM,Total_Distance_KM,Classification,Start_Address,End_Address,ATO_Business_Purpose,Driver_Name,In_Statutory_12W_Period,Cumulative_Business_KM,Cumulative_Total_KM,Running_Business_Percent,End_Date',
+      'Trip_Number,Trip_Date,Start_Time,Vehicle_Rego,Odometer_Start_KM,Odometer_End_KM,Total_Distance_KM,Classification,Start_Address,End_Address,ATO_Business_Purpose,Driver_Name,In_Statutory_12W_Period,Cumulative_Business_KM,Cumulative_Total_KM,Running_Business_Percent,Business_KM,End_Date',
     );
 
     double cumBusinessKm = 0.0;
@@ -250,7 +267,10 @@ class LogbookExportService {
 
     final logbookStart = vehicle.logbookStartDate ??
         (trips.isNotEmpty ? trips.first.date : DateTime.now());
-    final logbookEnd = logbookStart.add(const Duration(days: 84));
+    final startDay =
+        DateTime(logbookStart.year, logbookStart.month, logbookStart.day);
+    final logbookEnd =
+        DateTime(startDay.year, startDay.month, startDay.day + 84);
 
     for (final t in trips) {
       final isBus = t.isBusiness;
@@ -291,13 +311,12 @@ class LogbookExportService {
       final driver = sanitizeCsvCell(driverName);
 
       final inPeriod =
-          (t.date.isAfter(logbookStart.subtract(const Duration(seconds: 1))) &&
-                  t.date.isBefore(logbookEnd.add(const Duration(days: 1))))
+          (!t.date.isBefore(startDay) && t.date.isBefore(logbookEnd))
               ? 'TRUE'
               : 'OUT_OF_PERIOD';
 
       buffer.writeln(
-        '$index,$dateStr,$startTime,"$rego",$odoStart,$odoEnd,$dist,$classification,"$origin","$dest","$purpose","$driver",$inPeriod,${cumBusinessKm.toStringAsFixed(2)},${cumTotalKm.toStringAsFixed(2)},${runningPct.toStringAsFixed(2)},${t.recordedEndDate?.toIso8601String().split('T').first ?? ''}',
+        '$index,$dateStr,$startTime,"$rego",$odoStart,$odoEnd,$dist,$classification,"$origin","$dest","$purpose","$driver",$inPeriod,${cumBusinessKm.toStringAsFixed(2)},${cumTotalKm.toStringAsFixed(2)},${runningPct.toStringAsFixed(2)},${t.businessDistanceKm.toStringAsFixed(2)},${t.recordedEndDate?.toIso8601String().split('T').first ?? ''}',
       );
       index++;
     }
@@ -466,6 +485,10 @@ class LogbookExportService {
     String taxpayerName = 'Tradie Client',
     String abn = '',
   }) {
+    trips = trips
+        .where((t) => !t.isDeleted && t.vehicleId == vehicle.id)
+        .toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
     final businessPct = summary.businessPercentage;
     final startDate = vehicle.logbookStartDate ??
         (trips.isNotEmpty

@@ -136,6 +136,10 @@ class DocumentScannerService {
     }
   }
 
+  /// Copies a photo taken by the in-app camera into the evidence vault,
+  /// keyed by its SHA-256 hash, and returns the retained path.
+  Future<String?> retainCapturedFile(String path) => _optimizeIfValid(path);
+
   /// Retains the captured source before any lossy processing.
   Future<String?> _optimizeIfValid(String? rawPath) async {
     if (rawPath == null || rawPath.isEmpty) return null;

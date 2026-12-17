@@ -189,16 +189,14 @@ class TripStopClassifier {
             return StopClassificationResult(
               classification: StopClassification.jobStopSplit,
               shouldSplitTrip: true,
-              reason:
-                  'Stopped ${dwell.inMinutes}m at Job Site "${site.name}"',
+              reason: 'Stopped ${dwell.inMinutes}m at Job Site "${site.name}"',
               matchedJobSite: site,
             );
           }
           return StopClassificationResult(
             classification: StopClassification.pitStopPending,
             shouldSplitTrip: false,
-            reason:
-                'Brief (<3m) pass-through at Job Site "${site.name}"',
+            reason: 'Brief (<3m) pass-through at Job Site "${site.name}"',
             matchedJobSite: site,
           );
         }
@@ -319,7 +317,7 @@ class TripStopClassifier {
       }
 
       for (final trip in dayTrips) {
-        if (!trip.isBusiness) {
+        if (!trip.isBusiness || trip.isMixed) {
           flushRun();
           continue;
         }
@@ -334,7 +332,9 @@ class TripStopClassifier {
             trip.startOdometer > 0 &&
             (trip.startOdometer - prev.endOdometer).abs() <= 0.2;
 
-        if ((gap <= maxInterTripGap && gap >= Duration.zero) || odoContiguous) {
+        if (prev.taxMethod == trip.taxMethod &&
+            gap >= Duration.zero &&
+            (gap <= maxInterTripGap || odoContiguous)) {
           currentRun.add(trip);
         } else {
           flushRun();
@@ -361,14 +361,32 @@ class TripStopClassifier {
     final first = sorted.first;
     final last = sorted.last;
 
+    if (sorted.map((t) => t.id).toSet().length != sorted.length ||
+        sorted.any((t) =>
+            t.vehicleId != first.vehicleId ||
+            t.taxMethod != first.taxMethod ||
+            !t.isBusiness ||
+            t.isMixed ||
+            t.isDeleted ||
+            t.date.year != first.date.year ||
+            t.date.month != first.date.month ||
+            t.date.day != first.date.day)) {
+      throw ArgumentError(
+          'Choose distinct, fully business trips on one vehicle and day.');
+    }
     final totalDistanceKm = double.parse(
-      sorted.fold<double>(0.0, (sum, t) => sum + t.distanceKm).toStringAsFixed(2),
+      sorted
+          .fold<double>(0.0, (sum, t) => sum + t.distanceKm)
+          .toStringAsFixed(2),
     );
     final mergedExpenses = <String>{
       for (final t in sorted) ...t.linkedExpenseIds,
     }.toList();
     final mergedEvidenceLinks = <TripEvidenceLink>[
-      for (final t in sorted) ...t.evidenceLinks,
+      for (final t in sorted)
+        for (final link in t.evidenceLinks)
+          link.copyWith(
+              id: '${combinedTripId}_${link.id}', tripId: combinedTripId),
     ];
     final purposes = sorted
         .map((t) => t.purpose.trim())
@@ -399,7 +417,7 @@ class TripStopClassifier {
       evidenceSource: 'chained_s28_125_3',
       jobReference: first.jobReference ?? last.jobReference,
       jobId: first.jobId ?? last.jobId,
-      routePolyline: first.routePolyline ?? last.routePolyline,
+      // A single leg is not a complete geometry for the merged journey.
       startLat: first.startLat,
       startLng: first.startLng,
       endLat: last.endLat,
@@ -410,6 +428,7 @@ class TripStopClassifier {
       review: {
         ...first.review,
         'statutoryBasis': 'ITAA 1997 s 28-125(3)',
+        'businessKm': totalDistanceKm,
         'chainedTripIds': sorted.map((t) => t.id).toList(),
         'chainedLegCount': sorted.length,
         'chainedAt': DateTime.now().toIso8601String(),

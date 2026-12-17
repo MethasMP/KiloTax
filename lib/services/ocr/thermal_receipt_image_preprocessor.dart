@@ -61,7 +61,23 @@ class ThermalReceiptImagePreprocessor {
         );
       }
 
-      final small = img.copyResize(original, width: 256, height: 256);
+      // Focus on the central 65% where receipt text resides to avoid blank
+      // margins/tables diluting edge variance, and preserve aspect ratio.
+      final region = (original.width >= 200 && original.height >= 200)
+          ? img.copyCrop(
+              original,
+              x: (original.width * 0.175).round(),
+              y: (original.height * 0.175).round(),
+              width: (original.width * 0.65).round(),
+              height: (original.height * 0.65).round(),
+            )
+          : original;
+      const maxCheckDim = 384;
+      final small = (region.width > maxCheckDim || region.height > maxCheckDim)
+          ? (region.width >= region.height
+              ? img.copyResize(region, width: maxCheckDim)
+              : img.copyResize(region, height: maxCheckDim))
+          : region;
       final gray = img.grayscale(small);
 
       double sum = 0.0;

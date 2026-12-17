@@ -132,7 +132,8 @@ class ReceiptDatabase {
 
   Future<void> deleteAccount(String account) async =>
       database.transaction((txn) async {
-        await txn.delete('drafts', where: 'account = ?', whereArgs: [account]);
+        await txn.delete('commits', where: 'account = ?', whereArgs: [account]);
+      await txn.delete('drafts', where: 'account = ?', whereArgs: [account]);
         await txn.delete('commits', where: 'account = ?', whereArgs: [account]);
         await txn.delete('recorded_documents',
             where: 'account = ?', whereArgs: [account]);

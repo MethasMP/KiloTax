@@ -3,12 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../core/theme/app_color.dart';
+import '../../../../core/theme/app_motion.dart';
 import '../../../../core/theme/app_space.dart';
 import '../../../../core/theme/app_typography.dart';
 
 import '../../../../data/models/vehicle_expense.dart';
 import '../../../widgets/app_bottom_sheet.dart';
-import '../../../widgets/adaptive_row.dart';
 
 extension _CategoryPresentation on ExpenseCategory {
   (String, IconData) get chip => switch (this) {
@@ -32,12 +32,9 @@ extension _CategoryPresentation on ExpenseCategory {
       };
 }
 
-/// Zone 2: Core expense form with large Amount + GST inline inputs,
-/// Merchant, Date, 1-tap Category Quick Chips, and Linked Trip pill.
-/// Only fields flagged for review are visually highlighted.
 class ExpenseCoreForm extends StatelessWidget {
+  final Widget attachment;
   final TextEditingController amountController;
-  final TextEditingController gstController;
   final TextEditingController merchantController;
   final String dateText;
   final VoidCallback? onTapDate;
@@ -49,15 +46,14 @@ class ExpenseCoreForm extends StatelessWidget {
   final VoidCallback? onTapLinkedTrip;
   final VoidCallback? onClearLinkedTrip;
   final bool highlightAmount;
-  final bool highlightGst;
   final bool highlightMerchant;
+  final bool dateNeedsReview;
   final bool highlightDate;
-  final bool highlightCategory;
 
   const ExpenseCoreForm({
     super.key,
+    required this.attachment,
     required this.amountController,
-    required this.gstController,
     required this.merchantController,
     required this.dateText,
     this.onTapDate,
@@ -68,10 +64,9 @@ class ExpenseCoreForm extends StatelessWidget {
     this.onTapLinkedTrip,
     this.onClearLinkedTrip,
     this.highlightAmount = false,
-    this.highlightGst = false,
     this.highlightMerchant = false,
+    this.dateNeedsReview = false,
     this.highlightDate = false,
-    this.highlightCategory = false,
   });
 
   Future<void> _chooseCategory(BuildContext context) async {
@@ -106,307 +101,221 @@ class ExpenseCoreForm extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: S.cardPad,
-      decoration: BoxDecoration(
-        color: AppColor.surface,
-        borderRadius: R.cardR,
-        border: Border.all(color: AppColor.hairline),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AdaptiveRow(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                flex: 3,
-                child: _InlineMoneyField(
-                  key: const ValueKey('expense-amount'),
-                  label: currency == null ? 'AMOUNT' : 'AMOUNT · $currency',
-                  prefix: currency == 'AUD' ? r'$ ' : null,
-                  controller: amountController,
-                  style: AppType.title.copyWith(fontFeatures: AppType.tabular),
-                  highlighted: highlightAmount,
-                ),
-              ),
-              const SizedBox(width: S.md),
-              Expanded(
-                flex: 2,
-                child: _InlineMoneyField(
-                  label: 'GST',
-                  controller: gstController,
-                  style: AppType.titleSmall
-                      .copyWith(fontFeatures: AppType.tabular),
-                  highlighted: highlightGst,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: S.lg),
-          _ReviewableTextField(
-            key: const ValueKey('expense-merchant'),
-            label: 'MERCHANT',
-            hintText: 'e.g. Bunnings, BP, Repco',
-            controller: merchantController,
-            highlighted: highlightMerchant,
-          ),
-          const SizedBox(height: S.md),
-          _DatePickerRow(
-            key: highlightDate
-                ? const ValueKey('receipt-date-needs-review')
-                : null,
-            dateText: dateText,
-            highlighted: highlightDate,
-            onTap: onTapDate,
-          ),
-          const SizedBox(height: S.xs),
-          Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: S.sm,
-              children: [
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('CATEGORY', style: AppType.eyebrow),
-                  if (highlightCategory) ...[
-                    const SizedBox(width: 6),
-                    const _ReviewDot()
-                  ]
-                ]),
-                TextButton.icon(
-                    onPressed: () => _chooseCategory(context),
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                    label: Text(highlightCategory
-                        ? 'Check category'
-                        : 'All categories'),
-                    icon: const Icon(Icons.expand_more, size: 18)),
+    final currencyLabel =
+        currency == null ? 'TOTAL PAID' : 'TOTAL PAID · $currency';
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      DecoratedBox(
+          decoration: BoxDecoration(
+              color: AppColor.surface,
+              borderRadius: BorderRadius.circular(28),
+              boxShadow: const [
+                BoxShadow(
+                    color: AppColor.scrimSoft,
+                    blurRadius: 22,
+                    offset: Offset(0, 8))
               ]),
-          Wrap(spacing: S.sm, runSpacing: S.xs, children: [
-            for (final category in {
-              selectedCategory,
-              ExpenseCategory.fuel,
-              ExpenseCategory.toolsMaterials
-            })
-              ChoiceChip(
-                  label: Text(category.chip.$1,
-                      style: AppType.secondary.copyWith(
-                          color: selectedCategory == category
-                              ? AppColor.onNavy
-                              : AppColor.ink)),
-                  avatar: Icon(category.chip.$2,
-                      size: 16,
-                      color: selectedCategory == category
-                          ? AppColor.onNavy
-                          : AppColor.ink),
-                  selectedColor: AppColor.surfaceNavy,
-                  backgroundColor: AppColor.surfaceMuted,
-                  side: BorderSide.none,
-                  showCheckmark: false,
-                  selected: selectedCategory == category,
-                  onSelected: (_) => onCategorySelected(category)),
-          ]),
-          const SizedBox(height: S.lg),
-          const Text('LINKED TRIP', style: AppType.eyebrow),
-          const SizedBox(height: S.sm),
-          if (selectedCategory.isCarExpense && linkedTripLabel == null)
-            const Text('Vehicle costs are recorded against the vehicle.',
-                style: AppType.secondary)
-          else
-            _LinkedTripPill(
-              label: linkedTripLabel,
-              onTap: onTapLinkedTrip,
-              onClear: onClearLinkedTrip,
-            ),
-        ],
-      ),
-    );
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            ClipRRect(
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(28)),
+                child: ColoredBox(
+                    color: AppColor.surfaceNavy,
+                    child: Stack(children: [
+                      const Positioned.fill(
+                          child: RepaintBoundary(
+                              child: CustomPaint(painter: _RouteEtching()))),
+                      Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
+                          child: Column(children: [
+                            attachment,
+                            const SizedBox(height: 18),
+                            Text(currencyLabel,
+                                style: AppType.eyebrow
+                                    .copyWith(color: AppColor.brandTintStrong)),
+                            _TicketField(
+                                key: const ValueKey('expense-amount'),
+                                controller: amountController,
+                                warning: highlightAmount,
+                                money: true),
+                            const SizedBox(height: 6),
+                            _TicketField(
+                                key: const ValueKey('expense-merchant'),
+                                controller: merchantController,
+                                warning: highlightMerchant),
+                          ]))
+                    ]))),
+            Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Column(children: [
+                  _TicketRow(
+                      key: dateNeedsReview
+                          ? const ValueKey('receipt-date-needs-review')
+                          : null,
+                      icon: LucideIcons.calendarDays,
+                      title: 'Purchase date',
+                      value: dateText,
+                      warning: highlightDate,
+                      onTap: onTapDate),
+                  const CustomPaint(
+                      size: Size(double.infinity, 1), painter: _Perforation()),
+                  _TicketRow(
+                      icon: selectedCategory.chip.$2,
+                      title: 'Category',
+                      value: selectedCategory.chip.$1,
+                      onTap: () => _chooseCategory(context),
+                      category: true),
+                ])),
+          ])),
+      if (!selectedCategory.isCarExpense || linkedTripLabel != null) ...[
+        const SizedBox(height: S.sm),
+        _LinkedTripPill(
+            label: linkedTripLabel,
+            onTap: onTapLinkedTrip,
+            onClear: onClearLinkedTrip)
+      ]
+    ]);
   }
 }
 
-class _InlineMoneyField extends StatelessWidget {
-  final String label;
+class _TicketField extends StatelessWidget {
   final TextEditingController controller;
-  final TextStyle style;
-  final String? prefix;
-  final bool highlighted;
-
-  const _InlineMoneyField({
-    super.key,
-    required this.label,
-    required this.controller,
-    required this.style,
-    this.prefix,
-    required this.highlighted,
-  });
-
+  final bool warning, money;
+  const _TicketField(
+      {super.key,
+      required this.controller,
+      required this.warning,
+      this.money = false});
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: S.md, vertical: S.sm),
-      decoration: BoxDecoration(
-        color: highlighted ? AppColor.attentionTintSoft : AppColor.surfaceMuted,
-        borderRadius: R.controlR,
-        border: Border.all(
-          color: highlighted ? AppColor.attention : AppColor.hairline,
-          width: highlighted ? 1.5 : 1,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Flexible(child: Text(label, style: AppType.eyebrow)),
-              if (highlighted) ...[
-                const SizedBox(width: S.xs),
-                const _ReviewDot(),
-              ],
-            ],
-          ),
-          const SizedBox(height: S.xs),
+    final style = (money ? AppType.metricHero : AppType.section)
+        .copyWith(color: AppColor.onNavy);
+    return Semantics(
+        label: money ? 'Total paid' : 'Merchant',
+        child: Stack(alignment: Alignment.centerRight, children: [
           TextField(
             controller: controller,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
-            ],
+            textAlign: TextAlign.center,
+            keyboardType: money
+                ? const TextInputType.numberWithOptions(decimal: true)
+                : TextInputType.text,
+            textInputAction:
+                money ? TextInputAction.next : TextInputAction.done,
+            inputFormatters: money
+                ? [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))]
+                : null,
             style: style,
+            cursorColor: AppColor.brandTintStrong,
             decoration: InputDecoration(
+              constraints: const BoxConstraints(minHeight: 48),
               isDense: true,
-              contentPadding: EdgeInsets.zero,
+              contentPadding:
+                  const EdgeInsets.symmetric(vertical: 8, horizontal: 17),
+              filled: warning,
+              fillColor: AppColor.attention.withValues(alpha: 0.2),
               border: InputBorder.none,
-              filled: false,
-              enabledBorder: InputBorder.none,
+              enabledBorder: warning
+                  ? const UnderlineInputBorder(
+                      borderSide: BorderSide(color: AppColor.attention))
+                  : InputBorder.none,
               focusedBorder: const UnderlineInputBorder(
-                  borderSide: BorderSide(color: AppColor.brand)),
-              prefixText: prefix,
-              prefixStyle: style.copyWith(color: AppColor.inkSubtle),
-              hintText: '0.00',
-              hintStyle: AppType.numericHint(style),
+                  borderSide: BorderSide(color: AppColor.brandTintStrong)),
+              hintText: money ? '0.00' : 'Enter merchant',
+              hintStyle: style.copyWith(color: AppColor.onNavyMuted),
             ),
           ),
-        ],
-      ),
-    );
+          const IgnorePointer(
+              child: Icon(LucideIcons.pencil,
+                  size: 13, color: AppColor.onNavyMuted))
+        ]));
   }
 }
 
-class _ReviewableTextField extends StatelessWidget {
-  final String label;
-  final String hintText;
-  final TextEditingController controller;
-  final bool highlighted;
-
-  const _ReviewableTextField({
-    super.key,
-    required this.label,
-    required this.hintText,
-    required this.controller,
-    required this.highlighted,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: S.md, vertical: S.sm),
-      decoration: BoxDecoration(
-        color: highlighted ? AppColor.attentionTintSoft : AppColor.surfaceMuted,
-        borderRadius: R.controlR,
-        border: Border.all(
-          color: highlighted ? AppColor.attention : AppColor.hairline,
-          width: highlighted ? 1.5 : 1,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Flexible(child: Text(label, style: AppType.eyebrow)),
-              if (highlighted) ...[
-                const SizedBox(width: S.xs),
-                const _ReviewDot(),
-              ],
-            ],
-          ),
-          const SizedBox(height: S.xs),
-          TextField(
-            controller: controller,
-            textCapitalization: TextCapitalization.words,
-            style: AppType.bodyStrong,
-            decoration: InputDecoration(
-              isDense: true,
-              contentPadding: EdgeInsets.zero,
-              border: InputBorder.none,
-              filled: false,
-              enabledBorder: InputBorder.none,
-              focusedBorder: const UnderlineInputBorder(
-                  borderSide: BorderSide(color: AppColor.brand)),
-              hintText: hintText,
-              hintStyle: AppType.body.copyWith(color: AppColor.inkSubtle),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DatePickerRow extends StatelessWidget {
-  final String dateText;
-  final bool highlighted;
+class _TicketRow extends StatelessWidget {
+  final String title, value;
+  final IconData icon;
   final VoidCallback? onTap;
+  final bool warning, category;
+  const _TicketRow(
+      {super.key,
+      required this.title,
+      required this.value,
+      required this.icon,
+      required this.onTap,
+      this.warning = false,
+      this.category = false});
+  @override
+  Widget build(BuildContext context) => Material(
+      color: warning ? AppColor.attentionTint : Colors.transparent,
+      child: InkWell(
+          onTap: onTap,
+          child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Row(children: [
+                Icon(icon, color: AppColor.ink, size: 19),
+                const SizedBox(width: 10),
+                Expanded(
+                    child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                      Text(title, style: AppType.secondary),
+                      AnimatedSwitcher(
+                          duration:
+                              AppMotion.respecting(context, AppMotion.state),
+                          child: Text(value,
+                              key: ValueKey(value), style: AppType.bodyStrong))
+                    ])),
+                const SizedBox(width: 6),
+                Icon(category ? Icons.expand_more : Icons.chevron_right,
+                    size: 19, color: AppColor.inkMuted)
+              ]))));
+}
 
-  const _DatePickerRow({
-    super.key,
-    required this.dateText,
-    required this.highlighted,
-    this.onTap,
-  });
+class _RouteEtching extends CustomPainter {
+  const _RouteEtching();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final stroke = Paint()
+      ..color = AppColor.navyLine
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .85;
+    for (var i = 0; i < 19; i++) {
+      final t = i * 5.0;
+      canvas.drawPath(
+          Path()
+            ..moveTo(-20, h * .31 + t)
+            ..cubicTo(w * .3, h * .82 + t, -w * .06, h * 1.04 + t, w * .42,
+                h * 1.26 + t),
+          stroke);
+      canvas.drawPath(
+          Path()
+            ..moveTo(w * .58 + t, -22)
+            ..cubicTo(w * 1.14 + t, h * .39, w * .54 + t, h * .56, w * 1.1 + t,
+                h * .95),
+          stroke);
+    }
+  }
 
   @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: R.controlR,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: S.md, vertical: S.md),
-        decoration: BoxDecoration(
-          color:
-              highlighted ? AppColor.attentionTintSoft : AppColor.surfaceMuted,
-          borderRadius: R.controlR,
-          border: Border.all(
-            color: highlighted ? AppColor.attention : AppColor.hairline,
-            width: highlighted ? 1.5 : 1,
-          ),
-        ),
-        child: Row(
-          children: [
-            const Icon(
-              LucideIcons.calendar,
-              size: 16,
-              color: AppColor.inkMuted,
-            ),
-            const SizedBox(width: S.sm),
-            Expanded(
-              child: Text(dateText, style: AppType.bodyStrong),
-            ),
-            if (highlighted) ...[
-              const _ReviewDot(),
-              const SizedBox(width: S.sm),
-            ],
-            const Icon(
-              LucideIcons.chevronRight,
-              size: 16,
-              color: AppColor.inkSubtle,
-            ),
-          ],
-        ),
-      ),
-    );
+  bool shouldRepaint(_RouteEtching oldDelegate) => false;
+}
+
+class _Perforation extends CustomPainter {
+  const _Perforation();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = Paint()..color = AppColor.line;
+    for (double x = 0; x < size.width; x += 7) {
+      canvas.drawLine(Offset(x, 0), Offset(x + 3, 0), stroke);
+    }
   }
+
+  @override
+  bool shouldRepaint(_Perforation oldDelegate) => false;
 }
 
 class _LinkedTripPill extends StatelessWidget {
@@ -469,22 +378,6 @@ class _LinkedTripPill extends StatelessWidget {
               ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _ReviewDot extends StatelessWidget {
-  const _ReviewDot();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 6,
-      height: 6,
-      decoration: const BoxDecoration(
-        color: AppColor.attention,
-        shape: BoxShape.circle,
       ),
     );
   }

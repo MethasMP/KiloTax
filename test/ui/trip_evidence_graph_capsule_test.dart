@@ -150,7 +150,7 @@ void main() {
     expect(find.text('Auto-GPS Telemetry'), findsNothing);
     expect(find.text('Bunnings Alexandria'), findsOneWidget);
     expect(find.text('\$184.60'), findsOneWidget);
-    expect(find.text('SHA-256 Verified'), findsOneWidget);
+    expect(find.text('SHA-256 recorded'), findsOneWidget);
 
     expect(find.text('Ampol Alexandria'), findsOneWidget);
     expect(find.text('\$96.35'), findsOneWidget);
@@ -161,6 +161,55 @@ void main() {
 
     expect(find.byType(ExpenseDetailScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'narrow graph pages through distinct receipts including travel matches',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final date = DateTime(2026, 12, 17);
+    final state = await createState(expenses: [
+      for (var i = 0; i < 3; i++)
+        VehicleExpense(
+            id: 'r$i',
+            vehicleId: 'veh-1',
+            supplier: 'Shop $i',
+            amount: 20,
+            category: ExpenseCategory.fuel,
+            date: date)
+    ]);
+    addTearDown(state.dispose);
+    final trip = Trip(
+        id: 't',
+        vehicleId: 'veh-1',
+        date: date,
+        distanceKm: 20,
+        purpose: 'Delivery',
+        linkedExpenseIds: const [
+          'r0',
+          'r1'
+        ],
+        evidenceLinks: [
+          for (final id in ['r0', 'r2'])
+            TripEvidenceLink(
+                id: 'match$id',
+                tripId: 't',
+                expenseId: id,
+                linkKind: EvidenceLinkKind.corroboration,
+                associationMethod: 'fuel_terminal_corroboration')
+        ]);
+    await tester.pumpWidget(
+        wrap(TripEvidenceGraphCapsule(trip: trip, appState: state)));
+    expect(find.text('2 linked · 1 supporting'), findsOneWidget);
+    expect(find.text('Shop 0'), findsOneWidget);
+    await tester.tap(find.byTooltip('Next receipts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Shop 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('Previous receipts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Shop 0'), findsOneWidget);
   });
 
   testWidgets('ignores soft-deleted expenses when resolving nodes',

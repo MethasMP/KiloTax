@@ -43,6 +43,7 @@ import '../services/tracking/hardware_bluetooth_service.dart';
 import '../services/tracking/native_hardware_telemetry_bridge.dart';
 import '../services/tracking/odometer_gap_reconciler.dart';
 import '../services/tracking/live_drive_controller.dart';
+import '../services/tracking/on_device_route_engine.dart';
 import '../services/tracking/road_snap_routing_service.dart';
 import '../services/tracking/geocoding_service.dart';
 import '../services/tracking/wgs84_geodesic_engine.dart';
@@ -68,6 +69,73 @@ class AppState extends ChangeNotifier {
   Vehicle? _primaryVehicle;
   final List<Vehicle> _vehicles = [];
   final List<Trip> _trips = [];
+  final Map<String, Trip> _removedTrips = {};
+  final Map<String, Trip> _tripConflicts = {};
+  List<({Trip local, Trip cloud})> get tripConflicts {
+    if (_tripConflicts.isEmpty) return const [];
+    final rows = {for (final trip in _tripSnapshot(_trips)) trip.id: trip};
+    return [
+      for (final remote in _tripConflicts.values)
+        if (rows[remote.id] != null) (local: rows[remote.id]!, cloud: remote)
+    ];
+  }
+
+  Future<bool> resolveTripConflict(Trip local, Trip cloud,
+      {required bool useCloud}) async {
+    final latest = _trips.where((t) => t.id == local.id).firstOrNull ??
+        _removedTrips[local.id];
+    if (!identical(_tripConflicts[local.id], cloud) ||
+        !identical(latest, local) ||
+        _savingWorkflow ||
+        _accountTransitionInProgress ||
+        _backupRestoreGate != null ||
+        (!useCloud && cloud.isDeleted) ||
+        local.vehicleId != cloud.vehicleId) {
+      return false;
+    }
+    final chosen = (useCloud ? cloud.retainingDeviceData(local) : local)
+        .copyWith(
+            serverVersion: cloud.serverVersion,
+            syncedDigest: _syncEngine.tripDigest(cloud, _currentUser?.id));
+    final next = _tripSnapshot(_trips)
+        .map((t) => t.id == local.id ? chosen : t)
+        .toList();
+    final owner = _currentUser?.id;
+    try {
+      if (_storageService != null && !await _storageService!.saveTrips(next)) {
+        return false;
+      }
+    } catch (_) {
+      return false;
+    }
+    if (_disposed ||
+        _currentUser?.id != owner ||
+        !identical(_tripConflicts[local.id], cloud)) { return false; }
+    _trips.removeWhere((t) => t.id == local.id);
+    _removedTrips.remove(local.id);
+    if (chosen.isDeleted) {
+      _rememberRemoval(chosen);
+    } else {
+      _trips.add(chosen);
+    }
+    _rebuildExpenseLinks();
+    _tripConflicts.remove(local.id);
+    notifyListeners();
+    _autoSyncInBackground();
+    return true;
+  }
+
+  List<Trip> _tripSnapshot(Iterable<Trip> live) =>
+      [...live, ..._removedTrips.values];
+
+  void _rememberRemoval(Trip trip) {
+    _removedTrips[trip.id] = trip.copyWith(
+      deletedAt: trip.deletedAt ?? DateTime.now().toUtc(),
+      linkedExpenseIds: const [],
+      evidenceLinks: const [],
+    );
+  }
+
   final List<VehicleExpense> _expenses = [];
   final List<AuditEvidence> _evidenceList = [];
   final List<AnnualVehicleOdometer> _annualOdometers = [];
@@ -83,6 +151,7 @@ class AppState extends ChangeNotifier {
 
   DriveTelemetryStatus _telemetryStatus = DriveTelemetryStatus.armed;
   double _activeDriveDistanceKm = 0.0;
+  Vehicle? _driveVehicle;
   DateTime? _activeDriveStartedAt;
   Position? _activeDriveStartPosition;
   Position? _activeDriveLastPosition;
@@ -95,6 +164,7 @@ class AppState extends ChangeNotifier {
       AutonomousTripDetector(
     odometerProvider: () => currentOdometer,
     vehicleIdProvider: () => _primaryVehicle?.id ?? 'primary_vehicle',
+    taxMethodProvider: () => _primaryVehicle?.taxMethod ?? TaxMethod.centsPerKm,
     userProfileProvider: () => _userProfile,
     jobSitesProvider: () => _jobSites,
   );
@@ -181,6 +251,7 @@ class AppState extends ChangeNotifier {
   EvidenceVaultService get evidenceVaultService => _evidenceVaultService;
 
   Vehicle? get primaryVehicle => _primaryVehicle;
+  Vehicle? get activeDriveVehicle => _driveVehicle;
   List<Vehicle> get vehicles => List.unmodifiable(_vehicles);
   List<Trip> get trips => List.unmodifiable(_trips);
   List<VehicleExpense> get expenses => List.unmodifiable(_expenses);
@@ -283,6 +354,7 @@ class AppState extends ChangeNotifier {
 
     _telemetryStatus = DriveTelemetryStatus.driving;
     _activeDriveDistanceKm = 0.0;
+    _driveVehicle = _primaryVehicle;
     _activeDriveStartedAt = DateTime.now();
     _activeDriveStartPosition = startPosition;
     _activeDriveLastPosition = startPosition;
@@ -296,7 +368,7 @@ class AppState extends ChangeNotifier {
           'inflight_${_activeDriveStartedAt!.millisecondsSinceEpoch}';
       final inFlight = InFlightTrip(
         id: tripId,
-        vehicleId: _primaryVehicle?.id ?? 'default_vehicle',
+        vehicleId: _driveVehicle?.id ?? 'default_vehicle',
         purpose: purpose,
         startedAt: _activeDriveStartedAt!,
         lastUpdatedAt: DateTime.now(),
@@ -306,7 +378,7 @@ class AppState extends ChangeNotifier {
         lastLatitude: startPosition.latitude,
         lastLongitude: startPosition.longitude,
         originAddress: originAddress,
-        startOdometer: currentOdometer,
+        startOdometer: getVehicleCurrentOdometer(_driveVehicle?.id ?? ''),
       );
       _storageService?.saveInFlightTrip(inFlight);
     }
@@ -314,9 +386,15 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateLiveDriveDistance(double distanceKm, {Position? currentPosition}) {
+  void updateLiveDriveDistance(
+    double distanceKm, {
+    Position? currentPosition,
+    bool checkpoint = false,
+  }) {
     if (_telemetryStatus == DriveTelemetryStatus.driving) {
       if (currentPosition != null) {
+        _activeDriveStartPosition ??=
+            _liveDriveController.startPosition ?? currentPosition;
         _activeDriveLastPosition = currentPosition;
       }
       _lastTrackingHeartbeatAt = currentPosition?.timestamp ?? DateTime.now();
@@ -324,7 +402,7 @@ class AppState extends ChangeNotifier {
           (distanceKm - _activeDriveDistanceKm).abs() >= 0.05 ||
               _activeDriveDistanceKm == 0.0;
 
-      if (distanceChanged) {
+      if (distanceChanged || checkpoint) {
         _activeDriveDistanceKm = distanceKm;
         notifyListeners();
 
@@ -338,7 +416,7 @@ class AppState extends ChangeNotifier {
 
           final inFlight = InFlightTrip(
             id: 'inflight_${_activeDriveStartedAt?.millisecondsSinceEpoch ?? 0}',
-            vehicleId: _primaryVehicle?.id ?? 'default_vehicle',
+            vehicleId: _driveVehicle?.id ?? 'default_vehicle',
             purpose: _activeDrivePurpose,
             startedAt: _activeDriveStartedAt ?? DateTime.now(),
             lastUpdatedAt: DateTime.now(),
@@ -348,7 +426,7 @@ class AppState extends ChangeNotifier {
             lastLatitude: lat,
             lastLongitude: lng,
             originAddress: _activeDriveOriginAddress,
-            startOdometer: currentOdometer,
+            startOdometer: getVehicleCurrentOdometer(_driveVehicle?.id ?? ''),
           );
           _storageService?.saveInFlightTrip(inFlight);
         }
@@ -358,11 +436,13 @@ class AppState extends ChangeNotifier {
 
   Trip? finishLiveDriveForReview(
       {double? distanceKm, String? destinationAddress}) {
-    final result = _buildAndRecordLiveTrip(
+    final result = _buildLiveTrip(
       distanceKm: distanceKm,
       destinationAddress: destinationAddress,
     );
     if (result == null) return null;
+    recordTrip(result.trip);
+    endLiveDrive();
     unawaited(_enrichFinishedTrip(
       result.trip,
       result.breadcrumbs,
@@ -375,11 +455,16 @@ class AppState extends ChangeNotifier {
 
   Future<Trip?> finishLiveDriveForReviewWithEnrichment(
       {double? distanceKm, String? destinationAddress}) async {
-    final result = _buildAndRecordLiveTrip(
+    final result = _buildLiveTrip(
       distanceKm: distanceKm,
       destinationAddress: destinationAddress,
     );
     if (result == null) return null;
+    if (!await saveTripChecked(result.trip)) {
+      throw StateError(
+          'Could not save this trip. Tracking is still active. Try again.');
+    }
+    endLiveDrive();
     return _enrichFinishedTrip(
       result.trip,
       result.breadcrumbs,
@@ -394,11 +479,11 @@ class AppState extends ChangeNotifier {
     List<Position> breadcrumbs,
     Position? startPos,
     Position? endPos,
-  })? _buildAndRecordLiveTrip({
+  })? _buildLiveTrip({
     double? distanceKm,
     String? destinationAddress,
   }) {
-    final vehicle = _primaryVehicle;
+    final vehicle = _driveVehicle ?? _primaryVehicle;
     final distance = distanceKm ?? _activeDriveDistanceKm;
     if (!isDriving || vehicle == null || !distance.isFinite || distance <= 0) {
       return null;
@@ -406,7 +491,8 @@ class AppState extends ChangeNotifier {
     final started = _activeDriveStartedAt ?? DateTime.now();
     final stopped = DateTime.now();
     final tracksOdometer = vehicle.taxMethod == TaxMethod.logbook;
-    final opening = tracksOdometer ? currentOdometer : 0.0;
+    final opening =
+        tracksOdometer ? getVehicleCurrentOdometer(vehicle.id) : 0.0;
     final startPos =
         _activeDriveStartPosition ?? _liveDriveController.startPosition;
     final endPos =
@@ -431,10 +517,11 @@ class AppState extends ChangeNotifier {
       endLat: endPos?.latitude,
       endLng: endPos?.longitude,
       taxMethod: vehicle.taxMethod,
+      routePolyline: breadcrumbs.length >= 2
+          ? OnDeviceRouteEngine.encodePolyline(breadcrumbs)
+          : null,
       evidenceSource: 'gps_recorded',
     );
-    recordTrip(trip);
-    endLiveDrive();
     return (
       trip: trip,
       breadcrumbs: breadcrumbs,
@@ -491,10 +578,14 @@ class AppState extends ChangeNotifier {
       );
       final idx = _trips.indexWhere((t) => t.id == trip.id);
       if (idx != -1) {
-        _trips[idx] = enriched;
-        _autoLinkCorroborationForTrip(enriched, persist: false);
-        _storageService?.saveTrips(_trips);
+        final latest = _trips[idx];
+        _trips[idx] = latest.copyWith(
+            routePolyline: polyline,
+            destinationAddress: latest.destinationAddress ?? resolvedDest);
+        _autoLinkCorroborationForTrip(_trips[idx], persist: false);
+        _storageService?.saveTrips(_tripSnapshot(_trips));
         if (!_disposed) notifyListeners();
+        _autoSyncInBackground();
       }
       return _trips.where((t) => t.id == trip.id).firstOrNull ?? enriched;
     }
@@ -505,6 +596,7 @@ class AppState extends ChangeNotifier {
     _telemetryStatus = DriveTelemetryStatus.armed;
     _activeDriveDistanceKm = 0.0;
     _activeDriveStartedAt = null;
+    _driveVehicle = null;
     _activeDriveStartPosition = null;
     _activeDriveLastPosition = null;
     _activeDriveOriginAddress = null;
@@ -535,9 +627,19 @@ class AppState extends ChangeNotifier {
         destinationAddress:
             resolvedDestination ?? orphan.lastAddress ?? 'Interrupted Site',
         classification: TripClassification.unclassified,
+        taxMethod: _vehicles
+                .where((v) => v.id == orphan.vehicleId)
+                .firstOrNull
+                ?.taxMethod ??
+            TaxMethod.centsPerKm,
+        startLat: orphan.startLatitude,
+        startLng: orphan.startLongitude,
+        endLat: orphan.lastLatitude,
+        endLng: orphan.lastLongitude,
+        stoppedAt: orphan.lastUpdatedAt,
         evidenceSource: 'rescued_crash_continuity',
       );
-      recordTrip(trip);
+      if (!await saveTripChecked(trip)) return;
     }
 
     _orphanedInFlightTrip = null;
@@ -721,8 +823,13 @@ class AppState extends ChangeNotifier {
   /// Handles finalized autonomous trip with 5-minute Trip Stitching & Passenger Verification
   void handleFinalizedAutonomousTrip(Trip trip) {
     Trip? stitchedTrip;
-    if (_trips.isNotEmpty) {
-      final previousTrip = _trips.first;
+    final sameVehicle =
+        _trips.where((t) => t.vehicleId == trip.vehicleId && t.id != trip.id);
+    if (_trips.any((t) => t.id == trip.id) ||
+        _removedTrips.containsKey(trip.id)) { return; }
+    if (sameVehicle.isNotEmpty) {
+      final previousTrip =
+          sameVehicle.reduce((a, b) => a.date.isAfter(b.date) ? a : b);
       final previousEndTime = previousTrip.stoppedAt ?? previousTrip.date;
       final timeSinceLastTrip = trip.date.difference(previousEndTime);
       bool isSpatiallyClose = true;
@@ -740,9 +847,14 @@ class AppState extends ChangeNotifier {
       }
 
       if (!timeSinceLastTrip.isNegative &&
-          timeSinceLastTrip.inMinutes <= 5 &&
+          timeSinceLastTrip <= const Duration(minutes: 5) &&
+          previousTrip.classification == trip.classification &&
+          previousTrip.taxMethod == trip.taxMethod &&
+          previousTrip.jobId == trip.jobId &&
+          previousTrip.review.isEmpty &&
+          trip.review.isEmpty &&
           isSpatiallyClose &&
-          previousTrip.vehicleId == (_primaryVehicle?.id ?? trip.vehicleId)) {
+          previousTrip.vehicleId == trip.vehicleId) {
         final combinedDistance = previousTrip.distanceKm + trip.distanceKm;
         stitchedTrip = previousTrip.copyWith(
           distanceKm: combinedDistance,
@@ -756,20 +868,21 @@ class AppState extends ChangeNotifier {
           detectedPoi: trip.detectedPoi ?? previousTrip.detectedPoi,
           isPassengerUnverified: !_isBluetoothLinked,
         );
-        _trips.removeAt(0);
+        _trips.remove(previousTrip);
         _trips.insert(0, stitchedTrip);
         _autoLinkCorroborationForTrip(stitchedTrip, persist: false);
-        _storageService?.saveTrips(_trips);
+        _storageService?.saveTrips(_tripSnapshot(_trips));
         notifyListeners();
+        _autoSyncInBackground();
       }
     }
 
     if (stitchedTrip == null) {
-      final effectiveTrip = (trip.startOdometer == 0.0 && currentOdometer > 0.0
+      final opening = getVehicleCurrentOdometer(trip.vehicleId);
+      final effectiveTrip = (trip.startOdometer == 0.0 && opening > 0.0
           ? trip.copyWith(
-              startOdometer: currentOdometer,
-              endOdometer: currentOdometer + trip.distanceKm,
-              vehicleId: _primaryVehicle?.id ?? trip.vehicleId,
+              startOdometer: opening,
+              endOdometer: opening + trip.distanceKm,
               isPassengerUnverified: !_isBluetoothLinked,
             )
           : trip.copyWith(
@@ -899,7 +1012,15 @@ class AppState extends ChangeNotifier {
       }
 
       _trips.clear();
-      _trips.addAll(_storageService!.loadTrips());
+      _removedTrips.clear();
+      _tripConflicts.clear();
+      for (final trip in _storageService!.loadTrips()) {
+        if (trip.isDeleted) {
+          _rememberRemoval(trip);
+        } else {
+          _trips.add(trip);
+        }
+      }
 
       _expenses.clear();
       _expenses.addAll(_storageService!.loadExpenses());
@@ -1030,6 +1151,7 @@ class AppState extends ChangeNotifier {
         );
         _isGuestMode = false;
         unawaited(_storageService?.setGuestMode(false));
+        unawaited(_adoptGuestReceipts(session.user.id));
         unawaited(restoreFromCloud());
       } else {
         _currentUser = null;
@@ -1080,7 +1202,8 @@ class AppState extends ChangeNotifier {
 
           final tripId = item['id'] as String? ??
               'native_${DateTime.now().millisecondsSinceEpoch}';
-          if (_trips.any((t) => t.id == tripId)) {
+          if (_removedTrips.containsKey(tripId) ||
+              _trips.any((t) => t.id == tripId)) {
             ingestedIds.add(tripId);
             continue;
           }
@@ -1181,7 +1304,7 @@ class AppState extends ChangeNotifier {
                 'calibrationFactor': calibration.calibrationFactor,
             },
           );
-          recordTrip(trip);
+          if (!await saveTripChecked(trip)) continue;
           unawaited(_enrichNativeTripAsync(trip));
           ingestedIds.add(tripId);
           debugPrint(
@@ -1272,12 +1395,12 @@ class AppState extends ChangeNotifier {
       if (!changed) return;
 
       var enriched = current.copyWith(
-        originAddress: originAddr ?? current.originAddress,
-        destinationAddress: destAddr ?? current.destinationAddress,
+        originAddress: current.originAddress ?? originAddr,
+        destinationAddress: current.destinationAddress ?? destAddr,
         routePolyline: polyline ?? current.routePolyline,
       );
 
-      if (_jobSites.isNotEmpty) {
+      if (current.isBusiness && _jobSites.isNotEmpty) {
         enriched = JobSiteGeofenceEngine.enrichTripWithJobSite(
           trip: enriched,
           jobSites: _jobSites,
@@ -1288,9 +1411,7 @@ class AppState extends ChangeNotifier {
         );
       }
 
-      _trips[idx] = enriched;
-      _storageService?.saveTrips(_trips);
-      notifyListeners();
+      await saveTripChecked(enriched);
     } catch (e) {
       debugPrint('[AppState] Native trip enrichment skipped: $e');
     }
@@ -1643,7 +1764,8 @@ class AppState extends ChangeNotifier {
     final workflowGate = Completer<void>();
     _workflowSaveGate = workflowGate;
     try {
-      if (_storageService != null && !await _storageService!.saveTrips(next)) {
+      if (_storageService != null &&
+          !await _storageService!.saveTrips(_tripSnapshot(next))) {
         throw StateError('Could not save this trip. Please try again.');
       }
       _trips[index] = updated;
@@ -1695,18 +1817,16 @@ class AppState extends ChangeNotifier {
     final workflowGate = Completer<void>();
     _workflowSaveGate = workflowGate;
     try {
-      if (_storageService != null &&
-          !await _storageService!.saveExpenses(next)) {
-        throw StateError('Could not save this receipt link. Please try again.');
-      }
-      _expenses[index] = next[index];
+      final staged = [..._trips];
       _rebuildExpenseLinks(
+        stagedTrips: staged,
+        stagedExpenses: next,
         touchedExpenseId: expenseId,
         provenance: provenance,
         associationMethod: associationMethod,
         confidenceScore: confidenceScore,
       );
-      await _storageService?.saveTrips(_trips);
+      await _commitLedger(staged, next);
       notifyListeners();
       _autoSyncInBackground();
     } finally {
@@ -1716,16 +1836,42 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<void> _commitLedger(List<Trip> trips, List<VehicleExpense> expenses,
+      {String? deletedReceipt}) async {
+    final storage = _storageService;
+    if (storage != null &&
+        !await storage.saveLedger(_tripSnapshot(trips), expenses,
+            deletionOwner: _currentUser?.id, deletedReceipt: deletedReceipt)) {
+      throw StateError('Could not save receipt and trip. Check local storage.');
+    }
+    _trips
+      ..clear()
+      ..addAll(trips);
+    _expenses
+      ..clear()
+      ..addAll(expenses);
+  }
+
   void _rebuildExpenseLinks({
+    List<Trip>? stagedTrips,
+    List<VehicleExpense>? stagedExpenses,
     String? touchedExpenseId,
     EvidenceLinkProvenance provenance = EvidenceLinkProvenance.confirmed,
     String associationMethod = 'manual_user',
     double confidenceScore = 1.0,
   }) {
+    // Work on copies when staging a paired receipt/trip write.
+    final trips = stagedTrips ?? _trips;
+    final expenses = stagedExpenses ?? _expenses;
     final now = DateTime.now();
-    for (var i = 0; i < _trips.length; i++) {
-      final trip = _trips[i];
-      final linkedExpenseIds = _expenses
+    for (var i = 0; i < expenses.length; i++) {
+      if (_removedTrips.containsKey(expenses[i].linkedTripId)) {
+        expenses[i] = expenses[i].copyWith(clearLinkedTripId: true);
+      }
+    }
+    for (var i = 0; i < trips.length; i++) {
+      final trip = trips[i];
+      final linkedExpenseIds = expenses
           .where((e) =>
               !e.isDeleted &&
               e.vehicleId == trip.vehicleId &&
@@ -1777,7 +1923,7 @@ class AppState extends ChangeNotifier {
         }
       }
 
-      _trips[i] = trip.copyWith(
+      trips[i] = trip.copyWith(
         linkedExpenseIds: linkedExpenseIds,
         evidenceLinks: [...preservedLinks, ...rebuiltDeductionLinks],
       );
@@ -2150,24 +2296,81 @@ class AppState extends ChangeNotifier {
   String? get lastOdometerAnomalyWarning => _lastOdometerAnomalyWarning;
 
   /// Record a new trip with offline-first persistence & invariant guards
-  void recordTrip(Trip trip) {
+  void recordTrip(Trip trip) => _recordTrip(trip);
+
+  Future<bool> saveTripChecked(Trip trip) async {
+    if (_disposed ||
+        _savingWorkflow ||
+        _accountTransitionInProgress ||
+        _backupRestoreGate != null ||
+        _removedTrips.containsKey(trip.id) ||
+        trip.isDeleted ||
+        trip.vehicleId.isEmpty ||
+        !trip.distanceKm.isFinite ||
+        trip.distanceKm <= 0 ||
+        !trip.startOdometer.isFinite ||
+        !trip.endOdometer.isFinite ||
+        trip.startOdometer < 0 ||
+        trip.endOdometer < trip.startOdometer) {
+      return false;
+    }
+    final index = _trips.indexWhere((t) => t.id == trip.id);
+    final previous = index < 0 ? null : _trips[index];
+    if (previous != null && previous.vehicleId != trip.vehicleId) return false;
+    final prepared = _prepareTrip(trip.copyWith(
+      clearJob: trip.classification == TripClassification.personal &&
+          previous?.isBusiness == true,
+      serverVersion: previous?.serverVersion,
+      syncedDigest: previous?.syncedDigest,
+    ));
+    final next = [..._trips];
+    if (index < 0) {
+      next.add(prepared);
+    } else {
+      next[index] = prepared;
+    }
+    _savingWorkflow = true;
+    final gate = Completer<void>();
+    _workflowSaveGate = gate;
+    try {
+      if (_storageService != null &&
+          !await _storageService!.saveTrips(_tripSnapshot(next))) {
+        return false;
+      }
+      if (_disposed ||
+          _accountTransitionInProgress ||
+          _removedTrips.containsKey(trip.id)) { return false; }
+      _recordTrip(prepared, saved: true);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _savingWorkflow = false;
+      _workflowSaveGate = null;
+      gate.complete();
+    }
+  }
+
+  Trip _prepareTrip(Trip trip) => trip.isBusiness && _jobSites.isNotEmpty
+      ? JobSiteGeofenceEngine.enrichTripWithJobSite(
+          trip: trip,
+          jobSites: _jobSites,
+          startLatitude: trip.startLat ?? _activeDriveStartPosition?.latitude,
+          endLatitude: trip.endLat ?? _activeDriveLastPosition?.latitude,
+          startLongitude: trip.startLng ?? _activeDriveStartPosition?.longitude,
+          endLongitude: trip.endLng ?? _activeDriveLastPosition?.longitude,
+        )
+      : trip;
+
+  void _recordTrip(Trip trip, {bool saved = false}) {
     if (trip.distanceKm <= 0.0 || trip.endOdometer < trip.startOdometer) {
       debugPrint(
           '[KiloClaim Integrity Guard] Ignored invalid zero/negative drive record.');
       return;
     }
 
-    final effectiveTrip = _jobSites.isNotEmpty
-        ? JobSiteGeofenceEngine.enrichTripWithJobSite(
-            trip: trip,
-            jobSites: _jobSites,
-            startLatitude: trip.startLat ?? _activeDriveStartPosition?.latitude,
-            endLatitude: trip.endLat ?? _activeDriveLastPosition?.latitude,
-            startLongitude:
-                trip.startLng ?? _activeDriveStartPosition?.longitude,
-            endLongitude: trip.endLng ?? _activeDriveLastPosition?.longitude,
-          )
-        : trip;
+    if (_removedTrips.containsKey(trip.id) || !trip.distanceKm.isFinite) return;
+    final effectiveTrip = saved ? trip : _prepareTrip(trip);
 
     final existingIdx = _trips.indexWhere((t) => t.id == effectiveTrip.id);
     final isNewTrip = existingIdx == -1;
@@ -2257,7 +2460,11 @@ class AppState extends ChangeNotifier {
     }
 
     _autoLinkCorroborationForTrip(effectiveTrip, persist: false);
-    _storageService?.saveTrips(_trips);
+    if (!saved ||
+        _trips.any(
+            (t) => t.id == effectiveTrip.id && !identical(t, effectiveTrip))) {
+      _storageService?.saveTrips(_tripSnapshot(_trips));
+    }
     notifyListeners();
     _autoSyncInBackground();
   }
@@ -2268,7 +2475,7 @@ class AppState extends ChangeNotifier {
     if (idx != -1) {
       _trips[idx] = trip;
       _autoLinkCorroborationForTrip(trip, persist: false);
-      _storageService?.saveTrips(_trips);
+      _storageService?.saveTrips(_tripSnapshot(_trips));
       notifyListeners();
       _autoSyncInBackground();
     }
@@ -2276,6 +2483,52 @@ class AppState extends ChangeNotifier {
 
   /// EVIDENCE GRAPH CASCADE: Delete a trip and unlink all associated expenses.
   /// Sets `clearLinkedTripId: true` on any expense pointing to this trip.
+  Future<bool> deleteTripChecked(Trip trip) async {
+    if (_savingWorkflow ||
+        _accountTransitionInProgress ||
+        _backupRestoreGate != null ||
+        !_trips.any((t) => t.id == trip.id)) {
+      return false;
+    }
+    _savingWorkflow = true;
+    final gate = _workflowSaveGate = Completer<void>();
+    try {
+      final owner = _currentUser?.id;
+      final next = _tripSnapshot(_trips)
+          .map((t) => t.id == trip.id
+              ? t.copyWith(
+                  deletedAt: DateTime.now().toUtc(),
+                  linkedExpenseIds: const [],
+                  evidenceLinks: const [])
+              : t)
+          .toList();
+      final expenses = _expenses.map((e) => e.linkedTripId == trip.id
+          ? e.copyWith(clearLinkedTripId: true)
+          : e).toList();
+      try {
+        if (_storageService != null &&
+            !await _storageService!.saveLedger(next, expenses)) {
+          return false;
+        }
+      } catch (_) {
+        return false;
+      }
+      if (_disposed || owner != _currentUser?.id) return false;
+      _expenses
+        ..clear()
+        ..addAll(expenses);
+      _trips.removeWhere((t) => t.id == trip.id);
+      _rememberRemoval(next.firstWhere((t) => t.id == trip.id));
+      notifyListeners();
+      _autoSyncInBackground();
+      return true;
+    } finally {
+      _savingWorkflow = false;
+      _workflowSaveGate = null;
+      gate.complete();
+    }
+  }
+
   void deleteTrip(String tripId) {
     bool expensesChanged = false;
     for (int i = 0; i < _expenses.length; i++) {
@@ -2290,8 +2543,8 @@ class AppState extends ChangeNotifier {
 
     final tripIdx = _trips.indexWhere((t) => t.id == tripId);
     if (tripIdx != -1) {
-      _trips.removeAt(tripIdx);
-      _storageService?.saveTrips(_trips);
+      _rememberRemoval(_trips.removeAt(tripIdx));
+      _storageService?.saveTrips(_tripSnapshot(_trips));
     }
 
     notifyListeners();
@@ -2626,7 +2879,7 @@ class AppState extends ChangeNotifier {
       _expenses[expIndex] = linked.updatedExpense;
       _trips[tripIndex] = linked.updatedTrip;
       _storageService?.saveExpenses(_expenses);
-      _storageService?.saveTrips(_trips);
+      _storageService?.saveTrips(_tripSnapshot(_trips));
     } else {
       final linked = EvidenceAutoMatchEngine.linkBidirectionally(
         expense: oldExp,
@@ -2637,7 +2890,7 @@ class AppState extends ChangeNotifier {
         confidenceScore: confidenceScore,
       );
       _trips[tripIndex] = linked.updatedTrip;
-      _storageService?.saveTrips(_trips);
+      _storageService?.saveTrips(_tripSnapshot(_trips));
     }
 
     notifyListeners();
@@ -2705,7 +2958,7 @@ class AppState extends ChangeNotifier {
       _storageService?.saveExpenses(_expenses);
     }
     if (tripsChanged) {
-      _storageService?.saveTrips(_trips);
+      _storageService?.saveTrips(_tripSnapshot(_trips));
     }
     notifyListeners();
     _autoSyncInBackground();
@@ -2713,8 +2966,23 @@ class AppState extends ChangeNotifier {
 
   Future<void> _adoptGuestReceipts(String account) async {
     try {
-      for (final vehicle in _vehicles) {
-        final guest = await ReceiptInboxService.open('guest', vehicle.id);
+      final vehicleIds = <String>{for (final v in _vehicles) v.id};
+      try {
+        final appDir =
+            await ReceiptImageOptimizationService().getEvidenceVaultDirectory();
+        final inboxRoot =
+            Directory('${appDir.parent.path}/receipt_inbox/guest');
+        if (await inboxRoot.exists()) {
+          await for (final entity in inboxRoot.list()) {
+            if (entity is Directory) {
+              final name = entity.path.split('/').last;
+              if (name.isNotEmpty) vehicleIds.add(name);
+            }
+          }
+        }
+      } catch (_) {}
+      for (final vid in vehicleIds) {
+        final guest = await ReceiptInboxService.open('guest', vid);
         await guest.migrateGuestTo(account);
       }
     } catch (e) {
@@ -2835,7 +3103,10 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> saveWorkflowReceipt(VehicleExpense expense) async {
+  Future<void> saveWorkflowReceipt(
+    VehicleExpense expense, {
+    bool triggerSync = true,
+  }) async {
     if (_backupRestoreGate != null) {
       throw StateError('Backup restoration is finishing. Try again shortly.');
     }
@@ -2909,18 +3180,12 @@ class AppState extends ChangeNotifier {
     final workflowGate = Completer<void>();
     _workflowSaveGate = workflowGate;
     try {
-      if (_storageService != null &&
-          !await _storageService!.saveExpenses(next)) {
-        throw StateError('Could not save this receipt. Try again.');
-      }
-      _expenses
-        ..clear()
-        ..addAll(next);
-      _rebuildExpenseLinks();
-      _autoLinkCorroborationForExpense(expense, persist: false);
-      await _storageService?.saveTrips(_trips);
+      final staged = [..._trips];
+      _rebuildExpenseLinks(stagedTrips: staged, stagedExpenses: next);
+      _autoLinkCorroborationForExpense(expense, persist: false, stagedTrips: staged);
+      await _commitLedger(staged, next);
       notifyListeners();
-      _autoSyncInBackground();
+      if (triggerSync) _autoSyncInBackground();
     } finally {
       _savingWorkflow = false;
       _workflowSaveGate = null;
@@ -2931,18 +3196,20 @@ class AppState extends ChangeNotifier {
   void _autoLinkCorroborationForExpense(
     VehicleExpense expense, {
     bool persist = true,
+    List<Trip>? stagedTrips,
   }) {
+    final trips = stagedTrips ?? _trips;
     if (expense.isDeleted || expense.isVaultOnly) return;
     final match = EvidenceAutoMatchEngine.findBestCorroboratingTrip(
       expense: expense,
-      candidateTrips: _trips,
+      candidateTrips: trips,
       receiptLatitude: expense.captureLatitude,
       receiptLongitude: expense.captureLongitude,
     );
     if (match == null) return;
-    final tripIndex = _trips.indexWhere((t) => t.id == match.trip.id);
+    final tripIndex = trips.indexWhere((t) => t.id == match.trip.id);
     if (tripIndex == -1) return;
-    final targetTrip = _trips[tripIndex];
+    final targetTrip = trips[tripIndex];
     final hasConfirmed = targetTrip.evidenceLinks.any((l) =>
         l.expenseId == expense.id &&
         l.linkKind == EvidenceLinkKind.corroboration &&
@@ -2957,9 +3224,9 @@ class AppState extends ChangeNotifier {
       associationMethod: match.associationMethod,
       confidenceScore: match.confidenceScore,
     );
-    _trips[tripIndex] = linked.updatedTrip;
+    trips[tripIndex] = linked.updatedTrip;
     if (persist) {
-      _storageService?.saveTrips(_trips);
+      _storageService?.saveTrips(_tripSnapshot(trips));
     }
   }
 
@@ -3005,7 +3272,7 @@ class AppState extends ChangeNotifier {
     if (changed) {
       _trips[tripIndex] = updatedTrip;
       if (persist) {
-        _storageService?.saveTrips(_trips);
+        _storageService?.saveTrips(_tripSnapshot(_trips));
       }
     }
   }
@@ -3028,7 +3295,7 @@ class AppState extends ChangeNotifier {
           provenance: EvidenceLinkProvenance.confirmed,
         );
         _trips[tripIndex] = linked.updatedTrip;
-        _storageService?.saveTrips(_trips);
+        _storageService?.saveTrips(_tripSnapshot(_trips));
       }
     }
 
@@ -3069,7 +3336,7 @@ class AppState extends ChangeNotifier {
           }
         }
         if (tripsChanged) {
-          _storageService?.saveTrips(_trips);
+          _storageService?.saveTrips(_tripSnapshot(_trips));
         }
       }
 
@@ -3078,6 +3345,32 @@ class AppState extends ChangeNotifier {
       _autoLinkCorroborationForExpense(expense);
       notifyListeners();
       _autoSyncInBackground();
+    }
+  }
+
+  final Set<String> _pendingDeletedExpenseIds = {};
+
+  Future<void> deleteExpenseChecked(String id) async {
+    if (_savingWorkflow || _accountTransitionInProgress ||
+        _backupRestoreGate != null || !_expenses.any((e) => e.id == id)) {
+      throw StateError('Receipt unavailable. Try again shortly.');
+    }
+    _savingWorkflow = true;
+    final gate = _workflowSaveGate = Completer<void>();
+    try {
+      final trips = _trips.map((trip) => trip.copyWith(
+        linkedExpenseIds: trip.linkedExpenseIds.where((e) => e != id).toList(),
+        evidenceLinks: trip.evidenceLinks.where((l) => l.expenseId != id).toList(),
+      )).toList();
+      await _commitLedger(trips, _expenses.where((e) => e.id != id).toList(),
+          deletedReceipt: id);
+      if (_currentUser != null) _pendingDeletedExpenseIds.add(id);
+      notifyListeners();
+      _autoSyncInBackground();
+    } finally {
+      _savingWorkflow = false;
+      _workflowSaveGate = null;
+      gate.complete();
     }
   }
 
@@ -3103,12 +3396,13 @@ class AppState extends ChangeNotifier {
       }
     }
     if (tripsChanged) {
-      _storageService?.saveTrips(_trips);
+      _storageService?.saveTrips(_tripSnapshot(_trips));
     }
 
     final expIdx = _expenses.indexWhere((e) => e.id == expenseId);
     if (expIdx != -1) {
       _expenses.removeAt(expIdx);
+      _pendingDeletedExpenseIds.add(expenseId);
       _storageService?.saveExpenses(_expenses);
     }
 
@@ -3116,11 +3410,18 @@ class AppState extends ChangeNotifier {
     _autoSyncInBackground();
   }
 
+  void triggerBackgroundSync() => _autoSyncInBackground();
+
+  bool _pendingAutoSync = false;
+
   void _autoSyncInBackground() {
     if (!isAuthenticated || currentUser == null) return;
-    if (_primaryVehicle != null && _syncStatus != SyncStatus.syncing) {
-      triggerSyncToCloud();
+    if (_primaryVehicle == null) return;
+    if (_syncStatus == SyncStatus.syncing) {
+      _pendingAutoSync = true;
+      return;
     }
+    triggerSyncToCloud();
   }
 
   EvidenceEngine createEvidenceEngine({String? financialYear}) {
@@ -3308,7 +3609,7 @@ class AppState extends ChangeNotifier {
         classification: TripClassification.business,
       );
       _autoLinkCorroborationForTrip(_trips[idx], persist: false);
-      _storageService?.saveTrips(_trips);
+      _storageService?.saveTrips(_tripSnapshot(_trips));
       notifyListeners();
       _autoSyncInBackground();
     }
@@ -3329,12 +3630,9 @@ class AppState extends ChangeNotifier {
     for (int i = 0; i < _trips.length; i++) {
       final t = _trips[i];
       if (tripIds.contains(t.id)) {
-        final assignedPurpose =
-            (defaultPurpose != null && defaultPurpose.isNotEmpty)
-                ? defaultPurpose
-                : (t.purpose.isNotEmpty && !t.purpose.contains('?')
-                    ? t.purpose
-                    : 'Client Site Visit');
+        final assignedPurpose = (defaultPurpose ?? t.purpose).trim();
+        if (!EvidenceReviewService.hasMeaningfulBusinessPurpose(
+            assignedPurpose)) { continue; }
 
         final mergedReview = <String, dynamic>{
           ...t.review,
@@ -3355,7 +3653,7 @@ class AppState extends ChangeNotifier {
     }
 
     if (changed) {
-      _storageService?.saveTrips(_trips);
+      _storageService?.saveTrips(_tripSnapshot(_trips));
       notifyListeners();
       _autoSyncInBackground();
     }
@@ -3367,7 +3665,7 @@ class AppState extends ChangeNotifier {
     if (idx != -1) {
       _trips[idx] = _trips[idx].copyWith(jobReference: jobReference);
       _autoLinkCorroborationForTrip(_trips[idx], persist: false);
-      _storageService?.saveTrips(_trips);
+      _storageService?.saveTrips(_tripSnapshot(_trips));
       notifyListeners();
       _autoSyncInBackground();
     }
@@ -3552,17 +3850,78 @@ class AppState extends ChangeNotifier {
 
     try {
       final results = <SyncResult>[];
+      final syncOwner = _currentUser!.id;
+      final syncToken = currentAccessToken;
+      _pendingDeletedExpenseIds.addAll(
+          _storageService?.pendingReceiptDeletes(syncOwner) ?? const <String>{});
+      for (final deletedId in List<String>.of(_pendingDeletedExpenseIds)) {
+        if (_currentUser?.id != syncOwner || currentAccessToken != syncToken) break;
+        final ok = await _syncEngine.softDeleteExpense(
+          expenseId: deletedId,
+          userId: syncOwner,
+          userToken: syncToken,
+        );
+        if (ok && _currentUser?.id == syncOwner &&
+            (await _storageService?.acknowledgeReceiptDelete(syncOwner, deletedId) ?? true)) {
+          _pendingDeletedExpenseIds.remove(deletedId);
+        }
+      }
       final vehiclesToSync =
           _vehicles.isEmpty ? [_primaryVehicle!] : List<Vehicle>.of(_vehicles);
       for (final vehicle in vehiclesToSync) {
+        if (_disposed ||
+            _currentUser?.id != syncOwner ||
+            currentAccessToken != syncToken) {
+          throw StateError('Session changed during backup.');
+        }
+        var checkpointChanged = false;
         results.add(await _syncEngine.syncToCloud(
             vehicle: vehicle,
-            trips: _trips.where((t) => t.vehicleId == vehicle.id).toList(),
-            expenses:
-                _expenses.where((e) => e.vehicleId == vehicle.id).toList(),
+            trips: _tripSnapshot(_trips)
+                .where((t) => t.vehicleId == vehicle.id)
+                .toList(),
+            onTripConflict: (remote) {
+              if (!_disposed &&
+                  _currentUser?.id == syncOwner &&
+                  currentAccessToken == syncToken) {
+                _tripConflicts[remote.id] = remote;
+              }
+            },
+            onTripSaved: (saved) {
+              if (_disposed ||
+                  _currentUser?.id != syncOwner ||
+                  currentAccessToken != syncToken) { return; }
+              _tripConflicts.remove(saved.id);
+              final index = _trips.indexWhere((t) => t.id == saved.id);
+              final current =
+                  index < 0 ? _removedTrips[saved.id] : _trips[index];
+              if (current == null) return;
+              final checked = current.copyWith(
+                  syncedDigest: saved.syncedDigest,
+                  serverVersion: saved.serverVersion);
+              if (index < 0) {
+                _removedTrips[saved.id] = checked;
+              } else {
+                _trips[index] = checked;
+              }
+              checkpointChanged = true;
+            },
+            expenses: _expenses
+                .where((e) => e.vehicleId == vehicle.id || e.vehicleId == null)
+                .toList(),
             userToken: currentAccessToken,
             userId: _currentUser?.id,
             requireAuth: true));
+        if (_disposed ||
+            _currentUser?.id != syncOwner ||
+            currentAccessToken != syncToken) {
+          throw StateError('Session changed during backup.');
+        }
+        if (checkpointChanged &&
+            _storageService != null &&
+            !await _storageService!.saveTrips(_tripSnapshot(_trips))) {
+          throw StateError('Could not save trip backup status.');
+        }
       }
       if (_jobSites.isNotEmpty) {
         results.add(await _syncEngine.syncJobSitesToCloud(
@@ -3613,6 +3972,14 @@ class AppState extends ChangeNotifier {
       _lastSyncResult = errRes;
       notifyListeners();
       return errRes;
+    } finally {
+      if (_pendingAutoSync &&
+          isAuthenticated &&
+          currentUser != null &&
+          _primaryVehicle != null) {
+        _pendingAutoSync = false;
+        unawaited(triggerSyncToCloud());
+      }
     }
   }
 
@@ -3691,7 +4058,7 @@ class AppState extends ChangeNotifier {
       }
 
       if (!isCurrent()) return superseded();
-      final result = await _syncEngine.restoreFromCloud(
+      var result = await _syncEngine.restoreFromCloud(
         userToken: token,
         userId: owner,
         requireAuth: true,
@@ -3724,24 +4091,87 @@ class AppState extends ChangeNotifier {
           _storageService?.savePrimaryVehicleId(_primaryVehicle!.id);
         }
         if (result.trips.isNotEmpty) {
+          var conflicts = 0;
           for (final cloudTrip in result.trips) {
             final idx = _trips.indexWhere((t) => t.id == cloudTrip.id);
-            if (idx != -1) {
-              _trips[idx] = cloudTrip.copyWith(
-                evidenceLinks: _mergeEvidenceLinks(
-                  localLinks: _trips[idx].evidenceLinks,
-                  cloudLinks: cloudTrip.evidenceLinks,
-                ),
-              );
+            final local = idx < 0 ? _removedTrips[cloudTrip.id] : _trips[idx];
+            _tripConflicts.remove(cloudTrip.id);
+            final remoteDigest = _syncEngine.tripDigest(cloudTrip, owner);
+            if (local != null) {
+              final digest = _syncEngine.tripDigest(local, owner);
+              if (!local.isDeleted && digest == remoteDigest) {
+                // The cloud copy intentionally omits private fields. A matching
+                // projection only needs a new checkpoint and evidence links.
+                _trips[idx] = local.copyWith(
+                    serverVersion: cloudTrip.serverVersion,
+                    syncedDigest: remoteDigest,
+                    evidenceLinks: _mergeEvidenceLinks(
+                        localLinks: local.evidenceLinks,
+                        cloudLinks: cloudTrip.evidenceLinks));
+                continue;
+              }
+              if (local.isDeleted && !cloudTrip.isDeleted) {
+                // Even a legacy deletion must never return to the active ledger.
+                if (local.serverVersion == null) {
+                  _removedTrips[local.id] =
+                      local.copyWith(serverVersion: cloudTrip.serverVersion);
+                } else if (local.serverVersion != cloudTrip.serverVersion) {
+                  _tripConflicts[local.id] = cloudTrip;
+                  conflicts++;
+                }
+                continue;
+              }
+              if (!local.isDeleted &&
+                  digest != local.syncedDigest &&
+                  digest != remoteDigest) {
+                if (local.syncedDigest != remoteDigest) {
+                  _tripConflicts[local.id] = cloudTrip;
+                  conflicts++;
+                } else if (cloudTrip.serverVersion != local.serverVersion) {
+                  _trips[idx] =
+                      local.copyWith(serverVersion: cloudTrip.serverVersion);
+                }
+                continue;
+              }
+            }
+            if (cloudTrip.isDeleted) {
+              if (idx >= 0) _trips.removeAt(idx);
+              _rememberRemoval(cloudTrip.copyWith(syncedDigest: remoteDigest));
+              continue;
+            }
+            final restored = cloudTrip.copyWith(syncedDigest: remoteDigest);
+            if (idx >= 0) {
+              _trips[idx] = restored.retainingDeviceData(_trips[idx]).copyWith(
+                    evidenceLinks: _mergeEvidenceLinks(
+                      localLinks: _trips[idx].evidenceLinks,
+                      cloudLinks: cloudTrip.evidenceLinks,
+                    ),
+                  );
             } else {
-              _trips.add(cloudTrip);
+              _trips.add(restored);
             }
           }
-          _trips.sort((a, b) => a.date.compareTo(b.date));
-          _storageService?.saveTrips(_trips);
+          if (conflicts > 0) {
+            result = CloudRestoreResult(
+                success: false,
+                vehicles: result.vehicles,
+                trips: result.trips,
+                expenses: result.expenses,
+                jobSites: result.jobSites,
+                evidenceLinks: result.evidenceLinks,
+                corruptedRecordsCount: result.corruptedRecordsCount,
+                errorMessage:
+                    '$conflicts trip conflicts. Local edits kept. Review before retrying. ${result.errorMessage ?? ''}');
+          }
+          _trips.sort((a, b) => b.date.compareTo(a.date));
         }
         if (result.expenses.isNotEmpty) {
+          final deleted = _storageService?.pendingReceiptDeletes(owner!) ?? const <String>{};
           for (final cloudExp in result.expenses) {
+            if (deleted.contains(cloudExp.id) ||
+                _pendingDeletedExpenseIds.contains(cloudExp.id)) {
+              continue;
+            }
             final idx = _expenses.indexWhere((e) => e.id == cloudExp.id);
             if (idx != -1) {
               _expenses[idx] = cloudExp;
@@ -3750,10 +4180,12 @@ class AppState extends ChangeNotifier {
             }
           }
           _expenses.sort((a, b) => a.date.compareTo(b.date));
-          _storageService?.saveExpenses(_expenses);
         }
         _rebuildExpenseLinks();
-        await _storageService?.saveTrips(_trips);
+        if (_storageService != null &&
+            !await _storageService!.saveLedger(_tripSnapshot(_trips), _expenses)) {
+          throw StateError('Could not save recovered trips on this device.');
+        }
         if (!isCurrent()) return superseded();
         if (result.jobSites.isNotEmpty) {
           for (final cloudSite in result.jobSites) {
@@ -3774,6 +4206,13 @@ class AppState extends ChangeNotifier {
         _syncErrorMessage = result.errorMessage;
       }
       notifyListeners();
+      final pendingTrips = _tripSnapshot(_trips).any((t) =>
+          t.serverVersion != null &&
+          t.syncedDigest != _syncEngine.tripDigest(t, owner));
+      if ((_pendingAutoSync || pendingTrips) && result.success && isCurrent()) {
+        _pendingAutoSync = false;
+        _autoSyncInBackground();
+      }
       return result;
     } catch (e) {
       if (!isCurrent()) return superseded();
@@ -3946,6 +4385,9 @@ class AppState extends ChangeNotifier {
       _primaryVehicle = null;
       _vehicles.clear();
       _trips.clear();
+      _removedTrips.clear();
+      _tripConflicts.clear();
+      _pendingDeletedExpenseIds.clear();
       _expenses.clear();
       _evidenceList.clear();
       _annualOdometers.clear();
@@ -4000,6 +4442,9 @@ class AppState extends ChangeNotifier {
       _primaryVehicle = null;
       _vehicles.clear();
       _trips.clear();
+      _removedTrips.clear();
+      _tripConflicts.clear();
+      _pendingDeletedExpenseIds.clear();
       _expenses.clear();
       _evidenceList.clear();
       _annualOdometers.clear();
@@ -4049,6 +4494,9 @@ class AppState extends ChangeNotifier {
     _primaryVehicle = null;
     _vehicles.clear();
     _trips.clear();
+    _removedTrips.clear();
+    _tripConflicts.clear();
+    _pendingDeletedExpenseIds.clear();
     _expenses.clear();
     _evidenceList.clear();
     _annualOdometers.clear();
@@ -4075,11 +4523,14 @@ class AppState extends ChangeNotifier {
     } else {
       _trips.insert(0, result.primaryTrip);
     }
-    _trips.insert(idx != -1 ? idx + 1 : 1, result.secondaryTrip);
+    _trips.removeWhere((t) => t.id == result.secondaryTrip.id);
+    _trips.insert(_trips.indexWhere((t) => t.id == result.primaryTrip.id) + 1,
+        result.secondaryTrip);
     _autoLinkCorroborationForTrip(result.primaryTrip, persist: false);
     _autoLinkCorroborationForTrip(result.secondaryTrip, persist: false);
-    _storageService?.saveTrips(_trips);
+    _storageService?.saveTrips(_tripSnapshot(_trips));
     notifyListeners();
+    _autoSyncInBackground();
   }
 
   /// Finds same-day consecutive business trip chains eligible under ITAA 1997 s 28-125(3).
@@ -4099,11 +4550,21 @@ class AppState extends ChangeNotifier {
       purposeOverride: purposeOverride,
     );
     final ids = chain.map((t) => t.id).toSet();
+    for (final trip in _trips.where((t) => ids.contains(t.id))) {
+      _rememberRemoval(trip);
+    }
+    for (var i = 0; i < _expenses.length; i++) {
+      if (ids.contains(_expenses[i].linkedTripId)) {
+        _expenses[i] = _expenses[i].copyWith(linkedTripId: combined.id);
+      }
+    }
+    _storageService?.saveExpenses(_expenses);
     _trips.removeWhere((t) => ids.contains(t.id));
     _trips.insert(0, combined);
     _autoLinkCorroborationForTrip(combined, persist: false);
-    _storageService?.saveTrips(_trips);
+    _storageService?.saveTrips(_tripSnapshot(_trips));
     notifyListeners();
+    _autoSyncInBackground();
     return _trips.firstWhere((t) => t.id == combined.id,
         orElse: () => combined);
   }
@@ -4439,8 +4900,7 @@ class AppState extends ChangeNotifier {
     required VehicleExpense expense,
     Trip? trip,
   }) async {
-    final idx =
-        _bankTransactions.indexWhere((t) => t.id == transaction.id);
+    final idx = _bankTransactions.indexWhere((t) => t.id == transaction.id);
     if (idx < 0) return;
     _bankTransactions[idx] = const BankMatchEngine().confirmMatch(
       transaction: _bankTransactions[idx],

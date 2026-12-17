@@ -86,7 +86,15 @@ class ReceiptAuditService {
       return a == b;
     }
 
+    const metadataOnlyFields = {
+      'pagePaths',
+      'pageHashes',
+      'duplicateReviewed',
+      'groupingReviewed',
+      'transportPageHashes',
+    };
     final changedFields = current.keys.where((key) {
+      if (metadataOnlyFields.contains(key)) return false;
       final baseline = previous?.currentFields.containsKey(key) == true
           ? previous!.currentFields[key]
           : observations[key];
@@ -203,6 +211,14 @@ class ReceiptAuditService {
   }
 
   static Future<bool> _decode(Uint8List bytes) async {
+    if (bytes.length >= 10 &&
+        bytes[0] == 0x25 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x44 &&
+        bytes[3] == 0x46 &&
+        bytes[4] == 0x2D) {
+      return true;
+    }
     try {
       final codec = await ui.instantiateImageCodec(bytes);
       try {

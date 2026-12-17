@@ -76,6 +76,13 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
       resolvedDestination: _endAddress,
     );
 
+    if (mounted && widget.appState.orphanedInFlightTrip != null) {
+      setState(() => _isClaiming = false);
+      AppToast.show(
+          context, 'Trip not saved. Your recording is still available.',
+          isError: true);
+      return;
+    }
     if (mounted) {
       AppToast.show(
         context,
@@ -208,7 +215,6 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
               ],
             ),
             const SizedBox(height: 8),
-
             Text(
               'Your previous drive was interrupted when the app closed. KiloClaim protected your tax deduction data.',
               style: AppType.navLabel.copyWith(
@@ -218,7 +224,6 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
               ),
             ),
             const SizedBox(height: 10),
-
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
@@ -275,7 +280,6 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
               ),
             ),
             const SizedBox(height: 12),
-
             Row(
               children: [
                 Expanded(

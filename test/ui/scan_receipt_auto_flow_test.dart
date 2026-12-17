@@ -74,11 +74,9 @@ void main() {
             autoStartScanner: true)));
     scanner.result.complete(['/receipt.jpg']);
     await tester.pump();
-    await tester.pump();
-    final processing = tester
-        .widget<ReceiptProcessingView>(find.byType(ReceiptProcessingView));
-    expect(processing.imagePath, '/receipt.jpg');
-    expect(find.byType(ExpenseDetailScreen), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.byType(ReceiptProcessingView), findsNothing);
+    expect(find.byType(ExpenseDetailScreen), findsOneWidget);
     ocr.result.completeError(Exception('OCR unavailable'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

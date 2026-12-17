@@ -1,3 +1,5 @@
+import '../../../../services/engine/evidence_review_service.dart';
+import '../trip_save.dart';
 import 'package:flutter/material.dart';
 import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
@@ -41,8 +43,8 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
 
   TripClassificationContext _contextFor(Trip trip) {
     final vehicle = widget.appState.vehicles
-        .where((v) => v.id == trip.vehicleId)
-        .firstOrNull ??
+            .where((v) => v.id == trip.vehicleId)
+            .firstOrNull ??
         widget.appState.primaryVehicle;
     return TripClassificationContext(
       userProfile: widget.appState.userProfile,
@@ -73,8 +75,8 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
     super.dispose();
   }
 
-  void _signOffHighConfidenceBatch(
-      List<ClassifiedTripAssessment> highConfidenceList) {
+  Future<void> _signOffHighConfidenceBatch(
+      List<ClassifiedTripAssessment> highConfidenceList) async {
     HapticFeedback.heavyImpact();
     final isLogbook =
         widget.appState.primaryVehicle?.taxMethod == TaxMethod.logbook;
@@ -93,17 +95,27 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
         .toList();
 
     for (final assessment in selectedAssessments) {
-      widget.appState.batchApproveTrips(
-        tripIds: [assessment.trip.id],
-        defaultPurpose: assessment.suggestedPurpose,
-        jobReference: jobRef,
-        bulkyToolsCarried: assessment.suggestedBulkyTools ? true : null,
-        reviewMetadata: {
-          'confirmationMethod': '1tap_batch_signoff',
-          'evidenceSignals':
-              assessment.evidenceSignals.map((s) => s.name).toList(),
-        },
-      );
+      if (!EvidenceReviewService.hasMeaningfulBusinessPurpose(
+          assessment.suggestedPurpose)) {
+        await classifyTrip(context, widget.appState, assessment.trip,
+            TripClassification.business);
+        return;
+      }
+      final updated = assessment.trip.copyWith(
+          classification: TripClassification.business,
+          purpose: assessment.suggestedPurpose,
+          jobReference: jobRef,
+          review: {
+            ...assessment.trip.review,
+            'userConfirmedAt': DateTime.now().toUtc().toIso8601String(),
+            'confirmationMethod': '1tap_batch_signoff',
+            'evidenceSignals':
+                assessment.evidenceSignals.map((s) => s.name).toList(),
+          });
+      if (!await saveTripFromUi(context, widget.appState, updated) || !mounted) {
+        return;
+      }
+      _selectedHighConfidenceIds.remove(updated.id);
     }
 
     final summaryMsg = isLogbook
@@ -121,26 +133,25 @@ class _CpkBatchReviewSheetState extends State<CpkBatchReviewSheet> {
     }
   }
 
-  void _resolveIndividualTrip(Trip trip,
-      {required bool isBusiness, required String purpose}) {
+  Future<void> _resolveIndividualTrip(Trip trip,
+      {required bool isBusiness, required String purpose}) async {
     HapticFeedback.mediumImpact();
-    if (isBusiness) {
-      widget.appState.batchApproveTrips(
-        tripIds: [trip.id],
-        defaultPurpose: purpose,
-        jobReference: _jobRefController.text.trim().isNotEmpty
-            ? _jobRefController.text.trim()
-            : null,
-      );
+    if (isBusiness &&
+        !EvidenceReviewService.hasMeaningfulBusinessPurpose(purpose)) {
+      await classifyTrip(
+          context, widget.appState, trip, TripClassification.business);
     } else {
-      widget.appState.updateTrip(
-        trip.copyWith(
-          classification: TripClassification.personal,
-          purpose: 'Personal journey',
-        ),
-      );
+      final updated = trip.copyWith(
+          classification: isBusiness
+              ? TripClassification.business
+              : TripClassification.personal,
+          purpose: isBusiness ? purpose : 'Personal journey',
+          jobReference: _jobRefController.text.trim().isEmpty
+              ? null
+              : _jobRefController.text.trim());
+      if (!await saveTripFromUi(context, widget.appState, updated)) return;
     }
-
+    if (!mounted) return;
     if (widget.appState.missingComplianceTrips.isEmpty) {
       Navigator.of(context).pop();
     } else {

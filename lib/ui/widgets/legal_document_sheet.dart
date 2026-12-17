@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_color.dart';
 import '../../core/theme/app_typography.dart';
 import 'app_bottom_sheet.dart';
+import 'preferences_panel.dart';
 
 enum LegalTab { privacy, terms }
 
@@ -17,6 +18,7 @@ class LegalDocumentSheet extends StatefulWidget {
       {LegalTab initialTab = LegalTab.privacy}) {
     AppBottomSheet.show(
       context,
+      backgroundColor: AppColor.canvas,
       builder: (ctx) => LegalDocumentSheet(initialTab: initialTab),
     );
   }
@@ -36,158 +38,32 @@ class _LegalDocumentSheetState extends State<LegalDocumentSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final sheetHeight = constraints.maxHeight.isFinite
-            ? constraints.maxHeight * 0.88
-            : 640.0;
-        return Container(
-          height: sheetHeight,
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            boxShadow: [
-              BoxShadow(
-                color: AppColor.scrimMedium,
-                blurRadius: 24,
-                offset: Offset(0, -4),
-              ),
-            ],
-          ),
-          child: Column(
-            children: [
-              const SizedBox(height: 10),
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColor.line,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Legal',
-                        style: AppType.section.copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Flexible(
-                      child: TextButton(
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColor.surfaceNavy,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 12),
-                          minimumSize: const Size(64, 48),
-                          tapTargetSize: MaterialTapTargetSize.padded,
-                        ),
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: Text(
-                          'Done',
-                          style: AppType.cardTitle
-                              .copyWith(color: AppColor.surfaceNavy),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: AppColor.surfaceMuted,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _buildTabButton(
-                          title: 'Privacy Policy',
-                          tab: LegalTab.privacy,
-                        ),
-                      ),
-                      Expanded(
-                        child: _buildTabButton(
-                          title: 'Terms of Service',
-                          tab: LegalTab.terms,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Divider(height: 1, color: AppColor.line),
-
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(20, 18, 20, bottomInset + 24),
-                  child: _currentTab == LegalTab.privacy
-                      ? _buildPrivacyPolicyContent()
-                      : _buildTermsOfServiceContent(),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildTabButton({required String title, required LegalTab tab}) {
-    final isSelected = _currentTab == tab;
-    return GestureDetector(
-      onTap: () {
-        if (!isSelected) {
-          setState(() => _currentTab = tab);
-        }
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeInOut,
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        decoration: BoxDecoration(
-          color: isSelected ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 3,
-                    offset: const Offset(0, 1.5),
-                  ),
-                ]
-              : null,
-        ),
-        child: Center(
-          child: Text(
-            title,
-            style: AppType.secondary.copyWith(
-              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-              color: isSelected ? AppColor.ink : AppColor.inkMuted,
-            ),
-          ),
-        ),
-      ),
-    );
+    return PreferencesPanel(
+        title: 'Privacy & terms',
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Wrap(spacing: 8, runSpacing: 4, children: [
+            for (final tab in LegalTab.values)
+              ChoiceChip(
+                  showCheckmark: false,
+                  selectedColor: AppColor.surfaceNavy,
+                  backgroundColor: AppColor.surface,
+                  side: BorderSide.none,
+                  labelStyle: AppType.cardTitle.copyWith(
+                      color: tab == _currentTab ? Colors.white : AppColor.ink),
+                  label: Text(tab == LegalTab.privacy
+                      ? 'Privacy Policy'
+                      : 'Terms of Service'),
+                  selected: tab == _currentTab,
+                  onSelected: (_) => setState(() => _currentTab = tab)),
+          ]),
+          const SizedBox(height: 16),
+          PreferenceGroup(padding: const EdgeInsets.all(16), children: [
+            _currentTab == LegalTab.privacy
+                ? _buildPrivacyPolicyContent()
+                : _buildTermsOfServiceContent()
+          ]),
+        ]));
   }
 
   Widget _buildPrivacyPolicyContent() {

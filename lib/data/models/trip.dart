@@ -8,7 +8,7 @@ enum TripClassification {
   String get displayName {
     switch (this) {
       case TripClassification.business:
-        return 'Business (Deductible)';
+        return 'Business';
       case TripClassification.personal:
         return 'Personal';
       case TripClassification.unclassified:
@@ -112,10 +112,8 @@ class TripEvidenceLink {
     return TripEvidenceLink(
       id: json['id'] as String,
       tripId: json['tripId'] as String? ?? json['trip_id'] as String? ?? '',
-      jobSiteId:
-          json['jobSiteId'] as String? ?? json['job_site_id'] as String?,
-      expenseId:
-          json['expenseId'] as String? ?? json['expense_id'] as String?,
+      jobSiteId: json['jobSiteId'] as String? ?? json['job_site_id'] as String?,
+      expenseId: json['expenseId'] as String? ?? json['expense_id'] as String?,
       evidenceId:
           json['evidenceId'] as String? ?? json['evidence_id'] as String?,
       confidenceScore:
@@ -144,6 +142,9 @@ class TripEvidenceLink {
 /// - Evidence Source (Auto telemetry vs manual)
 class Trip {
   final String id;
+  // Local sync checkpoint, never included in the cloud review or exports.
+  final String? syncedDigest;
+  final String? serverVersion;
   final String vehicleId;
   final double distanceKm;
   final DateTime date;
@@ -206,6 +207,8 @@ class Trip {
 
   Trip({
     required this.id,
+    this.syncedDigest,
+    this.serverVersion,
     required this.vehicleId,
     double distanceKm = 0.0,
     required this.date,
@@ -255,8 +258,33 @@ class Trip {
   bool get isBusiness => classification == TripClassification.business;
   bool get isDeleted => deletedAt != null;
 
+  /// Cloud backups omit device telemetry and redact private addresses.
+  Trip retainingDeviceData(Trip local) {
+    if (id != local.id || vehicleId != local.vehicleId || isDeleted) {
+      return this;
+    }
+    return copyWith(
+      routePolyline: local.routePolyline,
+      detectedPoi: local.detectedPoi,
+      startLat: local.startLat,
+      startLng: local.startLng,
+      endLat: local.endLat,
+      endLng: local.endLng,
+      stoppedAt: local.stoppedAt,
+      stoppedDuration: local.stoppedDuration,
+      isPassengerUnverified: local.isPassengerUnverified,
+      originAddress:
+          originAddress == 'Personal Location' ? local.originAddress : null,
+      destinationAddress: destinationAddress == 'Personal Destination'
+          ? local.destinationAddress
+          : null,
+    );
+  }
+
   Trip copyWith({
     String? id,
+    String? syncedDigest,
+    String? serverVersion,
     String? vehicleId,
     double? distanceKm,
     DateTime? date,
@@ -289,6 +317,8 @@ class Trip {
   }) {
     return Trip(
       id: id ?? this.id,
+      syncedDigest: syncedDigest ?? this.syncedDigest,
+      serverVersion: serverVersion ?? this.serverVersion,
       vehicleId: vehicleId ?? this.vehicleId,
       distanceKm: distanceKm ?? this.distanceKm,
       date: date ?? this.date,
@@ -307,7 +337,8 @@ class Trip {
       jobId: clearJob ? null : (jobId ?? this.jobId),
       routePolyline: routePolyline ?? this.routePolyline,
       detectedPoi: detectedPoi ?? this.detectedPoi,
-      isPassengerUnverified: isPassengerUnverified ?? this.isPassengerUnverified,
+      isPassengerUnverified:
+          isPassengerUnverified ?? this.isPassengerUnverified,
       startLat: startLat ?? this.startLat,
       startLng: startLng ?? this.startLng,
       endLat: endLat ?? this.endLat,
@@ -335,6 +366,8 @@ class Trip {
   Map<String, dynamic> toJson() {
     return {
       'id': id,
+      if (syncedDigest != null) 'syncedDigest': syncedDigest,
+      if (serverVersion != null) 'serverVersion': serverVersion,
       'vehicleId': vehicleId,
       'distanceKm': distanceKm,
       'date': date.toIso8601String(),
@@ -388,10 +421,13 @@ class Trip {
         ((json['endOdometer'] ?? json['end_odometer']) as num?)?.toDouble() ??
             0.0;
 
-    final review = Map<String, dynamic>.from((json['review'] as Map?) ?? const {});
+    final review =
+        Map<String, dynamic>.from((json['review'] as Map?) ?? const {});
     final syncedEndDate = review.remove('journeyEndDate');
     return Trip(
       id: json['id'] as String,
+      syncedDigest: json['syncedDigest'] as String?,
+      serverVersion: (json['serverVersion'] ?? json['updated_at']) as String?,
       vehicleId: (json['vehicleId'] ?? json['vehicle_id']) as String,
       distanceKm: clampedDist,
       date: DateTime.parse(json['date'] as String),
@@ -400,7 +436,7 @@ class Trip {
       endOdometer: endOdo,
       classification: TripClassification.values.firstWhere(
         (c) => c.name == json['classification'],
-        orElse: () => TripClassification.business,
+        orElse: () => TripClassification.unclassified,
       ),
       originAddress:
           (json['originAddress'] ?? json['origin_address']) as String?,
@@ -429,17 +465,38 @@ class Trip {
           ? Map<String, dynamic>.from(
               (json['detectedPoi'] ?? json['detected_poi']) as Map)
           : null,
-      isPassengerUnverified:
-          (json['isPassengerUnverified'] ?? json['is_passenger_unverified']) as bool? ?? false,
-      startLat: ((json['startLat'] ?? json['start_lat'] ?? json['startLatitude'] ?? json['start_latitude']) as num?)?.toDouble(),
-      startLng: ((json['startLng'] ?? json['start_lng'] ?? json['startLongitude'] ?? json['start_longitude']) as num?)?.toDouble(),
-      endLat: ((json['endLat'] ?? json['end_lat'] ?? json['endLatitude'] ?? json['end_latitude']) as num?)?.toDouble(),
-      endLng: ((json['endLng'] ?? json['end_lng'] ?? json['endLongitude'] ?? json['end_longitude']) as num?)?.toDouble(),
-      enteredEndDate: DateTime.tryParse((json['enteredEndDate'] ?? syncedEndDate)?.toString() ?? ''),
+      isPassengerUnverified: (json['isPassengerUnverified'] ??
+              json['is_passenger_unverified']) as bool? ??
+          false,
+      startLat: ((json['startLat'] ??
+              json['start_lat'] ??
+              json['startLatitude'] ??
+              json['start_latitude']) as num?)
+          ?.toDouble(),
+      startLng: ((json['startLng'] ??
+              json['start_lng'] ??
+              json['startLongitude'] ??
+              json['start_longitude']) as num?)
+          ?.toDouble(),
+      endLat: ((json['endLat'] ??
+              json['end_lat'] ??
+              json['endLatitude'] ??
+              json['end_latitude']) as num?)
+          ?.toDouble(),
+      endLng: ((json['endLng'] ??
+              json['end_lng'] ??
+              json['endLongitude'] ??
+              json['end_longitude']) as num?)
+          ?.toDouble(),
+      enteredEndDate: DateTime.tryParse(
+          (json['enteredEndDate'] ?? syncedEndDate)?.toString() ?? ''),
       stoppedAt: json['stoppedAt'] != null
           ? DateTime.tryParse(json['stoppedAt'] as String)
-          : (json['stopped_at'] != null ? DateTime.tryParse(json['stopped_at'] as String) : null),
-      stoppedDuration: (json['stoppedDuration'] ?? json['stopped_duration']) as int?,
+          : (json['stopped_at'] != null
+              ? DateTime.tryParse(json['stopped_at'] as String)
+              : null),
+      stoppedDuration:
+          (json['stoppedDuration'] ?? json['stopped_duration']) as int?,
       evidenceLinks: (json['evidenceLinks'] as List<dynamic>?)
               ?.map((e) => TripEvidenceLink.fromJson(
                   Map<String, dynamic>.from(e as Map)))

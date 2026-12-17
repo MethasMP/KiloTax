@@ -1,3 +1,6 @@
+import 'package:provider/provider.dart';
+import '../../widgets/trip_banner.dart';
+import 'trip_save.dart';
 import '../../widgets/vertical_timeline_entry.dart';
 import '../../widgets/adaptive_row.dart';
 import '../../widgets/app_bottom_sheet.dart';
@@ -118,7 +121,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     _applyBulkyToolsUpdate(enabled);
   }
 
-  void _updateClassification(TripClassification classification) {
+  Future<void> _updateClassification(TripClassification classification) async {
     HapticFeedback.selectionClick();
     final current = _currentTrip;
     if (current.review.isNotEmpty ||
@@ -157,13 +160,15 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
       classification: classification,
       purpose: newPurpose,
     );
+    if (!await saveTripFromUi(context, widget.appState, updated) || !mounted) {
+      return;
+    }
     setState(() {
       _localTrip = updated;
     });
-    widget.appState.updateTrip(updated);
   }
 
-  void _applyBulkyToolsUpdate(bool qualifies) {
+  Future<void> _applyBulkyToolsUpdate(bool qualifies) async {
     HapticFeedback.mediumImpact();
     final current = _currentTrip;
     String newPurpose;
@@ -192,10 +197,12 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
               ? TripClassification.personal
               : current.classification),
     );
+    if (!await saveTripFromUi(context, widget.appState, updated) || !mounted) {
+      return;
+    }
     setState(() {
       _localTrip = updated;
     });
-    widget.appState.updateTrip(updated);
 
     AppToast.show(
       context,
@@ -206,14 +213,26 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.appState,
-      builder: (context, _) => _buildTripDetail(context),
-    );
+    return ChangeNotifierProvider<AppState>.value(
+        value: widget.appState,
+        child: Selector<AppState, List<Object?>>(
+            selector: (_, state) {
+              final trip = _currentTrip;
+              return [
+                trip,
+                state.vehicles.where((v) => v.id == trip.vehicleId).firstOrNull,
+                state.taxRuleService.getRateForDate(trip.date),
+                _matchesVerifiedPoi(trip, state),
+                if (trip.linkedExpenseIds.isNotEmpty ||
+                    trip.evidenceLinks.isNotEmpty)
+                  state.expenses
+              ];
+            },
+            builder: (context, data, _) =>
+                _buildTripDetail(context, data.first! as Trip)));
   }
 
-  Widget _buildTripDetail(BuildContext context) {
-    final trip = _currentTrip;
+  Widget _buildTripDetail(BuildContext context, Trip trip) {
     final appState = widget.appState;
     final bulkySuggestion = BulkyToolsSuggestionEngine.evaluate(trip);
     final isBulkyToolsActive = trip.purpose.contains('Bulky Tools');
@@ -265,7 +284,8 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
               final edit = FilledButton.icon(
                 onPressed: () => _openQuickResolve(trip, appState),
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColor.brand,
+                  backgroundColor: tripInk,
+                  shape: const StadiumBorder(),
                   foregroundColor: AppColor.onNavy,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   minimumSize: const Size(48, 48),
@@ -297,9 +317,9 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
           ),
         ),
       ),
-      backgroundColor: AppColor.canvas,
+      backgroundColor: tripCanvas,
       appBar: AppBar(
-        backgroundColor: AppColor.surface,
+        backgroundColor: tripCanvas,
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: IconButton(
@@ -314,11 +334,42 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
             fontWeight: FontWeight.w700,
           ),
         ),
+        actions: [
+          IconButton(
+              tooltip: 'Delete trip',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () async {
+                final confirmed = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                          title: const Text('Delete this trip?'),
+                          content: const Text(
+                              'Linked receipts will stay in Expenses. This trip will be removed from your other devices after sync.'),
+                          actions: [
+                            TextButton(
+                                onPressed: () => Navigator.pop(ctx, false),
+                                child: const Text('Cancel')),
+                            TextButton(
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: const Text('Delete')),
+                          ],
+                        ));
+                if (confirmed != true || !context.mounted) return;
+                final saved = await widget.appState.deleteTripChecked(trip);
+                if (!context.mounted) return;
+                if (saved) {
+                  Navigator.pop(context);
+                } else {
+                  AppToast.show(context, 'Trip not deleted. Try again.',
+                      isError: true);
+                }
+              }),
+        ],
         centerTitle: true,
       ),
       body: SingleChildScrollView(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -347,7 +398,9 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                 bulkySuggestion: bulkySuggestion,
               ),
             ],
-            if (trip.linkedExpenseIds.isNotEmpty) ...[
+            if (trip.linkedExpenseIds.isNotEmpty ||
+                trip.evidenceLinks.isNotEmpty ||
+                (trip.jobReference?.trim().isNotEmpty ?? false)) ...[
               const SizedBox(height: 12),
               _buildEvidenceGraphCapsule(trip, appState),
             ],
@@ -402,62 +455,74 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     required TaxMethod method,
     required double claimAmount,
   }) {
-    Widget metric(String label, String value, {bool accent = false}) =>
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label,
-              style: AppType.secondary.copyWith(color: AppColor.onNavyMuted)),
-          const SizedBox(height: S.xs),
-          Text(value,
-              style: AppType.title.copyWith(
-                  color: accent ? AppColor.positiveTintStrong : AppColor.onNavy,
-                  fontFeatures: AppType.tabular)),
-        ]);
     final estimate =
         method == TaxMethod.centsPerKm && trip.businessDistanceKm > 0;
-    return Container(
-        decoration:
-            BoxDecoration(color: AppColor.surfaceNavy, borderRadius: R.cardR),
-        padding: const EdgeInsets.all(S.lg),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            const Icon(LucideIcons.car,
-                size: 18, color: AppColor.brandTintStrong),
-            const SizedBox(width: S.sm),
-            Expanded(
-                child: Text(vehicleName,
-                    style: AppType.secondary.copyWith(color: AppColor.onNavy)))
-          ]),
-          const Divider(height: S.xxl, color: AppColor.navyLine),
+    final missing = [
+      if (trip.classification == TripClassification.unclassified) 'trip use',
+      if (trip.isBusiness || trip.isMixed) ...[
+        if (trip.destinationAddress?.trim().isNotEmpty != true) 'destination',
+        if (!EvidenceReviewService.hasMeaningfulBusinessPurpose(trip.purpose))
+          'work purpose',
+      ],
+      if (method == TaxMethod.logbook) ...[
+        if (trip.recordedEndDate == null) 'end date',
+        if (trip.endOdometer <= trip.startOdometer ||
+            (trip.endOdometer - trip.startOdometer - trip.distanceKm).abs() >
+                0.1)
+          'odometer readings',
+      ],
+    ];
+    final methodLabel = switch (method) {
+      TaxMethod.logbook => 'Logbook',
+      TaxMethod.centsPerKm => 'Cents per kilometre',
+      TaxMethod.actualExpenses => 'Actual expenses',
+    };
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TripBanner(
+          label: '$methodLabel  ·  ${Formatters.date(trip.date)}',
+          child: Text.rich(
+              TextSpan(text: trip.distanceKm.toStringAsFixed(1), children: [
+                TextSpan(
+                    text: ' km',
+                    style: AppType.metricSmall.copyWith(color: tripInk))
+              ]),
+              style: AppType.metricHero.copyWith(color: tripInk))),
+      const SizedBox(height: 12),
+      TripPanel(children: [
+        Row(children: [
+          const Icon(Icons.directions_car_rounded, color: tripInk, size: 21),
+          const SizedBox(width: 10),
+          Expanded(child: Text(vehicleName, style: AppType.bodyStrong))
+        ]),
+        if (estimate || method == TaxMethod.logbook) ...[
+          const Divider(height: 22, color: AppColor.hairline),
           Wrap(
-              spacing: S.lg,
-              runSpacing: S.md,
+              spacing: 8,
+              runSpacing: 6,
               alignment: WrapAlignment.spaceBetween,
               children: [
-                metric('Distance', Formatters.distance(trip.distanceKm)),
-                if (estimate)
-                  metric('Est. deduction', Formatters.currency(claimAmount),
-                      accent: true)
-                else if (trip.isBusiness)
-                  metric(
-                      'Method',
-                      method == TaxMethod.logbook
-                          ? 'Logbook'
-                          : 'Actual expenses')
-                else
-                  metric(
-                      'Trip use',
-                      trip.classification == TripClassification.personal
-                          ? 'Private'
-                          : 'Unclassified'),
-              ]),
-          if (trip.isMixed) ...[
-            const SizedBox(height: S.md),
-            Text(
-                'Mixed use · ${Formatters.distance(trip.businessDistanceKm)} work · ${Formatters.distance(trip.distanceKm - trip.businessDistanceKm)} private',
-                style: AppType.secondary.copyWith(color: AppColor.onNavyMuted))
-          ],
-        ]));
+                Text(estimate ? 'Est. deduction' : 'Odometer',
+                    style: AppType.secondary),
+                Text(
+                    estimate
+                        ? Formatters.currency(claimAmount)
+                        : trip.endOdometer > trip.startOdometer
+                            ? '${trip.startOdometer.toStringAsFixed(1)} → ${trip.endOdometer.toStringAsFixed(1)} km'
+                            : 'Check readings',
+                    style: AppType.bodyStrong.copyWith(
+                        color: tripInk, fontFeatures: AppType.tabular)),
+              ])
+        ],
+        if (trip.isMixed)
+          Text(
+              'Mixed use · ${Formatters.distance(trip.businessDistanceKm)} work · ${Formatters.distance(trip.distanceKm - trip.businessDistanceKm)} private',
+              style: AppType.secondary),
+      ]),
+      if (missing.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        TripChecks(missing: missing)
+      ]
+    ]);
   }
 
   String _duration(Duration duration) {
@@ -476,8 +541,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     return Material(
       color: AppColor.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(R.card)),
-        side: BorderSide(color: AppColor.hairline),
+        borderRadius: BorderRadius.all(Radius.circular(22)),
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(
@@ -493,7 +557,8 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                 children: [
                   const Text('Route timeline', style: AppType.cardTitle),
                   if (trip.recordedEndDate case final end?
-                      when end.isAfter(trip.date))
+                      when end.isAfter(trip.date) &&
+                          end != DateUtils.dateOnly(end))
                     Text(_duration(end.difference(trip.date)),
                         style: AppType.secondary),
                 ]),
@@ -518,13 +583,17 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
               key: const ValueKey('trip-route-end'),
               connectAbove: true,
               connectBelow: false,
-              markerColor: AppColor.brand,
+              markerColor: const Color(0xffd56330),
               markerOffset: 8,
               child: _tripStop(
                 'To',
                 destTitle,
                 destSub,
                 switch (trip.recordedEndDate) {
+                  final end?
+                      when trip.enteredEndDate != null &&
+                          end == DateUtils.dateOnly(end) =>
+                    Formatters.date(end),
                   final end? => Formatters.dateTime(end),
                   null => null,
                 },
@@ -570,9 +639,17 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     return Padding(
         padding: const EdgeInsets.symmetric(horizontal: S.lg),
         child: Column(children: [
+          _recordRow('Start date', Formatters.date(trip.date)),
+          _recordRow(
+              'End date',
+              trip.recordedEndDate == null
+                  ? 'End date missing'
+                  : Formatters.date(trip.recordedEndDate!)),
           _recordRow('Vehicle', vehicleName),
           _recordRow('Tax Method', methodName),
-          if (hasOdo || method == TaxMethod.logbook)
+          if (method == TaxMethod.logbook
+              ? trip.endOdometer <= trip.startOdometer
+              : hasOdo)
             _recordRow(
                 'Odometer',
                 hasOdo
@@ -649,8 +726,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColor.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColor.hairline),
+        borderRadius: BorderRadius.circular(22),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -661,8 +737,10 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
               child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 48),
                   child: Row(children: [
-                    const Icon(LucideIcons.briefcase,
-                        size: 20, color: AppColor.brand),
+                    const CircleAvatar(
+                        backgroundColor: tripMint,
+                        child: Icon(LucideIcons.briefcase,
+                            size: 19, color: tripInk)),
                     const SizedBox(width: S.md),
                     Expanded(
                         child: Column(
@@ -789,13 +867,12 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
   ) {
     final isBusinessBtn = classification == TripClassification.business;
     final bgColor = selected
-        ? (isBusinessBtn ? AppColor.brandTint : AppColor.surfaceMuted)
+        ? (isBusinessBtn ? tripMint : AppColor.surfaceMuted)
         : AppColor.surface;
-    final fgColor = selected
-        ? (isBusinessBtn ? AppColor.brand : AppColor.ink)
-        : AppColor.inkMuted;
+    final fgColor =
+        selected ? (isBusinessBtn ? tripInk : AppColor.ink) : AppColor.inkMuted;
     final borderColor = selected
-        ? (isBusinessBtn ? AppColor.brand : AppColor.line)
+        ? (isBusinessBtn ? tripMint : AppColor.line)
         : AppColor.hairline;
 
     return Semantics(
@@ -808,8 +885,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
           foregroundColor: fgColor,
           backgroundColor: bgColor,
           side: BorderSide(color: borderColor, width: selected ? 1.5 : 1),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: const StadiumBorder(),
           textStyle: AppType.bodyStrong.copyWith(
             fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w600,

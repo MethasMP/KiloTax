@@ -1,3 +1,4 @@
+import '../../trips/trip_save.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -386,28 +387,13 @@ class HomeRecentActivity extends StatelessWidget {
               _InlineQuickSortButtons(
                 onMarkWork: () {
                   AppHaptic.commit();
-                  final defaultPurpose = trip.purpose.trim().isNotEmpty
-                      ? trip.purpose.trim()
-                      : ((trip.destinationAddress ?? '').trim().isNotEmpty
-                          ? trip.destinationAddress!.trim()
-                          : 'Work trip');
-                  appState.updateTrip(
-                    trip.copyWith(
-                      classification: TripClassification.business,
-                      purpose: defaultPurpose,
-                    ),
-                  );
+                  classifyTrip(
+                      context, appState, trip, TripClassification.business);
                 },
                 onMarkPersonal: () {
                   AppHaptic.select();
-                  appState.updateTrip(
-                    trip.copyWith(
-                      classification: TripClassification.personal,
-                      purpose: trip.purpose.trim().isEmpty
-                          ? 'Personal'
-                          : trip.purpose.trim(),
-                    ),
-                  );
+                  classifyTrip(
+                      context, appState, trip, TripClassification.personal);
                 },
               ),
             ],

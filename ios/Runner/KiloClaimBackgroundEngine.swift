@@ -779,7 +779,20 @@ import UserNotifications
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let latest = locations.last else { return }
+        // Core Location can deliver an entire segment after a background wake.
+        for fix in locations {
+            processLocationFix(fix)
+        }
+    }
+
+    private func processLocationFix(_ latest: CLLocation) {
+        guard CLLocationCoordinate2DIsValid(latest.coordinate),
+              latest.timestamp.timeIntervalSinceNow <= 5 else { return }
+        if let previous = lastLocation, latest.timestamp <= previous.timestamp { return }
+        if lastLocation == nil, let start = tripStartTime,
+           latest.timestamp.timeIntervalSince(start) < -30 { return }
+        if (powerState == .deepSleep || powerState == .armed),
+           latest.timestamp.timeIntervalSinceNow < -60 { return }
         guard latest.horizontalAccuracy >= 0 && latest.horizontalAccuracy <= 65.0 else { return }
 
         // SLC or armed wake-up while sleeping: promote if moving at vehicle speed (> 18 km/h = 5.0 m/s) or automotive.
@@ -812,7 +825,7 @@ import UserNotifications
 
         if let prev = lastLocation {
             let delta = latest.distance(from: prev)
-            let dt = max(1.0, latest.timestamp.timeIntervalSince(prev.timestamp))
+            let dt = latest.timestamp.timeIntervalSince(prev.timestamp)
             let impliedSpeed = delta / dt
 
             if accumulatedDistanceMeters == 0.0 && impliedSpeed > maxPlausibleSpeedMs {

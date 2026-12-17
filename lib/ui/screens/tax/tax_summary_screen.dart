@@ -15,6 +15,7 @@ import '../../../data/models/trip.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../data/models/vehicle_expense.dart';
 import '../../../services/engine/accountant_export_scope.dart';
+import '../../../services/engine/accountant_share_service.dart';
 import '../../../services/engine/evidence_review_service.dart';
 import '../../../services/engine/tax_calculator_service.dart';
 import '../../../services/engine/tax_pack_share_helper.dart';
@@ -251,12 +252,46 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
       } else {
         await TaxPackShareHelper.shareTaxPack(context, state,
             vehicleId: vehicleId, financialYear: year);
+        if (state.currentUser?.id != null &&
+            state.currentUser?.accessToken != null) {
+          await _shareAccountantLink(state, year);
+        }
       }
     } finally {
       if (mounted) {
         setState(() => _exporting = false);
         _inspect();
       }
+    }
+  }
+
+  Future<void> _shareAccountantLink(AppState state, String fyLabel) async {
+    try {
+      final shareService = AccountantShareService();
+      var userId = state.currentUser?.id;
+      var accessToken = state.currentUser?.accessToken;
+      if (userId == null || accessToken == null) {
+        final anon = await shareService.signInAnonymously();
+        userId = anon.userId;
+        accessToken = anon.accessToken;
+      }
+      final link = await shareService.createShareLink(
+        userId: userId,
+        accessToken: accessToken,
+        fyLabel: fyLabel,
+      );
+      await Clipboard.setData(ClipboardData(text: link.shareUri.toString()));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Accountant share link copied (expires in 14 days).'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not create share link: $e')),
+      );
     }
   }
 

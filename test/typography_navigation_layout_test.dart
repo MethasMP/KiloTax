@@ -50,7 +50,7 @@ void main() {
           final centerAction = find.bySemanticsLabel('Scan receipt');
           expect(centerAction, findsOneWidget);
           final centerBounds = t.getRect(centerAction);
-          expect(centerBounds.size, const Size(48, 48));
+          expect(centerBounds.size, const Size(60, 60));
           expect(centerBounds.left, greaterThanOrEqualTo(0));
           expect(centerBounds.right, lessThanOrEqualTo(width));
           final barBounds = t.getRect(find.byType(ScaffoldBottomNavBar));

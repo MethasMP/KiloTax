@@ -81,7 +81,13 @@ class KiloClaimTelemetryService : Service() {
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             if (powerState == PowerState.DEEP_SLEEP) return
-            if (location.hasAccuracy() && location.accuracy > 65f) return
+            if (!location.hasAccuracy() || location.accuracy !in 0f..65f) return
+            if (location.latitude !in -90.0..90.0 || location.longitude !in -180.0..180.0) return
+            // Monotonic fixes keep delayed callbacks and clock changes out of mileage.
+            val stamp = location.elapsedRealtimeNanos
+            if (stamp <= 0L || stamp > android.os.SystemClock.elapsedRealtimeNanos()) return
+            if (lastLocation == null && location.time < tripStartTimeMs - 30_000L) return
+            if (stamp <= (lastLocation?.elapsedRealtimeNanos ?: 0L)) return
 
             if (startLocation == null) {
                 startLocation = location
@@ -93,7 +99,7 @@ class KiloClaimTelemetryService : Service() {
 
             val prev = lastLocation ?: return
             val delta = location.distanceTo(prev).toDouble()
-            val dtSec = maxOf(1.0, (location.time - prev.time) / 1000.0)
+            val dtSec = (stamp - prev.elapsedRealtimeNanos) / 1_000_000_000.0
             val impliedSpeed = delta / dtSec
 
             if (delta > 3.0 && impliedSpeed <= MAX_PLAUSIBLE_SPEED_MS) {

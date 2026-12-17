@@ -156,7 +156,7 @@ void main() {
     });
 
     testWidgets(
-        '1-tap Business and 1-tap Personal classify in AppState, decrement drives left, and reach Done state',
+        'Business requires a purpose and 1-tap Personal classifies in AppState, decrement drives left, and reach Done state',
         (tester) async {
       final t1 = makeTrip(id: 't_1');
       final t2 = makeTrip(id: 't_2');
@@ -176,6 +176,11 @@ void main() {
       await tester.tap(find.text('Business'));
       await tester.pumpAndSettle();
 
+      expect(appState.trips.firstWhere((t) => t.id == 't_1').classification,
+          TripClassification.unclassified);
+      expect(find.text('Business purpose'), findsOneWidget);
+      await tester.tap(find.text('Trade Supplies (Bunnings)'));
+      await tester.pumpAndSettle();
       final savedT1 = appState.trips.firstWhere((t) => t.id == 't_1');
       expect(savedT1.classification, TripClassification.business);
       expect(find.text('1 drive left'), findsOneWidget);
@@ -294,7 +299,8 @@ void main() {
       expect(find.text('All caught up'), findsOneWidget);
     });
 
-    testWidgets('uses MapTileConfig offline grid fallback with zero OSM warnings',
+    testWidgets(
+        'uses MapTileConfig offline grid fallback with zero OSM warnings',
         (tester) async {
       expect(MapTileConfig.buildTileLayer(), isNull);
 

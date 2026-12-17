@@ -1,3 +1,5 @@
+import '../../../services/engine/evidence_review_service.dart';
+import 'trip_save.dart';
 import 'package:flutter/material.dart';
 import '../../widgets/layout/keyboard_inset_padding.dart';
 import 'package:flutter/services.dart';
@@ -191,25 +193,31 @@ class _TripSortScreenState extends State<TripSortScreen> {
     return ids.length;
   }
 
-  void _classifyAndAdvance(
+  Future<void> _classifyAndAdvance(
     Trip trip, {
     required TripClassification classification,
     String? purposeOverride,
-  }) {
+  }) async {
     HapticFeedback.lightImpact();
     final existingPurpose = trip.purpose.trim();
     final resolvedPurpose = (purposeOverride ?? existingPurpose).trim();
-    final finalPurpose = resolvedPurpose.isNotEmpty
-        ? resolvedPurpose
-        : (classification == TripClassification.personal
-            ? 'Personal Drive'
-            : 'Client Visit');
-
+    if (classification == TripClassification.business &&
+        !EvidenceReviewService.hasMeaningfulBusinessPurpose(resolvedPurpose)) {
+      if (purposeOverride == null) {
+        await _openPurposeSheet(trip,
+            classification: classification, classifyOnPick: true);
+      }
+      return;
+    }
+    final finalPurpose =
+        resolvedPurpose.isEmpty ? 'Personal Drive' : resolvedPurpose;
     final updated = trip.copyWith(
       classification: classification,
       purpose: finalPurpose,
     );
-    widget.appState.updateTrip(updated);
+    if (!await saveTripFromUi(context, widget.appState, updated) || !mounted) {
+      return;
+    }
     setState(() {
       _session = _session.advanceClassified(updated);
     });
@@ -251,7 +259,9 @@ class _TripSortScreenState extends State<TripSortScreen> {
       );
     } else {
       final updated = trip.copyWith(purpose: selected);
-      widget.appState.updateTrip(updated);
+      if (!await saveTripFromUi(context, widget.appState, updated) || !mounted) {
+        return;
+      }
       setState(() {
         _session = _session.replaceCurrentTrip(updated);
       });

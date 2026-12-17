@@ -38,6 +38,9 @@ class FolioAssemblyPainter extends CustomPainter {
   FolioAssemblyPainter({required this.progress, this.reduced = false})
       : super(repaint: progress);
 
+  static void drawPlane(Canvas canvas, int index, Paint paint) =>
+      canvas.drawPath(_planes[index], paint);
+
   static final List<Path> _planes = [
     Path()
       ..moveTo(43, 9)

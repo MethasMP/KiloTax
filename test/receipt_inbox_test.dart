@@ -186,8 +186,11 @@ void main() {
 class _FailSecondSaveState extends AppState {
   int attempts = 0;
   @override
-  Future<void> saveWorkflowReceipt(VehicleExpense expense) async {
+  Future<void> saveWorkflowReceipt(
+    VehicleExpense expense, {
+    bool triggerSync = true,
+  }) async {
     if (++attempts == 2) throw StateError('Simulated storage failure');
-    await super.saveWorkflowReceipt(expense);
+    await super.saveWorkflowReceipt(expense, triggerSync: triggerSync);
   }
 }

@@ -1,3 +1,4 @@
+import 'receipt_capture_coordinator.dart';
 import '../../widgets/adaptive_row.dart';
 import 'dart:async';
 import 'dart:io';
@@ -18,6 +19,7 @@ import '../../../services/ocr/australian_business_register_service.dart';
 import '../../../services/ocr/receipt_audit_service.dart';
 import '../../../services/ocr/receipt_intelligence_service.dart';
 import '../../../services/ocr/receipt_pre_db_validator.dart';
+import '../../../services/receipts/receipt_document_integrity.dart';
 import '../../../services/receipts/receipt_workflow_policy.dart';
 import '../../../services/scanner/document_scanner_service.dart';
 import '../../../services/tax/ato_tax_period_engine.dart';
@@ -50,6 +52,7 @@ class ExpenseDetailScreen extends StatefulWidget {
   final ReceiptAuditService? receiptAuditService;
   final Future<void> Function(VehicleExpense)? onSaveDraft;
   final bool purchaseDateUnknown;
+  final Future<ReceiptOcrResult?>? asyncOcrFuture;
 
   const ExpenseDetailScreen({
     super.key,
@@ -69,6 +72,7 @@ class ExpenseDetailScreen extends StatefulWidget {
     this.receiptAuditService,
     this.onSaveDraft,
     this.purchaseDateUnknown = false,
+    this.asyncOcrFuture,
   });
 
   static Future<void> show(BuildContext context,
@@ -111,6 +115,8 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   late TextEditingController _notesController;
   late TextEditingController _abnController;
   late TextEditingController _invoiceController;
+  late final TextEditingController _itemController;
+  DateTime? _issueDate;
   String? _currency;
   bool _replacementReviewed = false;
   late ExpenseCategory _selectedCategory;
@@ -118,7 +124,47 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   List<ReceiptAllocation> _allocations = [];
   String? _vehicleId;
   bool _categoryConfirmed = false;
+  bool _dateConfirmed = false;
   bool _isSaving = false;
+  bool _saveAttempted = false;
+  bool _duplicate = false;
+  Timer? _duplicateTimer;
+  (bool, bool, bool) _lastWarnings = (false, false, false);
+
+  double get _amount =>
+      double.tryParse(_amountController.text.replaceAll(',', '').trim()) ?? 0;
+
+  (bool, bool, bool) get _warnings {
+    if (!_saveAttempted) return (false, false, false);
+    final total = _amount;
+    final gstText = _gstController.text.replaceAll(',', '').trim();
+    final gst = double.tryParse(gstText);
+    return (
+      !total.isFinite || total <= 0,
+      _merchantController.text.trim().isEmpty,
+      gstText.isNotEmpty &&
+          (gst == null || !gst.isFinite || gst < 0 || gst > total / 11 + 0.01)
+    );
+  }
+
+  bool _checkDuplicate() {
+    if (_dateNeedsReview ||
+        _merchantController.text.trim().isEmpty ||
+        _amount <= 0) {
+      return false;
+    }
+    return _evaluateValidation().isDuplicateSuspected;
+  }
+
+  void _scheduleDuplicateCheck() {
+    _duplicateTimer?.cancel();
+    _duplicateTimer = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted || _isSaving) return;
+      final duplicate = _checkDuplicate();
+      if (duplicate != _duplicate) setState(() => _duplicate = duplicate);
+    });
+  }
+
   bool _confirmedByUser = false;
   bool _dateNeedsReview = false;
   bool _detailsChanged = false;
@@ -135,6 +181,11 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       const AustralianBusinessRegisterService();
   AbrEntityRecord? _abrRecord;
   bool _isAbrLookupPending = false;
+  bool _isAsyncOcrRunning = false;
+  int _ocrRequest = 0;
+  final _editedFields = <TextEditingController>{};
+  bool _applyingAsyncOcr = false;
+  ReceiptOcrResult? _resolvedOcrResult;
   Timer? _abrDebounce;
 
   @override
@@ -160,6 +211,10 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     _gstController = TextEditingController(
       text: initialGst != null ? initialGst.toStringAsFixed(2) : '',
     );
+    final fields = widget.existingExpense?.receiptAudit?.currentFields;
+    _itemController = TextEditingController(
+        text: fields?['itemDescription']?.toString() ?? '');
+    _issueDate = DateTime.tryParse(fields?['issueDate']?.toString() ?? '');
     _notesController =
         TextEditingController(text: widget.existingExpense?.notes ?? '');
     _abnController = TextEditingController(
@@ -209,6 +264,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       _gstController,
       _merchantController,
       _notesController,
+      _itemController,
       _abnController,
       _invoiceController
     ]) {
@@ -216,14 +272,30 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       field.addListener(() {
         if (!mounted || previous == field.text) return;
         previous = field.text;
-        setState(() {
-          if (field == _amountController) _refreshTripSuggestion();
-          if (field == _abnController) _scheduleAbrLookup();
-          _confirmedByUser = false;
-          _detailsChanged = true;
-        });
+        if (_applyingAsyncOcr) return;
+        _editedFields.add(field);
+        _detailsChanged = true;
+        if (field == _abnController) _scheduleAbrLookup();
+        final affectsDuplicate =
+            field == _amountController || field == _merchantController;
+        if (affectsDuplicate) _scheduleDuplicateCheck();
+        final warnings = _warnings;
+        if (_confirmedByUser ||
+            warnings != _lastWarnings ||
+            (affectsDuplicate && _duplicate)) {
+          setState(() {
+            _confirmedByUser = false;
+            _lastWarnings = warnings;
+            if (affectsDuplicate) _duplicate = false;
+          });
+        }
       });
     }
+    if (widget.asyncOcrFuture != null) {
+      _isAsyncOcrRunning = true;
+      unawaited(_attachAsyncOcr(widget.asyncOcrFuture!));
+    }
+    _duplicate = _checkDuplicate();
     _checkAutoTripSuggestion();
     _scheduleAbrLookup(immediate: true);
     if (widget.existingExpense == null) {
@@ -232,9 +304,16 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   }
 
   List<String> get _pagePaths {
-    final raw = widget.existingExpense?.receiptAudit?.currentFields['pagePaths'];
+    if (_replacementReviewed) {
+      final single = _imagePath?.trim();
+      if (single != null && single.isNotEmpty) return [single];
+      return const [];
+    }
+    final raw =
+        widget.existingExpense?.receiptAudit?.currentFields['pagePaths'];
     if (raw is List) {
-      final list = raw.whereType<String>().where((p) => p.trim().isNotEmpty).toList();
+      final list =
+          raw.whereType<String>().where((p) => p.trim().isNotEmpty).toList();
       if (list.isNotEmpty) return list;
     }
     final single = _imagePath?.trim();
@@ -320,7 +399,9 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   }
 
   void _checkAutoTripSuggestion() {
+    if (_selectedCategory.isCarExpense || _vehicleId == null) return;
     if (_linkedTripId == null && _suggestedTripId == null) {
+      final period = const AtoTaxPeriodEngine().forDate(_selectedDate);
       final parsedAmount = double.tryParse(
             _amountController.text.replaceAll(',', '').trim(),
           ) ??
@@ -339,7 +420,10 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       );
       final match = EvidenceAutoMatchEngine.findBestMatchingTrip(
         expense: tempExpense,
-        candidateTrips: widget.appState.trips.where(_isEligibleTrip).toList(),
+        // The match engine already filters vehicle, classification and time.
+        candidateTrips: widget.appState.trips
+            .where((trip) => period.containsExpenseDate(trip.date))
+            .toList(),
         receiptLatitude: tempExpense.captureLatitude,
         receiptLongitude: tempExpense.captureLongitude,
       );
@@ -357,12 +441,90 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     return match.category;
   }
 
+  Future<void> _attachAsyncOcr(Future<ReceiptOcrResult?> future) async {
+    final request = ++_ocrRequest;
+    final expectedImagePath = _imagePath;
+    try {
+      final ocr = await future;
+      if (!mounted ||
+          request != _ocrRequest ||
+          ocr == null ||
+          _isSaving ||
+          _imagePath != expectedImagePath) {
+        return;
+      }
+      setState(() {
+        _confirmedByUser = false;
+        _resolvedOcrResult = ocr;
+        _applyingAsyncOcr = true;
+        try {
+          if (!_editedFields.contains(_merchantController) &&
+              _merchantController.text.trim().isEmpty &&
+              ocr.merchant.trim().isNotEmpty) {
+            _merchantController.text = ocr.merchant;
+          }
+          if (!_editedFields.contains(_amountController) &&
+              _amountController.text.trim().isEmpty &&
+              ocr.amount > 0) {
+            _amountController.text = ocr.amount.toStringAsFixed(2);
+          }
+          if (!_editedFields.contains(_gstController) &&
+              _gstController.text.trim().isEmpty &&
+              ocr.gstAmount != null &&
+              ocr.gstAmount! > 0) {
+            _gstController.text = ocr.gstAmount!.toStringAsFixed(2);
+          }
+          if (!_editedFields.contains(_abnController) &&
+              _abnController.text.trim().isEmpty &&
+              (ocr.abn?.trim().isNotEmpty ?? false)) {
+            _abnController.text = ocr.abn!.trim();
+          }
+          if (!_editedFields.contains(_invoiceController) &&
+              _invoiceController.text.trim().isEmpty &&
+              (ocr.invoiceNumber?.trim().isNotEmpty ?? false)) {
+            _invoiceController.text = ocr.invoiceNumber!.trim();
+          }
+        } finally {
+          _applyingAsyncOcr = false;
+        }
+        if (!_editedFields.contains(_amountController) &&
+            ocr.currency != null &&
+            ocr.currency!.trim().isNotEmpty) {
+          _currency = ocr.currency;
+        }
+        if (!_dateConfirmed) {
+          if (ocr.parsedDate != null) {
+            _selectedDate = ocr.parsedDate!;
+          }
+          _dateNeedsReview = ocr.dateNeedsReview;
+        }
+        if (!_categoryConfirmed) {
+          _selectedCategory = ocr.category;
+        }
+        _lastWarnings = _warnings;
+        _duplicate = _checkDuplicate();
+        _refreshTripSuggestion();
+      });
+      _scheduleAbrLookup(immediate: true);
+    } catch (e) {
+      debugPrint('[ExpenseDetailScreen] Async OCR failed: $e');
+    } finally {
+      if (mounted &&
+          request == _ocrRequest &&
+          _imagePath == expectedImagePath) {
+        setState(() => _isAsyncOcrRunning = false);
+      }
+    }
+  }
+
   @override
   void dispose() {
     _abrDebounce?.cancel();
+    _duplicateTimer?.cancel();
     _merchantController.dispose();
     _amountController.dispose();
     _gstController.dispose();
+    _itemController.dispose();
     _notesController.dispose();
     _abnController.dispose();
     _invoiceController.dispose();
@@ -384,7 +546,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.light(
               primary: AppColor.surfaceNavy,
-              onPrimary: Colors.white,
+              onPrimary: AppColor.surface,
               onSurface: AppColor.ink,
             ),
           ),
@@ -397,6 +559,8 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
         _selectedDate = picked;
         _refreshTripSuggestion();
         _dateNeedsReview = false;
+        _dateConfirmed = true;
+        _duplicate = _checkDuplicate();
         _confirmedByUser = false;
         _detailsChanged = true;
       });
@@ -440,11 +604,21 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       }
       if (!mounted) return;
       setState(() {
+        _isAsyncOcrRunning = widget.existingExpense == null;
+        if (_isAsyncOcrRunning && !_dateConfirmed) _dateNeedsReview = true;
         _imagePath = path;
+        _resolvedOcrResult = null;
         _replacementReviewed = true;
         _confirmedByUser = false;
         _detailsChanged = true;
       });
+      if (_isAsyncOcrRunning) {
+        unawaited(_attachAsyncOcr(ReceiptCaptureCoordinator.runSingleShotOcr(
+            context: context,
+            appState: widget.appState,
+            imagePath: path,
+            canShowBanner: () => mounted && _imagePath == path)));
+      }
     } catch (_) {
       if (mounted) {
         AppToast.show(context, 'Could not attach receipt', isError: true);
@@ -467,12 +641,17 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
           allocations: _allocations)
       .allocationError;
 
-  ReceiptValidationResult _evaluateValidation() {
+  ReceiptOcrResult? get _activeOcrResult =>
+      _resolvedOcrResult ??
+      (_replacementReviewed ? null : widget.receiptOcrResult);
+
+  ReceiptValidationResult _evaluateValidation({bool checkDuplicates = true}) {
     final amt =
         double.tryParse(_amountController.text.replaceAll(',', '').trim()) ??
             0.0;
     final gst = double.tryParse(_gstController.text.replaceAll(',', '').trim());
-    final rawText = widget.receiptOcrResult?.rawText ??
+    final activeOcr = _activeOcrResult;
+    final rawText = activeOcr?.rawText ??
         widget.existingExpense?.receiptAudit?.rawOcrText ??
         _notesController.text.trim();
     final ocr = ReceiptOcrResult(
@@ -483,20 +662,25 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       currency: _currency,
       date: _selectedDate,
       dateNeedsReview: _dateNeedsReview,
-      lineObservations: widget.receiptOcrResult?.lineObservations ?? const [],
+      lineObservations: activeOcr?.lineObservations ?? const [],
       category: _selectedCategory,
-      confidence: widget.receiptOcrResult?.confidence ?? 0.9,
-      evidence: widget.receiptOcrResult?.evidence ?? const [],
+      confidence: activeOcr?.confidence ?? 0.9,
+      evidence: activeOcr?.evidence ?? const [],
       rawText: rawText,
     );
-    final existingReceipts = widget.appState.expenses
-        .where((e) => !e.isDeleted && e.id != widget.existingExpense?.id)
-        .map((e) => ReceiptFingerprint(
-              merchant: e.supplier ?? '',
-              amount: e.amount,
-              date: e.date,
-            ))
-        .toList(growable: false);
+    final existingReceipts = !checkDuplicates
+        ? const <ReceiptFingerprint>[]
+        : widget.appState.expenses
+            .where((e) =>
+                !e.isDeleted &&
+                e.id != widget.existingExpense?.id &&
+                DateUtils.isSameDay(e.date, _selectedDate))
+            .map((e) => ReceiptFingerprint(
+                  merchant: e.supplier ?? '',
+                  amount: e.amount,
+                  date: e.date,
+                ))
+            .toList(growable: false);
     return _preDbValidator.validateAndSanitize(
       ocrResult: ocr,
       abrRecord: _abrRecord,
@@ -579,6 +763,12 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   }
 
   Future<void> _saveAndCommitExpense() async {
+    if (!_saveAttempted) {
+      setState(() {
+        _saveAttempted = true;
+        _lastWarnings = _warnings;
+      });
+    }
     if (_linkedTripId != null && _eligibleTrip(_linkedTripId) == null) {
       AppToast.show(context, 'Remove the existing trip link first',
           isError: true);
@@ -590,9 +780,8 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       await _pickDate();
       return;
     }
-    final parsedAmount =
-        double.tryParse(_amountController.text.replaceAll(',', '').trim());
-    if (parsedAmount == null || !parsedAmount.isFinite || parsedAmount <= 0) {
+    final parsedAmount = _amount;
+    if (!parsedAmount.isFinite || parsedAmount <= 0) {
       HapticFeedback.heavyImpact();
       AppToast.show(context, 'Enter a valid amount', isError: true);
       return;
@@ -643,7 +832,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       return;
     }
 
-    final valResult = _evaluateValidation();
+    final valResult = _evaluateValidation(checkDuplicates: false);
     if (valResult.isVaultOnlyRecommended && !_isVaultOnly) {
       final guidance = valResult.humanGuidance ??
           const HumanizedValidationError(
@@ -724,12 +913,15 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
           ? _merchantController.text.trim()
           : 'Work Expense';
 
-      final notesText = _notesController.text.trim();
-      final finalNotes = notesText.isNotEmpty
-          ? (notesText.contains(merchantName)
-              ? notesText
-              : '$notesText ($merchantName)')
-          : merchantName;
+      final finalNotes = _notesController.text.trim();
+      List<String>? replacementHashes;
+      if (_replacementReviewed &&
+          savedImagePath != null &&
+          savedImagePath.trim().isNotEmpty &&
+          File(savedImagePath).existsSync()) {
+        replacementHashes =
+            await ReceiptDocumentIntegrity.inspect([savedImagePath]);
+      }
       final auditTrail = await _receiptAuditService.create(
         merchant: merchantName,
         amount: parsedAmount,
@@ -742,15 +934,20 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
         imageReplacementReviewed: _replacementReviewed,
         fieldValues: {
           "date": savedDate.toIso8601String(),
+          "itemDescription": _itemController.text.trim(),
+          "issueDate": _issueDate?.toIso8601String(),
           "vehicleId": _vehicleId,
           "currency": _currency,
           "gstAmount": gst,
           "abn": _abnController.text.trim(),
           "invoiceNumber": _invoiceController.text.trim(),
           "allocations": savedAllocations.map((a) => a.toJson()).toList(),
+          if (_replacementReviewed && savedImagePath != null)
+            "pagePaths": [savedImagePath],
+          if (replacementHashes != null) "pageHashes": replacementHashes,
         },
         imagePath: savedImagePath,
-        ocrResult: widget.receiptOcrResult,
+        ocrResult: _activeOcrResult,
         existingAudit: widget.existingExpense?.receiptAudit,
         confirmedByUser: _confirmedByUser,
         detailsChanged: _detailsChanged,
@@ -790,7 +987,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
             widget.appState.saveWorkflowReceipt(updated));
       } else {
         final expense = VehicleExpense(
-          id: 'exp_${DateTime.now().millisecondsSinceEpoch}',
+          id: 'exp_${DateTime.now().microsecondsSinceEpoch}',
           vehicleId: _vehicleId!,
           amount: parsedAmount,
           gstAmount: parsedGst,
@@ -1060,8 +1257,14 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       ),
     );
     if (confirmed == true && mounted) {
-      widget.appState.deleteExpense(existing.id);
-      Navigator.of(context).pop();
+      try {
+        await widget.appState.deleteExpenseChecked(existing.id);
+        if (mounted) Navigator.of(context).pop();
+      } catch (_) {
+        if (mounted) {
+          AppToast.show(context, 'Could not delete receipt', isError: true);
+        }
+      }
     }
   }
 
@@ -1088,21 +1291,8 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       rateCents: rateCents,
       vehicleName: vehicleName,
     );
-    final valResult = _evaluateValidation();
-    final parsedAmount =
-        double.tryParse(_amountController.text.replaceAll(',', '').trim()) ??
-            0.0;
-    final parsedGst =
-        double.tryParse(_gstController.text.replaceAll(',', '').trim());
-    final isGstExceeded =
-        parsedGst != null && parsedGst > parsedAmount / 11 + 0.01;
-
-    final extractedFromReceipt = widget.receiptOcrResult != null;
-    final bool abnNeedsReview =
-        extractedFromReceipt && _abnController.text.trim().isEmpty;
-    final bool invoiceNeedsReview =
-        extractedFromReceipt && _invoiceController.text.trim().isEmpty;
-
+    final (invalidAmount, missingMerchant, isGstExceeded) = _lastWarnings;
+    final extractedFromReceipt = _activeOcrResult != null;
     final linkedTrip =
         _linkedTripId != null ? _eligibleTrip(_linkedTripId) : null;
     final String? linkedTripLabel = _linkedTripId != null
@@ -1125,7 +1315,8 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       centerWhenFits: false,
       backgroundColor: AppColor.canvas,
       appBar: AppBar(
-        backgroundColor: AppColor.surface,
+        backgroundColor: AppColor.canvas,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded,
@@ -1208,26 +1399,12 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                     style: AppType.secondary),
                 const SizedBox(height: S.md),
               ],
-              // Zone 1: Pinned Receipt Viewer & ATO Substantiation
-              ReceiptPinnedViewer(
-                receiptPath: _imagePath,
-                pagePaths: _pagePaths,
-                onFullScreenZoom:
-                    (_imagePath != null && _imagePath!.trim().isNotEmpty)
-                        ? _showReceiptPhoto
-                        : null,
-                onReplacePhoto:
-                    _pickingReceipt || _isSaving ? null : _attachReceipt,
-              ),
-              const SizedBox(height: S.md),
-              AtoSubstantiationCard(
-                report: valResult.atoReport,
-                amount: parsedAmount,
-                abn: _abnController.text.trim(),
-                abrRecord: _abrRecord,
-                isAbrLookupPending: _isAbrLookupPending,
-              ),
-              if (valResult.isDuplicateSuspected) ...[
+              if (_isAsyncOcrRunning) ...[
+                const Text('Reading receipt…', style: AppType.secondary),
+                const LinearProgressIndicator(),
+                const SizedBox(height: S.sm)
+              ],
+              if (_duplicate) ...[
                 const SizedBox(height: S.sm),
                 _buildStatusPill(
                   backgroundColor: AppColor.attentionTint,
@@ -1244,12 +1421,24 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                   ),
                 ),
               ],
-              const SizedBox(height: S.lg),
-
-              // Zone 2: Core Form
               ExpenseCoreForm(
+                attachment: _pagePaths.isEmpty
+                    ? _ScanStrip(
+                        onTap: _pickingReceipt || _isSaving
+                            ? null
+                            : _attachReceipt)
+                    : ReceiptPinnedViewer(
+                        receiptPath: _imagePath,
+                        pagePaths: _pagePaths,
+                        onFullScreenZoom: (_imagePath != null &&
+                                _imagePath!.trim().isNotEmpty)
+                            ? _showReceiptPhoto
+                            : null,
+                        onReplacePhoto: _pickingReceipt || _isSaving
+                            ? null
+                            : _attachReceipt,
+                      ),
                 amountController: _amountController,
-                gstController: _gstController,
                 merchantController: _merchantController,
                 dateText: _dateNeedsReview
                     ? 'Choose purchase date'
@@ -1276,11 +1465,10 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                           _autoMatchReason = null;
                         })
                     : null,
-                highlightAmount: parsedAmount <= 0,
-                highlightGst: isGstExceeded,
-                highlightMerchant: _merchantController.text.trim().isEmpty,
-                highlightDate: _dateNeedsReview,
-                highlightCategory: !_categoryConfirmed,
+                highlightAmount: invalidAmount,
+                highlightMerchant: missingMerchant,
+                dateNeedsReview: _dateNeedsReview,
+                highlightDate: _saveAttempted && _dateNeedsReview,
               ),
               if (isGstExceeded)
                 Padding(
@@ -1290,15 +1478,27 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                         style: AppType.secondary
                             .copyWith(color: AppColor.attentionInk))),
               const SizedBox(height: S.md),
-              OutlinedButton.icon(
-                key: const ValueKey('split-receipt'),
-                icon: const Icon(LucideIcons.split, size: 16),
-                label: Text(_allocations.isEmpty
-                    ? 'Split Work / Private'
-                    : 'Edit Split (${_allocations.length} items)'),
-                onPressed: _isSaving ? null : _showAllocationSheet,
-              ),
-              if (methodConflict != null && !_isVaultOnly) ...[
+              ExpenseWorkDetails(
+                  vehicle: vehicleName,
+                  onTapVehicle: _showVehiclePickerSheet,
+                  notes: _notesController,
+                  item: _itemController,
+                  purchaseDate: _selectedDate,
+                  issueDate: _issueDate,
+                  onIssueChanged: (date) {
+                    setState(() {
+                      _issueDate = date;
+                      _detailsChanged = true;
+                      _confirmedByUser = false;
+                    });
+                  },
+                  onSplit: _showAllocationSheet,
+                  allocations: _allocations),
+              if (methodConflict != null &&
+                  !_isVaultOnly &&
+                  (_saveAttempted ||
+                      extractedFromReceipt ||
+                      widget.existingExpense != null)) ...[
                 const SizedBox(height: S.md),
                 _buildStatusPill(
                   backgroundColor: AppColor.attentionTint,
@@ -1315,8 +1515,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                         _isVaultOnly = true;
                         _vaultReason = 'cents_per_km_running_cost';
                       });
-                      _commitSaveExpense(
-                          parsedAmount, true, 'cents_per_km_running_cost');
+                      _saveAndCommitExpense();
                     },
                     secondaryLabel: methodConflict.secondaryActionLabel,
                     onSecondary: () {},
@@ -1351,26 +1550,15 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                   ),
                 ),
               ],
-              const SizedBox(height: S.lg),
-
-              // Zone 3: Collapsible Tax & Audit Details
+              const SizedBox(height: S.sm),
               ExpenseTaxDetailsSection(
-                currency: _currency,
-                initiallyExpanded: _allocations.isNotEmpty ||
-                    abnNeedsReview ||
-                    invoiceNeedsReview,
-                abnController: _abnController,
-                invoiceNumberController: _invoiceController,
-                notesController: _notesController,
-                selectedVehicleLabel: vehicleName,
-                onTapVehicle: _showVehiclePickerSheet,
-                allocationLabel: _allocations.isEmpty
-                    ? '100% Business'
-                    : '${_allocations.length} split(s)',
-                onTapAllocation: _showAllocationSheet,
-                highlightAbn: abnNeedsReview,
-                highlightInvoiceNumber: invoiceNeedsReview,
-              ),
+                  gstController: _gstController,
+                  highlightGst: isGstExceeded,
+                  abnController: _abnController,
+                  invoiceNumberController: _invoiceController,
+                  supplierStatus: SupplierStatus(
+                      abrRecord: _abrRecord,
+                      isAbrLookupPending: _isAbrLookupPending)),
             ],
           ),
         ),
@@ -1580,4 +1768,29 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       ),
     );
   }
+}
+
+class _ScanStrip extends StatelessWidget {
+  final VoidCallback? onTap;
+  const _ScanStrip({required this.onTap});
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        const Icon(LucideIcons.receiptText,
+            size: 22, color: AppColor.brandTintStrong),
+        const SizedBox(width: 8),
+        Expanded(
+            child: Text('No receipt attached',
+                style:
+                    AppType.secondary.copyWith(color: AppColor.onNavyMuted))),
+        const SizedBox(width: 6),
+        Flexible(
+            child: TextButton.icon(
+                onPressed: onTap,
+                style: TextButton.styleFrom(
+                    foregroundColor: AppColor.brand,
+                    backgroundColor: AppColor.brandTint,
+                    padding: const EdgeInsets.symmetric(horizontal: 12)),
+                icon: const Icon(LucideIcons.scanLine, size: 16),
+                label: const Text('Attach receipt'))),
+      ]);
 }

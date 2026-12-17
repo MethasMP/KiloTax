@@ -1,5 +1,5 @@
+import 'dart:async';
 import '../../widgets/ledger_summary.dart';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -9,10 +9,11 @@ import '../../../services/ocr/receipt_intelligence_service.dart';
 import '../../../services/ocr/receipt_ocr_engine.dart';
 import '../../../services/ocr/thermal_receipt_image_preprocessor.dart';
 import '../../../services/receipts/receipt_inbox_service.dart';
-import '../../../services/receipts/receipt_workflow_policy.dart';
 import '../../../services/scanner/document_scanner_service.dart';
 import '../../../state/app_state.dart';
 import 'expense_detail_screen.dart';
+import 'receipt_camera_screen.dart';
+import 'receipt_capture_coordinator.dart';
 import 'receipt_inbox_screen.dart';
 import 'widgets/receipt_processing_view.dart';
 
@@ -93,102 +94,18 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
     if (!mounted || _isProcessing) return;
 
     if (imagePaths.length == 1) {
-      setState(() {
-        _isProcessing = true;
-        _processingStatus = 'Reading receipt details…';
-        _processingImagePath = imagePaths.first;
-      });
-
       final imagePath = imagePaths.first;
-      final enhancedPath = '${imagePath}_enhanced.jpg';
-      String? enhancedTempPath;
-      try {
-        var targetPath = imagePath;
-        var isImageBlurry = false;
-        late final ReceiptOcrResult ocr;
-        try {
-          if (_preprocessor != null) {
-            final preprocessed = await _preprocessor.preprocessReceipt(
-              inputPath: imagePath,
-              outputPath: enhancedPath,
-            );
-            targetPath = preprocessed.enhancedPath;
-            if (targetPath != imagePath) {
-              enhancedTempPath = targetPath;
-            }
-            isImageBlurry = preprocessed.clarity.isBlurry;
-          }
-
-          final engine = widget.ocrEngine ?? ReceiptOcrEngineFactory.create();
-          final extraction = await engine.recognizeFile(targetPath);
-          ocr = const ReceiptWorkflowPolicy().analyseWithContext(
-            extraction.text,
-            blocks: extraction.blocks,
-            trips: widget.appState.trips,
-            existingExpenses: widget.appState.expenses,
-            intelligence: _intelligence,
-          );
-        } finally {
-          if (_preprocessor != null) {
-            for (final candidate in {enhancedPath, enhancedTempPath}) {
-              if (candidate == null || candidate == imagePath) continue;
-              try {
-                final tempFile = File(candidate);
-                if (await tempFile.exists()) {
-                  await tempFile.delete();
-                }
-              } catch (_) {}
-            }
-          }
-        }
-
-        if (!mounted) return;
-
-        final isHighConfidence =
-            !isImageBlurry && (ocr.confidence >= 0.90 || ocr.isHighConfidence);
-        final isLowConfidence = isImageBlurry || ocr.confidence < 0.70;
-        debugPrint(
-            '[ScanReceiptScreen] Single-shot OCR complete. Confidence: ${ocr.confidence}, isHighConfidence: $isHighConfidence, isLowConfidence: $isLowConfidence, isBlurry: $isImageBlurry');
-
-        if (isHighConfidence) {
-          HapticFeedback.heavyImpact();
-        } else if (isLowConfidence) {
-          HapticFeedback.lightImpact();
-          setState(() {
-            _lastOcrConfidence = ocr.confidence;
-            _lastOcrIsLowConfidence = true;
-            _processingStatus = isImageBlurry
-                ? 'This photo looks blurry. Check the details before saving.'
-                : 'Some details were hard to read. Check them before saving.';
-          });
-        }
-
-        await _openReview(ExpenseDetailScreen(
-          appState: widget.appState,
-          merchant: ocr.merchant,
-          amount: ocr.amount,
-          categoryName: ocr.category.displayName,
-          receiptDate: ocr.parsedDate ?? ocr.date,
-          receiptImagePath: imagePath,
-          receiptOcrResult: ocr,
-          purchaseDateUnknown: ocr.dateNeedsReview,
-        ));
-      } catch (e, stack) {
-        debugPrint(
-            '[ScanReceiptScreen] Single-shot OCR failed, falling back: $e\n$stack');
-        if (!mounted) return;
-        await _openReview(ExpenseDetailScreen(
-          appState: widget.appState,
-          merchant: '',
-          amount: 0.0,
-          categoryName: 'Materials',
-          receiptDate: DateTime.now(),
-          receiptImagePath: imagePath,
-          purchaseDateUnknown: true,
-        ));
-      } finally {
-        if (mounted) setState(() => _isProcessing = false);
-      }
+      final asyncOcr = _runSingleShotOcr(imagePath);
+      await _openReview(ExpenseDetailScreen(
+        appState: widget.appState,
+        merchant: '',
+        amount: 0.0,
+        categoryName: 'Materials',
+        receiptDate: DateTime.now(),
+        receiptImagePath: imagePath,
+        purchaseDateUnknown: true,
+        asyncOcrFuture: asyncOcr,
+      ));
       return;
     }
 
@@ -208,6 +125,16 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
     if (mounted) setState(() => _isProcessing = false);
   }
 
+  Future<ReceiptOcrResult?> _runSingleShotOcr(String imagePath) =>
+      ReceiptCaptureCoordinator.runSingleShotOcr(
+        context: context,
+        appState: widget.appState,
+        imagePath: imagePath,
+        ocrEngine: widget.ocrEngine,
+        intelligence: _intelligence,
+        preprocessor: _preprocessor,
+      );
+
   Future<void> _openReview(ExpenseDetailScreen screen) async {
     final route = MaterialPageRoute<void>(builder: (_) => screen);
     if (widget.autoStartScanner) {
@@ -215,6 +142,25 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
     } else {
       await Navigator.of(context).push(route);
     }
+  }
+
+  /// Production opens the in-app receipt camera (flash, batch tray). Tests
+  /// and callers that inject a [DocumentScannerService] keep the scanner path.
+  /// The camera can hand off to the native auto-crop scanner on request.
+  Future<List<String>> _acquireImages() async {
+    Future<List<String>> nativeScan() =>
+        _scanner.scanBatchDocuments(maxPages: 20, allowFallbackToCamera: true);
+
+    if (widget.documentScanner != null) return nativeScan();
+
+    final result = await ReceiptCameraScreen.show(context, scanner: _scanner);
+    if (result == null) return const [];
+    if (result.enterManual) {
+      if (mounted) _navigateToManual();
+      return const [];
+    }
+    if (result.useNativeScanner) return nativeScan();
+    return result.paths;
   }
 
   Future<void> _scanReceipt({bool autoLaunch = false}) async {
@@ -225,10 +171,7 @@ class _ScanReceiptScreenState extends State<ScanReceiptScreen> {
     });
     HapticFeedback.mediumImpact();
     try {
-      final imagePaths = await _scanner.scanBatchDocuments(
-        maxPages: 20,
-        allowFallbackToCamera: true,
-      );
+      final imagePaths = await _acquireImages();
       if (!mounted) return;
       if (imagePaths.isNotEmpty) {
         HapticFeedback.heavyImpact();

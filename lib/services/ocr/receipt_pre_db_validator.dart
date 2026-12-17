@@ -230,7 +230,8 @@ class ReceiptPreDbValidator {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
 
-    if (cleanMerchant.isEmpty) {
+    final bool hadMerchant = cleanMerchant.isNotEmpty;
+    if (!hadMerchant) {
       warnings.add('Merchant empty');
       cleanMerchant = 'Fuel & Vehicle Expense';
     }
@@ -274,7 +275,7 @@ class ReceiptPreDbValidator {
             : ValidationSeverity.valid;
 
     final missingAtoItems = <String>[
-      if (cleanMerchant.isEmpty) 'Supplier name',
+      if (!hadMerchant) 'Supplier name',
       if (cleanAmount <= 0) 'Expense amount',
       if (ocrResult.rawText.trim().isEmpty &&
           ocrResult.lineObservations.isEmpty)
