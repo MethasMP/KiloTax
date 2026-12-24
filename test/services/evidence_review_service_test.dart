@@ -15,13 +15,13 @@ void main() {
     final year =
         int.parse(appState.activeTaxRule.financialYear.substring(0, 4));
     appState.addVehicle(Vehicle(
-        id: 'first',
+        payloadKg: 900, seatingCapacity: 5, id: 'first',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'FIRST',
         initialOdometer: 100));
     appState.addVehicle(Vehicle(
-        id: 'second',
+        payloadKg: 900, seatingCapacity: 5, id: 'second',
         make: 'Mazda',
         model: '3',
         regoPlate: 'SECOND',
@@ -60,7 +60,7 @@ void main() {
     appState.dispose();
   });
   final vehicle = Vehicle(
-      id: 'v1',
+      payloadKg: 900, seatingCapacity: 5, id: 'v1',
       make: 'Toyota',
       model: 'Hilux',
       regoPlate: 'TEST',

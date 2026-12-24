@@ -24,7 +24,7 @@ void main() {
 
     // 1. CPK Sample
     final cpkVehicle = Vehicle(
-      id: 'sample-hilux-cpk',
+      payloadKg: 900, seatingCapacity: 5, id: 'sample-hilux-cpk',
       make: 'Toyota',
       model: 'HiLux SR5',
       regoPlate: 'TRADIE-CPK',
@@ -64,7 +64,7 @@ void main() {
 
     // 2. Logbook Sample
     final logVehicle = Vehicle(
-      id: 'sample-ranger-logbook',
+      payloadKg: 900, seatingCapacity: 5, id: 'sample-ranger-logbook',
       make: 'Ford',
       model: 'Ranger Wildtrak',
       regoPlate: 'TRADIE-LOG',

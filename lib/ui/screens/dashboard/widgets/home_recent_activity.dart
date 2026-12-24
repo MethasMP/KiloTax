@@ -1,3 +1,4 @@
+import '../../../../services/vehicle/vehicle_classification_engine.dart';
 import '../../trips/trip_save.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -194,10 +195,14 @@ class HomeRecentActivity extends StatelessWidget {
       annualTotalKm: annualTotalKm,
       marginalTaxRate: marginalTaxRate,
     );
-    final hasTaxBack = estimate.estimatedTaxRefundAud > 0;
+    final canIllustrate = VehicleClassificationEngine.canIllustrateCarMethods(
+        appState.primaryVehicle);
+    final hasTaxBack = canIllustrate && estimate.estimatedTaxRefundAud > 0;
     final amountText = hasTaxBack
         ? '+${Formatters.currency(estimate.estimatedTaxRefundAud)}'
-        : Formatters.currency(0);
+        : canIllustrate
+            ? Formatters.currency(0)
+            : Formatters.distance(trip.distanceKm);
     final amountColor = hasTaxBack ? AppColor.positive : AppColor.inkSubtle;
     final isLargeText = AppTextScale.isAccessibility(context);
 

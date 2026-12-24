@@ -45,6 +45,12 @@ void main({bool nativeStorage = false}) {
     await tap('Get started');
     await tap('Ford Ranger');
     await tap('Save and continue');
+    await tester.enterText(
+        find.byKey(const ValueKey('vehicle-designed-payload')), '900');
+    await tester.enterText(
+        find.byKey(const ValueKey('vehicle-seat-count')), '5');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
     await tap('Logbook method');
     await tap('Save vehicle');
     expect(find.byType(MainScaffoldScreen), findsOneWidget);
@@ -59,7 +65,8 @@ void main({bool nativeStorage = false}) {
     await tester.enterText(find.byType(TextField).at(1), 'Parramatta');
     await tester.enterText(find.byType(TextField).at(2), 'Blacktown');
     await tap('Business');
-    await tester.enterText(find.widgetWithText(TextField, 'Business purpose'), 'Inspect roof damage for Wilson');
+    await tester.enterText(find.widgetWithText(TextField, 'Business purpose'),
+        'Inspect roof damage for Wilson');
     await tap('Save trip');
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
@@ -90,7 +97,8 @@ void main({bool nativeStorage = false}) {
     await tap('Expenses');
     await tap('Enter expense');
     await tester.enterText(
-        find.widgetWithText(TextField, 'e.g. Bunnings, BP, Repco'), 'Local hardware');
+        find.widgetWithText(TextField, 'e.g. Bunnings, BP, Repco'),
+        'Local hardware');
     await tester.enterText(
         find.widgetWithText(TextField, '0.00').first, '55.00');
     FocusManager.instance.primaryFocus?.unfocus();

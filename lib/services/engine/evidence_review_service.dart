@@ -1,3 +1,4 @@
+import '../vehicle/vehicle_classification_engine.dart';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -138,7 +139,10 @@ final class EvidenceReviewReport {
   }
 
   bool get hasRecords => trips.isNotEmpty || expenses.isNotEmpty;
-  bool get canExport => vehicle != null && hasRecords;
+  bool get canExport =>
+      vehicle != null &&
+      hasRecords &&
+      VehicleClassificationEngine.canIssueCarClaim(vehicle!);
   bool get isComplete => canExport && items.isEmpty;
 }
 

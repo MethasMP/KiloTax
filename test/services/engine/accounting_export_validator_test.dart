@@ -22,7 +22,7 @@ void main() {
 
     test('blocks export when no trips in logbook period', () async {
       final vehicle = Vehicle(
-        id: 'v-logbook-1',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-logbook-1',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'TRADIE01',
@@ -53,7 +53,7 @@ void main() {
       addTearDown(state.dispose);
 
       final vehicle = Vehicle(
-        id: 'v-logbook-2',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-logbook-2',
         make: 'Ford',
         model: 'Ranger',
         regoPlate: 'RANGER02',
@@ -85,7 +85,7 @@ void main() {
       addTearDown(state.dispose);
 
       final vehicle = Vehicle(
-        id: 'v-short',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-short',
         make: 'Isuzu',
         model: 'D-Max',
         regoPlate: 'DMAX03',
@@ -123,7 +123,7 @@ void main() {
       addTearDown(state.dispose);
 
       final vehicle = Vehicle(
-        id: 'v-compliant',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-compliant',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'GOOD01',
@@ -160,7 +160,7 @@ void main() {
       addTearDown(state.dispose);
 
       final vehicle = Vehicle(
-        id: 'v-cpk',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-cpk',
         make: 'Mitsubishi',
         model: 'Triton',
         regoPlate: 'CPK001',

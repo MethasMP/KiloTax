@@ -1,3 +1,4 @@
+import '../vehicle/vehicle_classification_engine.dart';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -65,12 +66,12 @@ class AccountantHandoffPackage {
         'Please find attached the FY$financialYear vehicle tax documentation for ${vehicle.make} ${vehicle.model} (${vehicle.regoPlate}).\n');
     if (taxMethod == TaxMethod.centsPerKm) {
       final rate = centsPerKmRate ?? AppConstants.activeTaxRule.centsPerKmRate;
-      final safeRate = (rate > 0) ? rate : AppConstants.activeTaxRule.centsPerKmRate;
+      final safeRate =
+          (rate > 0) ? rate : AppConstants.activeTaxRule.centsPerKmRate;
       final safeDistance = safeRate > 0 ? (claimAmount / safeRate) : 0.0;
       buffer
           .writeln('TAX METHOD: Cents per Kilometre (ITAA 1997 Division 28-C)');
-      buffer.writeln(
-          '- Business Travel: ${Formatters.distance(safeDistance)}');
+      buffer.writeln('- Business Travel: ${Formatters.distance(safeDistance)}');
       buffer.writeln(
           '- Deductible Claim (Box D1 Code S): \$${claimAmount.toStringAsFixed(2)}');
       buffer.writeln('- Attached Files (2):');
@@ -127,6 +128,14 @@ class AccountantHandoffService {
     ByteData? regularFont,
     ByteData? boldFont,
   }) async {
+    if (!VehicleClassificationEngine.canIssueCarClaim(vehicle)) {
+      throw StateError(
+          'Confirm vehicle capacity and eligible tax method before issuing a statutory car claim.');
+    }
+    if (vehicle.taxMethod == TaxMethod.actualExpenses) {
+      throw StateError(
+          'Use the actual-costs evidence pack for this vehicle (no statutory car calculation).');
+    }
     final effectiveTaxpayerName =
         (taxpayerName != null && taxpayerName.trim().isNotEmpty)
             ? taxpayerName.trim()
@@ -164,6 +173,7 @@ class AccountantHandoffService {
       trips: relevantTrips,
       expenses: relevantExpenses,
       taxRule: taxRule,
+      vehicle: vehicle,
     );
 
     var unspecifiedTrips = 0;
@@ -288,7 +298,6 @@ class AccountantHandoffService {
         centsPerKmRate: taxRule.centsPerKmRate,
       );
     } else {
-
       final pdfBytes = await _generateLogbookMasterReportPdf(
         vehicle: vehicle,
         trips: relevantTrips,
@@ -401,8 +410,8 @@ class AccountantHandoffService {
       claimAmount,
     ]);
     summarySheet.addRow([]);
-    summarySheet
-        .addRow(['KILOCLAIM VEHICLE TAX SUBSTANTIATION - ATO SCHEDULE D1 (CPK)']);
+    summarySheet.addRow(
+        ['KILOCLAIM VEHICLE TAX SUBSTANTIATION - ATO SCHEDULE D1 (CPK)']);
     summarySheet.addRow(['Taxpayer / Client Name', taxpayerName]);
     summarySheet.addRow(['ABN', abn]);
     summarySheet.addRow(['Vehicle Rego', vehicle.regoPlate]);
@@ -775,13 +784,11 @@ class AccountantHandoffService {
           : exp.amount * (summary.businessPercentage / 100.0);
       final evidenceId =
           exp.receiptAudit?.batchId ?? exp.clientDedupId ?? exp.id;
-      final imageSha256 =
-          exp.sha256Hash ?? exp.receiptAudit?.imageSha256 ?? '';
+      final imageSha256 = exp.sha256Hash ?? exp.receiptAudit?.imageSha256 ?? '';
 
       final deductionLink = linkedTrip?.evidenceLinks
           .where((l) =>
-              l.expenseId == exp.id &&
-              l.linkKind == EvidenceLinkKind.deduction)
+              l.expenseId == exp.id && l.linkKind == EvidenceLinkKind.deduction)
           .firstOrNull;
       final hasStoredCorroboration = allLinks.any((l) =>
           l.expenseId == exp.id &&
@@ -971,7 +978,6 @@ class AccountantHandoffService {
               ),
             ),
             pw.SizedBox(height: 14),
-
             pw.Text('ATO Box D1 Deduction Schedule',
                 style:
                     pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
@@ -1032,7 +1038,6 @@ class AccountantHandoffService {
               ],
             ),
             pw.SizedBox(height: 14),
-
             pw.Container(
               padding: const pw.EdgeInsets.all(10),
               decoration: pw.BoxDecoration(
@@ -1060,7 +1065,6 @@ class AccountantHandoffService {
               ),
             ),
             pw.SizedBox(height: 14),
-
             if (expenses.isNotEmpty) ...[
               pw.Text('Receipt Verification & Cloud Direct URLs',
                   style: pw.TextStyle(
@@ -1117,7 +1121,6 @@ class AccountantHandoffService {
                 ),
               pw.SizedBox(height: 14),
             ],
-
             pw.Text('Substantiation Summary & Evidence Declaration',
                 style:
                     pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),

@@ -12,6 +12,8 @@ void main() {
     setUp(() {
       appState = AppState();
       final vehicle = Vehicle(
+        payloadKg: 900,
+        seatingCapacity: 5,
         id: 'test_veh',
         make: 'Toyota',
         model: 'HiAce',
@@ -104,6 +106,8 @@ void main() {
         () async {
       final appState = AppState();
       final vehicle = Vehicle(
+        payloadKg: 900,
+        seatingCapacity: 5,
         id: 'test_veh',
         make: 'Ford',
         model: 'Ranger',
@@ -137,6 +141,8 @@ void main() {
     test('Sign out with wipeLocalData=true purges local data', () async {
       final appState = AppState();
       final vehicle = Vehicle(
+        payloadKg: 900,
+        seatingCapacity: 5,
         id: 'test_veh',
         make: 'Ford',
         model: 'Ranger',
@@ -171,6 +177,8 @@ void main() {
     setUp(() {
       appState = AppState();
       final vehicle = Vehicle(
+        payloadKg: 900,
+        seatingCapacity: 5,
         id: 'tradie_ute',
         make: 'Toyota',
         model: 'Hilux',
@@ -289,7 +297,8 @@ void main() {
       expect(appState.isOdometerChainGapless, true);
     });
 
-    test('AnnualVehicleOdometer (s 28-125) recording and requirement checks', () {
+    test('AnnualVehicleOdometer (s 28-125) recording and requirement checks',
+        () {
       // Vehicle in logbook mode with start date set
       final now = DateTime.now();
       expect(appState.primaryVehicle, isNotNull);
@@ -324,7 +333,8 @@ void main() {
       appState.recordAnnualOdometer(record);
 
       expect(appState.annualOdometers.length, 1);
-      expect(appState.getAnnualOdometer(vehId, fy.shortLabel)?.closingOdometer, 100105.0);
+      expect(appState.getAnnualOdometer(vehId, fy.shortLabel)?.closingOdometer,
+          100105.0);
 
       // Now with closing recorded, requirement is satisfied
       expect(appState.isAnnualOdometerRequired(date: juneDate), false);

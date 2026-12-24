@@ -67,7 +67,7 @@ void main() {
     final state = AppState();
     addTearDown(state.dispose);
     await state.addVehicle(Vehicle(
-        id: 'ui',
+        payloadKg: 900, seatingCapacity: 5, id: 'ui',
         taxMethod: method,
         make: 'Toyota',
         model: 'HiLux',

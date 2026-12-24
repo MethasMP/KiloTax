@@ -15,7 +15,7 @@ void main() {
     setUp(() {
       appState = AppState();
       testVehicle = Vehicle(
-        id: 'veh_test_01',
+        payloadKg: 900, seatingCapacity: 5, id: 'veh_test_01',
         make: 'Ford',
         model: 'Ranger',
         regoPlate: 'ODO-SEC-01',
@@ -179,7 +179,7 @@ void main() {
 
     test('Formula characters sanitized in CPK CSV export', () {
       final vehicle = Vehicle(
-        id: 'v1',
+        payloadKg: 900, seatingCapacity: 5, id: 'v1',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: '=CMD|rego',
@@ -218,7 +218,7 @@ void main() {
     test('Formula characters sanitized in Logbook continuous audit ledger CSV',
         () {
       final vehicle = Vehicle(
-        id: 'v1',
+        payloadKg: 900, seatingCapacity: 5, id: 'v1',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: '-EVIL-PLATE',
@@ -256,7 +256,7 @@ void main() {
 
     test('Formula injection sanitized in Xero and MYOB account ledgers', () {
       final vehicle = Vehicle(
-        id: 'v_evil_ledger',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_evil_ledger',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: '=CMD|calc',
@@ -302,7 +302,7 @@ void main() {
         () {
       final appState = AppState();
       final logbookVeh = Vehicle(
-        id: 'v_logbook_mono',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_logbook_mono',
         make: 'Isuzu',
         model: 'D-Max',
         regoPlate: 'MONO-01',

@@ -31,7 +31,7 @@ void main() {
         'CPK delivers exactly 2 files, and dataFile is ALWAYS .xlsx (NEVER .csv)',
         () async {
       final vehicle = Vehicle(
-        id: 'v-cpk-inv1',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-cpk-inv1',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'INV1CPK',
@@ -92,7 +92,7 @@ void main() {
         'Logbook delivers exactly 2 files, and dataFile is ALWAYS .xlsx (NEVER .csv)',
         () async {
       final vehicle = Vehicle(
-        id: 'v-log-inv1',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-log-inv1',
         make: 'Ford',
         model: 'Ranger',
         regoPlate: 'INV1LOG',
@@ -164,7 +164,7 @@ void main() {
         'Unpack generated .xlsx with Archive and verify XML validity and required structures',
         () async {
       final vehicle = Vehicle(
-        id: 'v-openxml',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-openxml',
         make: 'Isuzu',
         model: 'D-Max',
         regoPlate: 'XML001',
@@ -263,7 +263,7 @@ void main() {
           'Malicious & <Company> "Pty" \'Ltd\' \x00\x01\x08\x0B\x0C\x0E\x1F';
 
       final vehicle = Vehicle(
-        id: 'v-adversarial',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-adversarial',
         make: 'Holden & <Son>',
         model: 'Rodeo "Extreme"',
         regoPlate: 'ADV&<>"',
@@ -335,7 +335,7 @@ void main() {
         'Empty trips list handles gracefully without crashing or divide-by-zero',
         () async {
       final vehicle = Vehicle(
-        id: 'v-empty',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-empty',
         make: 'Toyota',
         model: 'Corolla',
         regoPlate: 'EMPTY1',
@@ -366,7 +366,7 @@ void main() {
         'Only personal trips produces 0% business percentage and \$0 CPK claim',
         () async {
       final vehicle = Vehicle(
-        id: 'v-personal',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-personal',
         make: 'Hyundai',
         model: 'i30',
         regoPlate: 'PERS01',
@@ -404,7 +404,7 @@ void main() {
         'Expenses with null GST or custom business percentages are correctly handled',
         () async {
       final vehicle = Vehicle(
-        id: 'v-custom-exp',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-custom-exp',
         make: 'Mazda',
         model: 'BT-50',
         regoPlate: 'CUST01',
@@ -480,7 +480,7 @@ void main() {
         'Deduction amount in PDF matches Excel Sheet 1 down to 2 decimal places for Logbook',
         () async {
       final vehicle = Vehicle(
-        id: 'v-arith-log',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-arith-log',
         make: 'Toyota',
         model: 'HiLux',
         regoPlate: 'MATH01',
@@ -568,7 +568,7 @@ void main() {
         'CPK strictly respects 5,000 km cap in both PDF summary and Excel Sheet 1 & 2',
         () async {
       final vehicle = Vehicle(
-        id: 'v-cpk-cap',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-cpk-cap',
         make: 'Ford',
         model: 'Ranger',
         regoPlate: 'CAP5000',
@@ -624,7 +624,7 @@ void main() {
         'Taxpayer Name, ABN, Rego, FY, Opening/Closing Odometer in Excel & PDF',
         () async {
       final vehicle = Vehicle(
-        id: 'v-ato-fields',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-ato-fields',
         make: 'Mitsubishi',
         model: 'Triton',
         regoPlate: 'ATO888',
@@ -673,7 +673,7 @@ void main() {
     test('Expense columns in Sheet 3 contain exact required header schema',
         () async {
       final vehicle = Vehicle(
-        id: 'v-schema',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-schema',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'SCH001',

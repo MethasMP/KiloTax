@@ -1,3 +1,5 @@
+import '../../../../data/models/vehicle.dart';
+import '../../../../services/vehicle/vehicle_classification_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:kiloclaim/ui/widgets/app_toast.dart';
 import 'package:flutter/services.dart';
@@ -134,7 +136,13 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
   Widget build(BuildContext context) {
     final trip = widget.orphanedTrip;
     final rate = widget.appState.activeTaxRule.centsPerKmRate;
-    final taxDeductionAud = trip.distanceKm * rate;
+    final vehicle = widget.appState.vehicles
+        .where((v) => v.id == trip.vehicleId)
+        .firstOrNull;
+    final canShowCpk =
+        VehicleClassificationEngine.canIllustrateCarMethods(vehicle) &&
+            vehicle?.taxMethod == TaxMethod.centsPerKm;
+    final taxDeductionAud = canShowCpk ? trip.distanceKm * rate : 0.0;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -269,7 +277,9 @@ class _RescuedTripBannerState extends State<RescuedTripBanner> {
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
-                      '+\$${taxDeductionAud.toStringAsFixed(2)} Tax Claim',
+                      canShowCpk
+                          ? '+\$${taxDeductionAud.toStringAsFixed(2)} Tax Claim'
+                          : 'Trip record',
                       style: AppType.navLabel.copyWith(
                         fontWeight: FontWeight.w600,
                         color: AppColor.positive,

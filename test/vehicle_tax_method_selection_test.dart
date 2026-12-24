@@ -20,6 +20,13 @@ void main() {
           home: Scaffold(
             body: VehicleSetupFlow(
               initialStage: VehicleSetupStage.taxMethod,
+              initialVehicle: const AustralianVehicleCatalogEntry(
+                  make: 'Fixture',
+                  model: 'Car',
+                  vehicleType: VehicleType.car,
+                  fuelType: 'Diesel',
+                  payloadKg: 999,
+                  seatingCapacity: 8),
               onVehicleCreated: (v) => createdVehicle = v,
             ),
           ),
@@ -71,6 +78,13 @@ void main() {
           home: Scaffold(
             body: VehicleSetupFlow(
               initialStage: VehicleSetupStage.taxMethod,
+              initialVehicle: const AustralianVehicleCatalogEntry(
+                  make: 'Fixture',
+                  model: 'Car',
+                  vehicleType: VehicleType.car,
+                  fuelType: 'Diesel',
+                  payloadKg: 999,
+                  seatingCapacity: 8),
               onVehicleCreated: (v) => createdVehicle = v,
             ),
           ),
@@ -119,6 +133,7 @@ void main() {
               initialVehicle: const AustralianVehicleCatalogEntry(
                 make: 'Isuzu',
                 model: 'NPR 45-155',
+                payloadKg: 1000,
                 vehicleType: VehicleType.truck,
                 fuelType: 'Diesel',
               ),
@@ -132,7 +147,8 @@ void main() {
       expect(find.text('Your vehicle uses actual costs'), findsOneWidget);
       expect(find.text('Actual costs method'), findsOneWidget);
       expect(find.text('No car limit'), findsOneWidget);
-      expect(find.textContaining('business-use portion of actual running costs'),
+      expect(
+          find.textContaining('business-use portion of actual running costs'),
           findsOneWidget);
 
       expect(find.text('Cents per kilometre'), findsNothing);
@@ -159,7 +175,7 @@ void main() {
     });
 
     testWidgets(
-        'Ute 1-tonne payload toggle switches to Section 8-1 Actual Expenses and persists payloadKg',
+        'Ute uncertain capacity requires confirmation; 1 tonne persists actual costs',
         (tester) async {
       Vehicle? createdVehicle;
 
@@ -182,12 +198,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Logbook method'), findsOneWidget);
-      final payloadToggle = find.byKey(const Key('ute_one_tonne_payload_toggle'));
-      expect(payloadToggle, findsOneWidget);
-
-      await tester.ensureVisible(payloadToggle);
-      await tester.tap(payloadToggle);
+      expect(find.text('Logbook method'), findsNothing);
+      final payloadField =
+          find.byKey(const ValueKey('vehicle-designed-payload'));
+      expect(payloadField, findsOneWidget);
+      await tester.ensureVisible(payloadField);
+      await tester.enterText(payloadField, '1000');
       await tester.pumpAndSettle();
 
       expect(find.text('Your vehicle uses actual costs'), findsOneWidget);
@@ -228,6 +244,8 @@ void main() {
               includeBluetoothSetup: false,
               taxRule: futureRule,
               initialVehicle: const AustralianVehicleCatalogEntry(
+                payloadKg: 999,
+                seatingCapacity: 8,
                 make: 'Toyota',
                 model: 'HiLux',
                 vehicleType: VehicleType.ute,

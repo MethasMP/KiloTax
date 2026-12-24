@@ -1,3 +1,5 @@
+import '../../data/models/vehicle.dart';
+import '../vehicle/vehicle_classification_engine.dart';
 import '../../core/constants/app_constants.dart';
 import '../../data/models/trip.dart';
 import '../../data/models/vehicle_expense.dart';
@@ -109,6 +111,7 @@ class TaxCalculatorService {
     AtoTaxRule? taxRule,
     bool multiVehicle = false,
     double? logbookWorkUse,
+    Vehicle? vehicle,
   }) {
     double businessKm = 0.0;
     double personalKm = 0.0;
@@ -139,10 +142,15 @@ class TaxCalculatorService {
       }
     }
 
-    final centsClaim = multiVehicle
-        ? calculateMultiVehicleCentsPerKm(trips: trips, taxRule: taxRule)
-        : calculateCentsPerKm(businessKm, taxRule);
-    final logbookClaim = (totalRunning * (businessPct / 100.0)) + totalDirect;
+    final permitted = vehicle == null ||
+        VehicleClassificationEngine.canIllustrateCarMethods(vehicle);
+    final centsClaim = !permitted
+        ? 0.0
+        : multiVehicle
+            ? calculateMultiVehicleCentsPerKm(trips: trips, taxRule: taxRule)
+            : calculateCentsPerKm(businessKm, taxRule);
+    final logbookClaim =
+        permitted ? (totalRunning * (businessPct / 100.0)) + totalDirect : 0.0;
 
     final recommended = logbookClaim > centsClaim
         ? RecommendedMethod.logbook

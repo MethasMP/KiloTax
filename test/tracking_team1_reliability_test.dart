@@ -59,7 +59,7 @@ void main() {
       final appState = AppState(storageService: storage);
       await appState.init(storageService: storage);
       await appState.addVehicle(Vehicle(
-        id: 'v1',
+        payloadKg: 900, seatingCapacity: 5, id: 'v1',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'ABC123',
@@ -145,7 +145,7 @@ void main() {
       final appState = AppState(storageService: storage);
       await appState.init(storageService: storage);
       await appState.addVehicle(Vehicle(
-        id: 'v1',
+        payloadKg: 900, seatingCapacity: 5, id: 'v1',
         make: 'Ford',
         model: 'Ranger',
         regoPlate: 'TRD999',
@@ -359,7 +359,7 @@ void main() {
       final appState = AppState(storageService: storage);
       await appState.init(storageService: storage);
       await appState.addVehicle(Vehicle(
-        id: 'v1',
+        payloadKg: 900, seatingCapacity: 5, id: 'v1',
         make: 'Isuzu',
         model: 'D-Max',
         regoPlate: 'ISU123',
@@ -401,7 +401,7 @@ void main() {
       final appState1 = AppState(storageService: storage);
       await appState1.init(storageService: storage);
       await appState1.addVehicle(Vehicle(
-        id: 'v1',
+        payloadKg: 900, seatingCapacity: 5, id: 'v1',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'LOG123',
@@ -441,6 +441,7 @@ void main() {
         initialOdometer: 30000,
         year: 2024,
         payloadKg: 980,
+        seatingCapacity: 5,
         isPrimary: true,
         taxMethod: TaxMethod.centsPerKm,
         startOdometerPhotoPath: '/tmp/start_odo.jpg',

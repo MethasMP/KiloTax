@@ -26,7 +26,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     state = _TripState();
     await state.addVehicle(Vehicle(
-        id: 'car',
+        payloadKg: 900, seatingCapacity: 5, id: 'car',
         make: 'Ford',
         model: 'Ranger',
         regoPlate: 'TEST',

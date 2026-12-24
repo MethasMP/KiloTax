@@ -1,3 +1,4 @@
+import '../../data/models/vehicle.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../core/constants/app_constants.dart';
@@ -449,6 +450,7 @@ class PassiveTripIngestionService {
     PassiveTripCandidate c, {
     required TripClassification classification,
     String vehicleId = 'default_vehicle',
+    TaxMethod taxMethod = TaxMethod.centsPerKm,
   }) {
     final updatedCandidate = c.copyWith(
       status: PassiveCandidateStatus.userApproved,
@@ -465,6 +467,7 @@ class PassiveTripIngestionService {
     final trip = Trip(
       id: 'trip_passive_${c.id}',
       vehicleId: vehicleId,
+      taxMethod: taxMethod,
       distanceKm: c.estimatedDistanceKm,
       date: c.date,
       purpose: purpose,
@@ -534,7 +537,8 @@ class PassiveTripIngestionService {
       );
 
       final distanceKm = _estimateTollDistanceKm(
-        routeText: '${routeInfo.corridor} ${routeInfo.origin} ${routeInfo.destination}',
+        routeText:
+            '${routeInfo.corridor} ${routeInfo.origin} ${routeInfo.destination}',
         amountAud: parsedAmount.amount,
       );
 
@@ -763,7 +767,8 @@ class PassiveTripIngestionService {
       return null;
     }
 
-    final distanceKm = _extractExplicitDistanceKm(bodyText) ?? defaultJobDistanceKm;
+    final distanceKm =
+        _extractExplicitDistanceKm(bodyText) ?? defaultJobDistanceKm;
     final date = parsedDate?.date ?? DateTime.now();
     final amountAud = parsedAmount?.amount ?? 0.0;
     final destination = siteAddress ?? (clientName ?? 'Client Job Site');
@@ -922,7 +927,8 @@ class PassiveTripIngestionService {
       final year = int.parse(isoMatch.group(1)!);
       final month = int.parse(isoMatch.group(2)!);
       final day = int.parse(isoMatch.group(3)!);
-      final hour = isoMatch.group(4) != null ? int.parse(isoMatch.group(4)!) : 0;
+      final hour =
+          isoMatch.group(4) != null ? int.parse(isoMatch.group(4)!) : 0;
       final minute =
           isoMatch.group(5) != null ? int.parse(isoMatch.group(5)!) : 0;
       if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {

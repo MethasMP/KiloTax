@@ -30,7 +30,7 @@ void main() {
       (WidgetTester tester) async {
     final state = _MockAppState();
     await state.addVehicle(Vehicle(
-      id: 'ute-1',
+      payloadKg: 900, seatingCapacity: 5, id: 'ute-1',
       make: 'Toyota',
       model: 'HiLux',
       regoPlate: 'TRADIE-1',

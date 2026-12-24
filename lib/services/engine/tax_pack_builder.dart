@@ -1,3 +1,4 @@
+import '../vehicle/vehicle_classification_engine.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -71,6 +72,10 @@ class TaxPackBuilder {
     bool includeAccountingCsvExports = false,
   }) async {
     const reviewer = EvidenceReviewService();
+    if (!VehicleClassificationEngine.canIssueCarClaim(vehicle)) {
+      throw StateError(
+          'Confirm vehicle capacity and eligible tax method before issuing a statutory car claim.');
+    }
     final snapshot = reviewer.evaluate(
       vehicle: vehicle,
       financialYear: taxRule.financialYear,
@@ -199,6 +204,7 @@ class TaxPackBuilder {
       trips: report.trips,
       expenses: report.expenses,
       taxRule: taxRule,
+      vehicle: vehicle,
     );
     for (final trip in report.trips) {
       if (trip.taxMethod != vehicle.taxMethod) {

@@ -63,10 +63,17 @@ void main() {
                 ? const AustralianVehicleCatalogEntry(
                     make: 'Isuzu',
                     model: 'NPR',
+                    payloadKg: 1000,
                     vehicleType: VehicleType.truck,
                     fuelType: 'Diesel',
                   )
-                : null,
+                : const AustralianVehicleCatalogEntry(
+                    make: 'Toyota',
+                    model: 'HiLux',
+                    vehicleType: VehicleType.ute,
+                    fuelType: 'Diesel',
+                    payloadKg: 900,
+                    seatingCapacity: 5),
             onVehicleCreated: (vehicle) => created = vehicle,
           ),
         ),
@@ -78,9 +85,8 @@ void main() {
               .widget<TactilePrimaryButton>(find.byType(TactilePrimaryButton))
               .onPressed,
           isNotNull);
-      final cards = tester
-          .widgetList<TaxOptionCard>(find.byType(TaxOptionCard))
-          .toList();
+      final cards =
+          tester.widgetList<TaxOptionCard>(find.byType(TaxOptionCard)).toList();
       expect(cards, isNotEmpty);
       expect(cards.first.isSelected, isTrue);
       if (!scenario.truck) {
@@ -100,9 +106,8 @@ void main() {
       } else {
         expect(find.text('Actual costs method'), findsNothing);
       }
-      final selection = find.text(scenario.truck
-          ? 'Actual costs method'
-          : 'Logbook method');
+      final selection =
+          find.text(scenario.truck ? 'Actual costs method' : 'Logbook method');
       await tester.ensureVisible(selection);
       await tester.tap(selection);
       await tester.pumpAndSettle();

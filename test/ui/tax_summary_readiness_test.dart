@@ -67,7 +67,7 @@ Future<AppState> _state({TaxMethod? method, bool trip = false}) async {
   final state = _State();
   if (method != null) {
     await state.addVehicle(Vehicle(
-      id: 'tax-car',
+      payloadKg: 900, seatingCapacity: 5, id: 'tax-car',
       make: 'Toyota',
       model: 'HiLux',
       regoPlate: 'TAX',

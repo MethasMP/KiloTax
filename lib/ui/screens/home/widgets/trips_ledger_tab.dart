@@ -1,3 +1,4 @@
+import '../../../../services/vehicle/vehicle_classification_engine.dart';
 import '../../../../core/layout/viewport_budget.dart';
 import '../../../widgets/ledger_header.dart';
 import 'package:provider/provider.dart';
@@ -470,8 +471,7 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
                                                     child: AdaptiveRow(
                                                       children: [
                                                         Icon(
-                                                          v.id ==
-                                                                  activeVehicleId
+                                                          v.id == activeVehicleId
                                                               ? AppIcons
                                                                   .selected
                                                               : AppIcons
@@ -769,11 +769,14 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
     final logbookProgress = logbookStarted
         ? (appState.currentLogbookWeek / 12.0).clamp(0.0, 1.0)
         : 0.0;
-    final methodLabel = isLogbook
-        ? (logbookStarted
-            ? 'Logbook · Week ${appState.currentLogbookWeek} of 12'
-            : 'Logbook has not started')
-        : 'Annual limit · ${appState.activeTaxRule.centsPerKmMaxKm.toInt()} km';
+    final methodLabel = !VehicleClassificationEngine.canIllustrateCarMethods(
+            activeVehicle)
+        ? 'Trip records'
+        : isLogbook
+            ? (logbookStarted
+                ? 'Logbook · Week ${appState.currentLogbookWeek} of 12'
+                : 'Logbook has not started')
+            : 'Annual limit · ${appState.activeTaxRule.centsPerKmMaxKm.toInt()} km';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -859,6 +862,9 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
         .where((p) => p.isNotEmpty)
         .join(' → ');
     final logbook = vehicleOverride?.taxMethod == TaxMethod.logbook;
+    final canShowCpk =
+        VehicleClassificationEngine.canIllustrateCarMethods(vehicleOverride) &&
+            vehicleOverride?.taxMethod == TaxMethod.centsPerKm;
     final needsLogbookDetails = logbook && _missingLogbookFields(trip);
     final unclassified = trip.classification == TripClassification.unclassified;
     final use = trip.isMixed
@@ -961,7 +967,7 @@ class _TripsLedgerTabState extends State<TripsLedgerTab> {
                           children: [
                             Text(Formatters.distance(trip.distanceKm),
                                 style: AppType.metricSmall),
-                            if (!logbook &&
+                            if (canShowCpk &&
                                 (trip.isBusiness || trip.isMixed) &&
                                 trip.businessDistanceKm > 0)
                               Text(

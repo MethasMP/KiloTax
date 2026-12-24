@@ -10,6 +10,8 @@ class AustralianVehicleCatalogEntry {
   final String fuelType;
   final String defaultEngine;
   final double? marketSharePercent;
+  final double? payloadKg;
+  final int? seatingCapacity;
 
   const AustralianVehicleCatalogEntry({
     required this.make,
@@ -19,6 +21,8 @@ class AustralianVehicleCatalogEntry {
     required this.fuelType,
     this.defaultEngine = 'Diesel',
     this.marketSharePercent,
+    this.payloadKg,
+    this.seatingCapacity,
   });
 
   String get displayName =>
@@ -34,6 +38,8 @@ class AustralianVehicleCatalogEntry {
       vehicleType: lookup.vehicleType,
       fuelType: lookup.fuelType,
       defaultEngine: lookup.engineCapacity,
+      payloadKg: lookup.payloadKg,
+      seatingCapacity: lookup.seatingCapacity,
     );
   }
 }
@@ -242,25 +248,34 @@ class AustralianVehicleCatalog {
 
   /// Dynamic search using Global CDN Vehicle Directory (BITRE / CC BY 3.0 AU)
   /// with graceful offline fallback to local catalog.
-  static Future<List<AustralianVehicleCatalogEntry>> searchAsync(
-      String query) async {
+  static Future<List<AustralianVehicleCatalogEntry>> searchAsync(String query,
+      {VehicleDirectoryLoader? directoryLoader}) async {
     final clean = query.trim().toLowerCase();
     if (clean.isEmpty) return popularTradieVehicles;
 
     try {
-      final lookupResults = await VehicleLookupService.search(clean);
-      if (lookupResults.isNotEmpty) {
-        return lookupResults
-            .map((res) => AustralianVehicleCatalogEntry.fromLookup(res))
-            .take(15)
-            .toList();
-      }
+      final lookupResults = await VehicleLookupService.search(clean,
+          directoryLoader: directoryLoader);
+      return resolveLookupEntries(clean, lookupResults);
     } catch (e, stack) {
       debugPrint(
           '[AustralianVehicleCatalog] Warning during dynamic vehicle lookup: $e\n$stack');
     }
 
     return search(query);
+  }
+
+  /// An untyped provider result must not silently become a ute/car.
+  /// Try the explicit local catalog first, otherwise the UI offers manual entry.
+  @visibleForTesting
+  static List<AustralianVehicleCatalogEntry> resolveLookupEntries(
+      String query, List<VehicleLookupResult> results) {
+    final known = results
+        .where((result) => result.hasKnownBodyType)
+        .map(AustralianVehicleCatalogEntry.fromLookup)
+        .take(15)
+        .toList();
+    return known.isNotEmpty ? known : search(query);
   }
 
   /// Instant local fuzzy / prefix search (0 ms latency, $0 cost)

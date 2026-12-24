@@ -25,6 +25,7 @@ class WeeklySwipeReviewScreen extends StatefulWidget {
   ) onApprove;
   final void Function(PassiveTripCandidate candidate) onDismiss;
   final String title;
+  final bool showCarEstimate;
 
   const WeeklySwipeReviewScreen({
     super.key,
@@ -32,6 +33,7 @@ class WeeklySwipeReviewScreen extends StatefulWidget {
     required this.onApprove,
     required this.onDismiss,
     this.title = 'Weekly Swipe Review',
+    this.showCarEstimate = false,
   });
 
   @override
@@ -91,7 +93,8 @@ class _WeeklySwipeReviewScreenState extends State<WeeklySwipeReviewScreen> {
     setState(() {
       _queue.removeWhere((item) => item.id == candidate.id);
       _approvedCount++;
-      if (classification == TripClassification.business) {
+      if (widget.showCarEstimate &&
+          classification == TripClassification.business) {
         _approvedTaxBackAud += candidate.estimatedTaxBackAud;
       }
     });
@@ -231,6 +234,7 @@ class _WeeklySwipeReviewScreenState extends State<WeeklySwipeReviewScreen> {
             child: _CandidateReviewCard(
               candidate: current,
               budget: budget,
+              showCarEstimate: widget.showCarEstimate,
             ),
           ),
         ],
@@ -449,10 +453,12 @@ class _WeeklySwipeReviewScreenState extends State<WeeklySwipeReviewScreen> {
 class _CandidateReviewCard extends StatelessWidget {
   final PassiveTripCandidate candidate;
   final ViewportBudget budget;
+  final bool showCarEstimate;
 
   const _CandidateReviewCard({
     required this.candidate,
     required this.budget,
+    required this.showCarEstimate,
   });
 
   String _formatDate(DateTime dt) {
@@ -611,9 +617,10 @@ class _CandidateReviewCard extends StatelessWidget {
                 ),
                 const SizedBox(height: S.sm),
                 _MetricTile(
-                  eyebrow: 'EST. TAX BACK',
-                  value:
-                      '+\$${candidate.estimatedTaxBackAud.toStringAsFixed(2)}',
+                  eyebrow: showCarEstimate ? 'EST. TAX BACK' : 'REVIEW',
+                  value: showCarEstimate
+                      ? '+\$${candidate.estimatedTaxBackAud.toStringAsFixed(2)}'
+                      : 'Trip record',
                   valueColor: AppColor.positiveStrong,
                   backgroundColor: AppColor.positiveTint,
                   borderColor: AppColor.positiveTintStrong,
@@ -634,9 +641,10 @@ class _CandidateReviewCard extends StatelessWidget {
                 const SizedBox(width: S.md),
                 Expanded(
                   child: _MetricTile(
-                    eyebrow: 'EST. TAX BACK',
-                    value:
-                        '+\$${candidate.estimatedTaxBackAud.toStringAsFixed(2)}',
+                    eyebrow: showCarEstimate ? 'EST. TAX BACK' : 'REVIEW',
+                    value: showCarEstimate
+                        ? '+\$${candidate.estimatedTaxBackAud.toStringAsFixed(2)}'
+                        : 'Trip record',
                     valueColor: AppColor.positiveStrong,
                     backgroundColor: AppColor.positiveTint,
                     borderColor: AppColor.positiveTintStrong,

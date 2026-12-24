@@ -46,7 +46,7 @@ void main() {
     final state = AppState();
     addTearDown(state.dispose);
     await state.addVehicle(
-        Vehicle(id: 'v', make: 'Toyota', model: 'HiLux', initialOdometer: 100));
+        Vehicle(payloadKg: 900, seatingCapacity: 5, id: 'v', make: 'Toyota', model: 'HiLux', initialOdometer: 100));
     final service = CountingInspection();
     await tester.pumpWidget(MaterialApp(
         home: Column(children: [
@@ -84,7 +84,7 @@ void main() {
     final state = AppState();
     addTearDown(state.dispose);
     await state.addVehicle(
-        Vehicle(id: 'v', make: 'Toyota', model: 'HiLux', initialOdometer: 100));
+        Vehicle(payloadKg: 900, seatingCapacity: 5, id: 'v', make: 'Toyota', model: 'HiLux', initialOdometer: 100));
     state.recordTrip(Trip(
         id: 'private',
         vehicleId: 'v',
@@ -118,7 +118,7 @@ void main() {
       (tester) async {
     final state = AppState();
     await state.addVehicle(
-        Vehicle(id: 'v', make: 'Toyota', model: 'Hilux', initialOdometer: 100));
+        Vehicle(payloadKg: 900, seatingCapacity: 5, id: 'v', make: 'Toyota', model: 'Hilux', initialOdometer: 100));
     final now = DateTime.now();
     state.recordTrip(Trip(
         id: 'old',
@@ -172,7 +172,7 @@ void main() {
       (tester) async {
     final state = AppState();
     await state.addVehicle(
-        Vehicle(id: 'v', make: 'Toyota', model: 'Hilux', initialOdometer: 100));
+        Vehicle(payloadKg: 900, seatingCapacity: 5, id: 'v', make: 'Toyota', model: 'Hilux', initialOdometer: 100));
     state.recordTrip(Trip(
         id: 't',
         vehicleId: 'v',
@@ -205,9 +205,9 @@ void main() {
       (tester) async {
     final state = AppState();
     await state.addVehicle(
-        Vehicle(id: 'a', make: 'Toyota', model: 'Hilux', initialOdometer: 100));
+        Vehicle(payloadKg: 900, seatingCapacity: 5, id: 'a', make: 'Toyota', model: 'Hilux', initialOdometer: 100));
     await state.addVehicle(
-        Vehicle(id: 'b', make: 'Ford', model: 'Ranger', initialOdometer: 100));
+        Vehicle(payloadKg: 900, seatingCapacity: 5, id: 'b', make: 'Ford', model: 'Ranger', initialOdometer: 100));
     final year = state.activeTaxRule.financialYear;
     final service = ControlledInspection();
     Future<void> scope(String id) => tester.pumpWidget(MaterialApp(
@@ -240,7 +240,7 @@ void main() {
     final state = AppState();
     addTearDown(state.dispose);
     await state.addVehicle(
-        Vehicle(id: 'v', make: 'Toyota', model: 'Hilux', initialOdometer: 100));
+        Vehicle(payloadKg: 900, seatingCapacity: 5, id: 'v', make: 'Toyota', model: 'Hilux', initialOdometer: 100));
     await tester.pumpWidget(ChangeNotifierProvider.value(
         value: state, child: const MaterialApp(home: MainScaffoldScreen())));
     await tester.pumpAndSettle();
@@ -264,13 +264,13 @@ void main() {
       (tester) async {
     final state = AppState();
     state.addVehicle(Vehicle(
-        id: 'a',
+        payloadKg: 900, seatingCapacity: 5, id: 'a',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'A',
         initialOdometer: 100));
     state.addVehicle(Vehicle(
-        id: 'b',
+        payloadKg: 900, seatingCapacity: 5, id: 'b',
         make: 'Ford',
         model: 'Ranger',
         regoPlate: 'B',

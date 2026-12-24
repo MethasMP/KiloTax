@@ -1,3 +1,4 @@
+import '../../../services/vehicle/vehicle_classification_engine.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import '../../widgets/layout/adaptive_action_page.dart';
@@ -305,8 +306,11 @@ class _TripLiveTrackingScreenState extends State<TripLiveTrackingScreen>
     final start = widget.appState.activeDriveStartedAt?.toLocal();
     final origin = widget.appState.activeDriveOriginAddress;
     final points = _controller.breadcrumbs;
-    final tax =
-        isLogbook ? 'ATO Logbook · 12-week log' : 'ATO ${rateCents}c/km';
+    final tax = !VehicleClassificationEngine.canIllustrateCarMethods(vehicle)
+        ? 'Trip records'
+        : isLogbook
+            ? 'ATO Logbook · 12-week log'
+            : 'ATO ${rateCents}c/km';
     Widget metric(String label, String value) => Expanded(
             child: Column(children: [
           FittedBox(

@@ -1,83 +1,72 @@
 import '../../data/models/vehicle.dart';
 
-/// Vehicle Classification Engine (ATO ITAA 1997 s. 995-1 & Division 28 Guard)
-///
-/// Under the Income Tax Assessment Act 1997 (ITAA 1997) s. 995-1(1):
-/// A "car" is a motor vehicle (except a motorcycle or similar vehicle) designed to carry:
-/// 1. A load of less than 1 tonne (1,000 kg); AND
-/// 2. Fewer than 9 passengers.
-///
-/// Vehicles carrying >= 1,000 kg load (payload) or >= 9 passengers are NOT "cars".
-/// They are classified as commercial vehicles / utilities / trucks.
-/// Under ATO tax law, commercial vehicles:
-/// - Are INELIGIBLE for Division 28 methods (Cents per km / Box D1).
-/// - Must claim deductions as general business deductions under Section 8-1
-///   (Actual expenses / operating costs only).
-class VehicleClassificationEngine {
-  /// Payload limit for car definition in kilograms under ITAA 1997 s 995-1
-  static const double maxCarPayloadKg = 1000.0;
+/// Tax eligibility is independent of the vehicle's artwork/body type.
+enum VehicleTaxEligibility { eligibleCar, nonCar, needsCapacity }
 
-  /// Seating limit for car definition under ITAA 1997 s 995-1
+/// ATO car methods require designed load <1000 kg AND fewer than nine
+/// occupants (including the driver). Missing evidence is not confirmation.
+class VehicleClassificationEngine {
+  static const double maxCarPayloadKg = 1000.0;
   static const int maxCarSeatingCapacity = 8;
 
-  /// Checks if the vehicle has a payload capacity of 1,000 kg (1 tonne) or greater.
-  static bool isOverOneTonnePayload(Vehicle vehicle) {
-    if (vehicle.payloadKg != null) {
-      return vehicle.payloadKg! >= maxCarPayloadKg;
+  static bool validPayload(double? value) =>
+      value != null && value.isFinite && value > 0;
+  static bool validSeating(int? value) => value != null && value > 0;
+
+  static bool isOverOneTonnePayload(Vehicle vehicle) =>
+      validPayload(vehicle.payloadKg) && vehicle.payloadKg! >= maxCarPayloadKg;
+
+  static VehicleTaxEligibility eligibility(Vehicle vehicle) {
+    if (isOverOneTonnePayload(vehicle) ||
+        (validSeating(vehicle.seatingCapacity) &&
+            vehicle.seatingCapacity! > maxCarSeatingCapacity)) {
+      return VehicleTaxEligibility.nonCar;
     }
-    if (vehicle.effectiveVehicleType == VehicleType.truck) {
-      return true;
+    if (validPayload(vehicle.payloadKg) &&
+        validSeating(vehicle.seatingCapacity)) {
+      return VehicleTaxEligibility.eligibleCar;
     }
-    return false;
+    return VehicleTaxEligibility.needsCapacity;
   }
 
-  /// Determines if the vehicle meets the statutory definition of a "car"
-  /// under ITAA 1997 section 995-1.
-  static bool isCarForTaxPurposes(Vehicle vehicle) {
-    if (vehicle.effectiveVehicleType == VehicleType.truck) {
-      return false;
-    }
+  static bool isCarForTaxPurposes(Vehicle vehicle) =>
+      eligibility(vehicle) == VehicleTaxEligibility.eligibleCar;
+  static bool isEligibleForCpk(Vehicle vehicle) => isCarForTaxPurposes(vehicle);
 
-    if (vehicle.seatingCapacity != null &&
-        vehicle.seatingCapacity! > maxCarSeatingCapacity) {
-      return false;
-    }
+  static List<TaxMethod> allowedTaxMethods(Vehicle vehicle) =>
+      switch (eligibility(vehicle)) {
+        VehicleTaxEligibility.eligibleCar => const [
+            TaxMethod.centsPerKm,
+            TaxMethod.logbook
+          ],
+        VehicleTaxEligibility.nonCar => const [TaxMethod.actualExpenses],
+        VehicleTaxEligibility.needsCapacity => const [],
+      };
 
-    if (vehicle.payloadKg != null &&
-        vehicle.payloadKg! >= maxCarPayloadKg) {
-      return false;
-    }
+  static bool canSelectMethod(Vehicle vehicle, TaxMethod method) =>
+      allowedTaxMethods(vehicle).contains(method);
 
-    return true;
-  }
+  static bool canIllustrateCarMethods(Vehicle? vehicle) =>
+      vehicle != null &&
+      vehicle.taxMethod != TaxMethod.actualExpenses &&
+      isCarForTaxPurposes(vehicle);
 
-  /// Checks if the vehicle is eligible for Cents per Kilometre (CPK) claims under Box D1.
-  /// Only vehicles defined as "cars" qualify for Division 28 Cents per km.
-  static bool isEligibleForCpk(Vehicle vehicle) {
-    return isCarForTaxPurposes(vehicle);
-  }
+  /// Existing actual-cost records stay readable regardless of missing
+  /// capacity, but a new statutory car-method claim requires both facts.
+  static bool canIssueCarClaim(Vehicle vehicle) =>
+      vehicle.taxMethod == TaxMethod.actualExpenses ||
+      isCarForTaxPurposes(vehicle);
 
-  /// Returns the allowable ATO tax methods for this vehicle.
-  /// If commercial (non-car), only Section 8-1 actual expenses are permitted.
-  /// If car, both Cents per Kilometre and Logbook are allowed.
-  static List<TaxMethod> allowedTaxMethods(Vehicle vehicle) {
-    if (!isCarForTaxPurposes(vehicle)) {
-      return const [TaxMethod.actualExpenses];
-    }
-    return const [TaxMethod.centsPerKm, TaxMethod.logbook];
-  }
-
-  /// Explanatory reason when a vehicle is disqualified from CPK / Division 28 claims.
   static String? disqualificationReason(Vehicle vehicle) {
-    if (vehicle.payloadKg != null && vehicle.payloadKg! >= maxCarPayloadKg) {
-      return 'Payload capacity is ${vehicle.payloadKg!.toStringAsFixed(0)} kg (>= 1,000 kg). Under ITAA 1997 s 995-1, commercial utilities with 1 tonne+ load capacity cannot claim Cents per km (Box D1) and must claim actual expenses under Section 8-1.';
+    if (isOverOneTonnePayload(vehicle)) {
+      return 'Designed payload is 1,000 kg or more (not towing capacity).';
     }
-    if (vehicle.seatingCapacity != null &&
+    if (validSeating(vehicle.seatingCapacity) &&
         vehicle.seatingCapacity! > maxCarSeatingCapacity) {
-      return 'Seating capacity is ${vehicle.seatingCapacity} (designed for 9 or more passengers). Non-car commercial transport must claim actual expenses under Section 8-1.';
+      return 'Designed seating capacity is 9 or more, including the driver.';
     }
-    if (vehicle.effectiveVehicleType == VehicleType.truck) {
-      return 'Trucks and heavy commercial vehicles fall outside ITAA 1997 Division 28 and must claim actual operating expenses under Section 8-1.';
+    if (eligibility(vehicle) == VehicleTaxEligibility.needsCapacity) {
+      return 'Confirm designed payload and seats including driver before choosing a tax method.';
     }
     return null;
   }

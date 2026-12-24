@@ -28,6 +28,8 @@ void main() {
   AppState state() {
     final appState = AppState();
     appState.addVehicle(Vehicle(
+        payloadKg: 900,
+        seatingCapacity: 5,
         id: 'v1',
         make: 'Toyota',
         model: 'Hilux',

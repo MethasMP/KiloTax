@@ -30,6 +30,7 @@ class ReceiptCaptureCoordinator {
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder: (ctx) => VehicleSetupFlow(
+            allowDeferredTaxMethod: true,
             onVehicleCreated: (v) async {
               await appState.addVehicle(v);
               if (ctx.mounted) Navigator.of(ctx).pop();
@@ -135,7 +136,8 @@ class ReceiptCaptureCoordinator {
     required AppState appState,
     required String imagePath,
     ReceiptOcrEngine? ocrEngine,
-    ReceiptIntelligenceService intelligence = const ReceiptIntelligenceService(),
+    ReceiptIntelligenceService intelligence =
+        const ReceiptIntelligenceService(),
     ThermalReceiptImagePreprocessor? preprocessor =
         const ThermalReceiptImagePreprocessor(),
     bool Function()? canShowBanner,

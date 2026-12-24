@@ -120,7 +120,7 @@ void main() {
       final method = scenario.cpk ? TaxMethod.centsPerKm : TaxMethod.logbook;
       if (!scenario.missingVehicle) {
         await state.addVehicle(Vehicle(
-            id: 'report-car',
+            payloadKg: 900, seatingCapacity: 5, id: 'report-car',
             make: 'Toyota',
             model: 'HiAce',
             taxMethod: method,

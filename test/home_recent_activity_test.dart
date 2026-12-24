@@ -14,7 +14,7 @@ void main() {
       appState = AppState();
       appState.addVehicle(
         Vehicle(
-          id: 'v_hilux',
+          payloadKg: 900, seatingCapacity: 5, id: 'v_hilux',
           make: 'Toyota',
           model: 'Hilux',
           regoPlate: 'TRADIE-1',

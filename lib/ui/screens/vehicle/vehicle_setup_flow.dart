@@ -22,6 +22,7 @@ import '../../../core/theme/app_typography.dart';
 import '../../../services/vehicle/vehicle_classification_engine.dart';
 import '../../widgets/layout/adaptive_action_page.dart';
 import 'widgets/manual_vehicle_entry_sheet.dart';
+import 'widgets/vehicle_capacity_fields.dart';
 import 'widgets/tax_option_card.dart';
 
 enum VehicleSetupStage {
@@ -39,6 +40,9 @@ class VehicleSetupFlow extends StatefulWidget {
   final VoidCallback? onCancel;
   final VehicleSetupStage initialStage;
   final bool includeBluetoothSetup;
+  final bool allowDeferredTaxMethod;
+  final Future<List<AustralianVehicleCatalogEntry>> Function(String)?
+      searchVehicles;
   final AustralianVehicleCatalogEntry? initialVehicle;
   final ImagePicker? imagePicker;
   final AtoTaxRule? taxRule;
@@ -48,6 +52,8 @@ class VehicleSetupFlow extends StatefulWidget {
     required this.onVehicleCreated,
     this.onCancel,
     this.includeBluetoothSetup = true,
+    this.allowDeferredTaxMethod = false,
+    this.searchVehicles,
     this.initialStage = VehicleSetupStage.searchAndSelect,
     this.initialVehicle,
     this.imagePicker,
@@ -100,8 +106,7 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
           _startOdometerVerifiedAt = DateTime.now();
         });
       }
-    } catch (_) {
-    }
+    } catch (_) {}
   }
 
   void _removeOdometerPhoto() {
@@ -116,7 +121,17 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
   TaxMethod _selectedTaxMethod = TaxMethod.logbook;
   bool _autoCompareBoth = true;
   bool _hasChosenTaxMethod = true;
-  bool _isOverOneTonnePayload = false;
+  final _payloadController = TextEditingController();
+  final _seatController = TextEditingController();
+  bool _showCapacityFields = false;
+
+  void _loadSelectedCapacity() {
+    _payloadController.text = _selectedVehicle.payloadKg?.toString() ?? '';
+    _seatController.text = _selectedVehicle.seatingCapacity?.toString() ?? '';
+    _showCapacityFields =
+        VehicleClassificationEngine.eligibility(_buildPreviewVehicle()) ==
+            VehicleTaxEligibility.needsCapacity;
+  }
 
   String? _selectedBluetoothDevice;
   StreamSubscription<List<HardwareBluetoothDevice>>? _btScanSub;
@@ -128,30 +143,24 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
         make: _selectedVehicle.make,
         model: _selectedVehicle.model,
         vehicleType: _selectedVehicle.vehicleType,
-        payloadKg: _selectedVehicle.vehicleType == VehicleType.ute &&
-                _isOverOneTonnePayload
-            ? VehicleClassificationEngine.maxCarPayloadKg
-            : null,
+        payloadKg: parseDesignedPayload(_payloadController.text),
+        seatingCapacity: parseSeatCount(_seatController.text),
       );
 
   void _syncTaxMethodDefaultsForVehicle() {
-    final previewVehicle = _buildPreviewVehicle();
-    final isCar =
-        VehicleClassificationEngine.isCarForTaxPurposes(previewVehicle);
-    if (isCar) {
-      _selectedTaxMethod = TaxMethod.logbook;
-      _autoCompareBoth = true;
-      _hasChosenTaxMethod = true;
-    } else {
-      _selectedTaxMethod = TaxMethod.actualExpenses;
-      _autoCompareBoth = false;
-      _hasChosenTaxMethod = true;
-    }
+    final eligibility =
+        VehicleClassificationEngine.eligibility(_buildPreviewVehicle());
+    _selectedTaxMethod = eligibility == VehicleTaxEligibility.nonCar
+        ? TaxMethod.actualExpenses
+        : TaxMethod.logbook;
+    _autoCompareBoth = eligibility == VehicleTaxEligibility.eligibleCar;
+    _hasChosenTaxMethod = eligibility != VehicleTaxEligibility.needsCapacity;
   }
 
   @override
   void initState() {
     super.initState();
+    _loadSelectedCapacity();
     _syncTaxMethodDefaultsForVehicle();
     _searchResults = AustralianVehicleCatalog.popularTradieVehicles;
     _searchController.addListener(_onSearchChanged);
@@ -243,7 +252,8 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
       _searchPending = true;
       _searchResults = [];
     });
-    AustralianVehicleCatalog.searchAsync(q).then((results) {
+    (widget.searchVehicles?.call(q) ?? AustralianVehicleCatalog.searchAsync(q))
+        .then((results) {
       if (mounted && _searchController.text.trim() == q) {
         setState(() {
           _searchResults = results;
@@ -259,7 +269,7 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
     _odometerController.clear();
     setState(() {
       _selectedVehicle = vehicle;
-      _isOverOneTonnePayload = false;
+      _loadSelectedCapacity();
       _syncTaxMethodDefaultsForVehicle();
       _selectedState = 'NSW';
       _regoError = null;
@@ -276,10 +286,24 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
     _searchController.dispose();
     _regoController.dispose();
     _odometerController.dispose();
+    _payloadController.dispose();
+    _seatController.dispose();
     super.dispose();
   }
 
-  void _finishVehicleCreation() {
+  void _finishVehicleCreation({bool defer = false}) {
+    if (!(defer && widget.allowDeferredTaxMethod) &&
+        !VehicleClassificationEngine.canSelectMethod(
+            _buildPreviewVehicle(), _selectedTaxMethod)) {
+      _btScanSub?.cancel();
+      _btScanSub = null;
+      HardwareBluetoothService().stopScan();
+      setState(() {
+        _isBtScanning = false;
+        _stage = VehicleSetupStage.taxMethod;
+      });
+      return;
+    }
     _btScanSub?.cancel();
     HardwareBluetoothService().stopScan();
     HapticFeedback.heavyImpact();
@@ -302,10 +326,8 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
       model: modelName,
       regoPlate: rego,
       initialOdometer: odo,
-      payloadKg: _selectedVehicle.vehicleType == VehicleType.ute &&
-              _isOverOneTonnePayload
-          ? VehicleClassificationEngine.maxCarPayloadKg
-          : null,
+      payloadKg: parseDesignedPayload(_payloadController.text),
+      seatingCapacity: parseSeatCount(_seatController.text),
       vehicleType: _selectedVehicle.vehicleType,
       taxMethod: _selectedTaxMethod,
       autoCompareBoth:
@@ -337,7 +359,7 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
               vehicleType: type,
               fuelType: 'Diesel',
             );
-            _isOverOneTonnePayload = false;
+            _loadSelectedCapacity();
             _syncTaxMethodDefaultsForVehicle();
             _selectedState = 'NSW';
             _regoError = null;
@@ -421,8 +443,8 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
                     : null,
                 filled: true,
                 fillColor: AppColor.surface,
-                contentPadding: const EdgeInsets.symmetric(
-                    horizontal: S.lg, vertical: 14),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: S.lg, vertical: 14),
                 border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: const BorderSide(color: AppColor.line)),
@@ -599,9 +621,8 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
         label: 'Save and continue',
         trailingIcon: LucideIcons.arrowRight,
         onPressed: () {
-          final cleanPlate = _regoController.text
-              .replaceAll(RegExp(r'\s+'), '')
-              .toUpperCase();
+          final cleanPlate =
+              _regoController.text.replaceAll(RegExp(r'\s+'), '').toUpperCase();
 
           if (cleanPlate.isNotEmpty &&
               !RegExp(r'^[A-Z0-9]+$').hasMatch(cleanPlate)) {
@@ -612,8 +633,8 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
           if (cleanPlate.isNotEmpty &&
               (cleanPlate.length < 2 || cleanPlate.length > 7)) {
             HapticFeedback.heavyImpact();
-            setState(() => _regoError =
-                'Australian plates must be 2 to 7 characters.');
+            setState(() =>
+                _regoError = 'Australian plates must be 2 to 7 characters.');
             return;
           }
 
@@ -665,8 +686,8 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
                   ),
                 ],
               ),
-              padding: const EdgeInsets.symmetric(
-                  vertical: 14, horizontal: S.lg),
+              padding:
+                  const EdgeInsets.symmetric(vertical: 14, horizontal: S.lg),
               child: Row(
                 children: [
                   Container(
@@ -757,364 +778,368 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
                   const SizedBox(height: 14),
                   Text(
                     'Number plate',
-                  style: AppType.secondary.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: AppColor.ink,
+                    style: AppType.secondary.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: AppColor.ink,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 7),
-                ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: _regoController,
-                  builder: (context, regoVal, _) {
-                    final hasPlate = regoVal.text.isNotEmpty;
-                    return IntrinsicHeight(
-                      child: AdaptiveRow(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          PopupMenuButton<String>(
-                            initialValue: _selectedState,
-                            tooltip: 'Select state',
-                            onSelected: (state) {
-                              HapticFeedback.selectionClick();
-                              setState(() => _selectedState = state);
-                            },
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              side: const BorderSide(color: AppColor.line),
-                            ),
-                            color: AppColor.surface,
-                            elevation: 4,
-                            itemBuilder: (context) {
-                              return AustralianVehicleCatalog.states.map((st) {
-                                return PopupMenuItem<String>(
-                                  value: st,
-                                  height: 38,
-                                  child: AdaptiveRow(
-                                    children: [
-                                      Text(
-                                        st,
-                                        style: AppType.secondary.copyWith(
-                                          fontWeight: _selectedState == st
-                                              ? FontWeight.w800
-                                              : FontWeight.w500,
-                                          color: AppColor.ink,
-                                        ),
-                                      ),
-                                      if (_selectedState == st) ...[
-                                        const Spacer(),
-                                        const Icon(LucideIcons.check,
-                                            size: 14, color: AppColor.brand),
-                                      ],
-                                    ],
-                                  ),
-                                );
-                              }).toList();
-                            },
-                            child: Container(
-                              constraints: const BoxConstraints(minWidth: 74),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: S.md, vertical: 14),
-                              decoration: BoxDecoration(
-                                color: AppColor.surfaceSunken,
+                  const SizedBox(height: 7),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _regoController,
+                    builder: (context, regoVal, _) {
+                      final hasPlate = regoVal.text.isNotEmpty;
+                      return IntrinsicHeight(
+                        child: AdaptiveRow(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            PopupMenuButton<String>(
+                              initialValue: _selectedState,
+                              tooltip: 'Select state',
+                              onSelected: (state) {
+                                HapticFeedback.selectionClick();
+                                setState(() => _selectedState = state);
+                              },
+                              shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: AppColor.line,
-                                  width: 1.0,
-                                ),
+                                side: const BorderSide(color: AppColor.line),
                               ),
-                              child: AdaptiveRow(
-                                mainAxisSize: MainAxisSize.min,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    _selectedState ?? 'NSW',
-                                    style: AppType.secondary.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColor.ink,
-                                      letterSpacing: 0.5,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  const Icon(
-                                    LucideIcons.chevronDown,
-                                    size: 13,
-                                    color: AppColor.inkMuted,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: AppColor.surface,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: _regoError != null
-                                      ? AppColor.critical
-                                      : (hasPlate
-                                          ? AppColor.ink
-                                          : AppColor.line),
-                                  width: _regoError != null || hasPlate
-                                      ? 1.4
-                                      : 1.0,
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _regoController,
-                                      textCapitalization:
-                                          TextCapitalization.characters,
-                                      inputFormatters: [
-                                        FilteringTextInputFormatter.allow(
-                                            RegExp('[A-Za-z0-9]')),
-                                        LengthLimitingTextInputFormatter(7),
-                                        TextInputFormatter.withFunction(
-                                          (oldValue, newValue) =>
-                                              newValue.copyWith(
-                                            text: newValue.text.toUpperCase(),
+                              color: AppColor.surface,
+                              elevation: 4,
+                              itemBuilder: (context) {
+                                return AustralianVehicleCatalog.states
+                                    .map((st) {
+                                  return PopupMenuItem<String>(
+                                    value: st,
+                                    height: 38,
+                                    child: AdaptiveRow(
+                                      children: [
+                                        Text(
+                                          st,
+                                          style: AppType.secondary.copyWith(
+                                            fontWeight: _selectedState == st
+                                                ? FontWeight.w800
+                                                : FontWeight.w500,
+                                            color: AppColor.ink,
                                           ),
                                         ),
+                                        if (_selectedState == st) ...[
+                                          const Spacer(),
+                                          const Icon(LucideIcons.check,
+                                              size: 14, color: AppColor.brand),
+                                        ],
                                       ],
-                                      cursorColor: AppColor.ink,
-                                      onChanged: (_) {
-                                        if (_regoError != null) {
-                                          setState(() => _regoError = null);
-                                        }
-                                      },
-                                      style: AppType.cardTitle.copyWith(
+                                    ),
+                                  );
+                                }).toList();
+                              },
+                              child: Container(
+                                constraints: const BoxConstraints(minWidth: 74),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: S.md, vertical: 14),
+                                decoration: BoxDecoration(
+                                  color: AppColor.surfaceSunken,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: AppColor.line,
+                                    width: 1.0,
+                                  ),
+                                ),
+                                child: AdaptiveRow(
+                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      _selectedState ?? 'NSW',
+                                      style: AppType.secondary.copyWith(
                                         fontWeight: FontWeight.w700,
-                                        letterSpacing: 1.0,
+                                        color: AppColor.ink,
+                                        letterSpacing: 0.5,
                                       ),
-                                      decoration: InputDecoration(
-                                        hintText: 'e.g. CQ84YK',
-                                        hintStyle: AppType.body.copyWith(
-                                          color: AppColor.inkSubtle,
-                                          letterSpacing: 0.5,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    const Icon(
+                                      LucideIcons.chevronDown,
+                                      size: 13,
+                                      color: AppColor.inkMuted,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: AppColor.surface,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: _regoError != null
+                                        ? AppColor.critical
+                                        : (hasPlate
+                                            ? AppColor.ink
+                                            : AppColor.line),
+                                    width: _regoError != null || hasPlate
+                                        ? 1.4
+                                        : 1.0,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _regoController,
+                                        textCapitalization:
+                                            TextCapitalization.characters,
+                                        inputFormatters: [
+                                          FilteringTextInputFormatter.allow(
+                                              RegExp('[A-Za-z0-9]')),
+                                          LengthLimitingTextInputFormatter(7),
+                                          TextInputFormatter.withFunction(
+                                            (oldValue, newValue) =>
+                                                newValue.copyWith(
+                                              text: newValue.text.toUpperCase(),
+                                            ),
+                                          ),
+                                        ],
+                                        cursorColor: AppColor.ink,
+                                        onChanged: (_) {
+                                          if (_regoError != null) {
+                                            setState(() => _regoError = null);
+                                          }
+                                        },
+                                        style: AppType.cardTitle.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 1.0,
                                         ),
-                                        filled: false,
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                                horizontal: 14, vertical: 14),
-                                        border: InputBorder.none,
+                                        decoration: InputDecoration(
+                                          hintText: 'e.g. CQ84YK',
+                                          hintStyle: AppType.body.copyWith(
+                                            color: AppColor.inkSubtle,
+                                            letterSpacing: 0.5,
+                                          ),
+                                          filled: false,
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                  horizontal: 14, vertical: 14),
+                                          border: InputBorder.none,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  if (hasPlate)
-                                    IconButton(
-                                      icon: const Icon(Icons.clear,
-                                          size: 16, color: AppColor.inkSubtle),
-                                      onPressed: () => _regoController.clear(),
-                                    ),
-                                ],
+                                    if (hasPlate)
+                                      IconButton(
+                                        icon: const Icon(Icons.clear,
+                                            size: 16,
+                                            color: AppColor.inkSubtle),
+                                        onPressed: () =>
+                                            _regoController.clear(),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  if (_regoError != null) ...[
+                    const SizedBox(height: 6),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: AdaptiveRow(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(LucideIcons.circleAlert,
+                              size: 14, color: AppColor.critical),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _regoError!,
+                              style: AppType.secondary.copyWith(
+                                color: AppColor.critical,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
                         ],
                       ),
-                    );
-                  },
-                ),
-                if (_regoError != null) ...[
-                  const SizedBox(height: 6),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: AdaptiveRow(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(LucideIcons.circleAlert,
-                            size: 14, color: AppColor.critical),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            _regoError!,
-                            style: AppType.secondary.copyWith(
-                              color: AppColor.critical,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  Text(
+                    'Opening odometer',
+                    style: AppType.secondary.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: AppColor.ink,
                     ),
                   ),
-                ],
-                const SizedBox(height: 18),
-                Text(
-                  'Opening odometer',
-                  style: AppType.secondary.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: AppColor.ink,
-                  ),
-                ),
-                const SizedBox(height: 7),
-                ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: _odometerController,
-                  builder: (context, odoVal, _) {
-                    final hasOdo = odoVal.text.isNotEmpty;
-                    return Container(
-                      decoration: BoxDecoration(
-                        color: AppColor.surface,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: _odometerError != null
-                              ? AppColor.critical
-                              : (hasOdo ? AppColor.ink : AppColor.line),
-                          width: _odometerError != null || hasOdo ? 1.4 : 1.0,
-                        ),
-                      ),
-                      child: TextField(
-                        controller: _odometerController,
-                        cursorColor: AppColor.ink,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          _ThousandsSeparatorInputFormatter(),
-                        ],
-                        onChanged: (_) {
-                          if (_odometerError != null) {
-                            setState(() => _odometerError = null);
-                          }
-                        },
-                        style: AppType.cardNumeric.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: '0',
-                          hintStyle: AppType.numericHint(
-                            AppType.cardNumeric.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                  const SizedBox(height: 7),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _odometerController,
+                    builder: (context, odoVal, _) {
+                      final hasOdo = odoVal.text.isNotEmpty;
+                      return Container(
+                        decoration: BoxDecoration(
+                          color: AppColor.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: _odometerError != null
+                                ? AppColor.critical
+                                : (hasOdo ? AppColor.ink : AppColor.line),
+                            width: _odometerError != null || hasOdo ? 1.4 : 1.0,
                           ),
-                          prefixIcon: const Icon(LucideIcons.gauge,
-                              size: 17, color: AppColor.inkSubtle),
-                          suffixText: 'km',
-                          suffixStyle: AppType.secondary.copyWith(
-                            color: AppColor.inkSubtle,
+                        ),
+                        child: TextField(
+                          controller: _odometerController,
+                          cursorColor: AppColor.ink,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            _ThousandsSeparatorInputFormatter(),
+                          ],
+                          onChanged: (_) {
+                            if (_odometerError != null) {
+                              setState(() => _odometerError = null);
+                            }
+                          },
+                          style: AppType.cardNumeric.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: '0',
+                            hintStyle: AppType.numericHint(
+                              AppType.cardNumeric.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            prefixIcon: const Icon(LucideIcons.gauge,
+                                size: 17, color: AppColor.inkSubtle),
+                            suffixText: 'km',
+                            suffixStyle: AppType.secondary.copyWith(
+                              color: AppColor.inkSubtle,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            filled: false,
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 14),
+                            border: InputBorder.none,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'Required for your 12-week logbook. Can be updated before export.',
+                    style: AppType.eyebrow.copyWith(
+                      color: AppColor.inkSubtle,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: 0,
+                    ),
+                  ),
+                  const SizedBox(height: S.sm),
+                  if (_startOdometerPhotoPath == null)
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        key: const Key('add_odometer_photo_button'),
+                        onPressed: _pickOdometerPhoto,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColor.ink,
+                          backgroundColor: AppColor.surfaceSunken,
+                          side: const BorderSide(color: AppColor.line),
+                          shape:
+                              RoundedRectangleBorder(borderRadius: R.controlR),
+                          minimumSize: const Size(48, 46),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 10),
+                        ),
+                        icon: const Icon(LucideIcons.camera,
+                            size: 17, color: AppColor.brand),
+                        label: Text(
+                          'Add odometer photo proof (Optional)',
+                          style: AppType.secondary.copyWith(
                             fontWeight: FontWeight.w600,
+                            color: AppColor.ink,
                           ),
-                          filled: false,
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 14),
-                          border: InputBorder.none,
                         ),
                       ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  'Required for your 12-week logbook. Can be updated before export.',
-                  style: AppType.eyebrow.copyWith(
-                    color: AppColor.inkSubtle,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: 0,
-                  ),
-                ),
-                const SizedBox(height: S.sm),
-                if (_startOdometerPhotoPath == null)
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      key: const Key('add_odometer_photo_button'),
-                      onPressed: _pickOdometerPhoto,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColor.ink,
-                        backgroundColor: AppColor.surfaceSunken,
-                        side: const BorderSide(color: AppColor.line),
-                        shape: RoundedRectangleBorder(borderRadius: R.controlR),
-                        minimumSize: const Size(48, 46),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
+                    )
+                  else
+                    Container(
+                      key: const Key('odometer_photo_attached_card'),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: S.md, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: AppColor.positiveTint,
+                        borderRadius: R.controlR,
+                        border: Border.all(color: AppColor.positive),
                       ),
-                      icon: const Icon(LucideIcons.camera,
-                          size: 17, color: AppColor.brand),
-                      label: Text(
-                        'Add odometer photo proof (Optional)',
-                        style: AppType.secondary.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: AppColor.ink,
-                        ),
-                      ),
-                    ),
-                  )
-                else
-                  Container(
-                    key: const Key('odometer_photo_attached_card'),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: S.md, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: AppColor.positiveTint,
-                      borderRadius: R.controlR,
-                      border: Border.all(color: AppColor.positive),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(LucideIcons.circleCheck,
-                            size: 18, color: AppColor.positiveStrong),
-                        const SizedBox(width: S.sm),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Odometer photo attached',
-                                style: AppType.secondary.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColor.positiveStrong,
-                                ),
-                              ),
-                              if (_startOdometerImageHash != null)
+                      child: Row(
+                        children: [
+                          const Icon(LucideIcons.circleCheck,
+                              size: 18, color: AppColor.positiveStrong),
+                          const SizedBox(width: S.sm),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Text(
-                                  'SHA-256: ${_startOdometerImageHash!.substring(0, 16)}...',
-                                  style: AppType.eyebrow.copyWith(
-                                    fontFamily: 'monospace',
-                                    color: AppColor.inkMuted,
-                                    letterSpacing: 0,
+                                  'Odometer photo attached',
+                                  style: AppType.secondary.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColor.positiveStrong,
                                   ),
                                 ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          key: const Key('remove_odometer_photo_button'),
-                          icon: const Icon(LucideIcons.x,
-                              size: 16, color: AppColor.inkSubtle),
-                          onPressed: _removeOdometerPhoto,
-                          tooltip: 'Remove photo',
-                          constraints: const BoxConstraints(
-                              minWidth: 48, minHeight: 48),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (_odometerError != null) ...[
-                  const SizedBox(height: 6),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: AdaptiveRow(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(LucideIcons.circleAlert,
-                            size: 14, color: AppColor.critical),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            _odometerError!,
-                            style: AppType.secondary.copyWith(
-                              color: AppColor.critical,
-                              fontWeight: FontWeight.w600,
+                                if (_startOdometerImageHash != null)
+                                  Text(
+                                    'SHA-256: ${_startOdometerImageHash!.substring(0, 16)}...',
+                                    style: AppType.eyebrow.copyWith(
+                                      fontFamily: 'monospace',
+                                      color: AppColor.inkMuted,
+                                      letterSpacing: 0,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                        ),
-                      ],
+                          IconButton(
+                            key: const Key('remove_odometer_photo_button'),
+                            icon: const Icon(LucideIcons.x,
+                                size: 16, color: AppColor.inkSubtle),
+                            onPressed: _removeOdometerPhoto,
+                            tooltip: 'Remove photo',
+                            constraints: const BoxConstraints(
+                                minWidth: 48, minHeight: 48),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                  if (_odometerError != null) ...[
+                    const SizedBox(height: 6),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: AdaptiveRow(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(LucideIcons.circleAlert,
+                              size: 14, color: AppColor.critical),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _odometerError!,
+                              style: AppType.secondary.copyWith(
+                                color: AppColor.critical,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
-              ],
-            ),
+              ),
             ),
             const SizedBox(height: S.lg),
             Center(
@@ -1129,8 +1154,8 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
                 },
                 style: TextButton.styleFrom(
                   foregroundColor: AppColor.inkSubtle,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: S.lg, vertical: S.sm),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: S.lg, vertical: S.sm),
                 ),
                 child: Text(
                   "I'll add plate & odometer later",
@@ -1190,19 +1215,16 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
     final logbookYears = taxRule.logbookValidityYears;
 
     final previewVehicle = _buildPreviewVehicle();
-    final isUte = _selectedVehicle.vehicleType == VehicleType.ute;
-    final isCar =
-        VehicleClassificationEngine.isCarForTaxPurposes(previewVehicle);
+    final eligibility = VehicleClassificationEngine.eligibility(previewVehicle);
+    final needsCapacity = eligibility == VehicleTaxEligibility.needsCapacity;
+    final isCar = eligibility == VehicleTaxEligibility.eligibleCar;
     final allowedMethods =
         VehicleClassificationEngine.allowedTaxMethods(previewVehicle);
-    if (!allowedMethods.contains(_selectedTaxMethod)) {
-      _selectedTaxMethod = isCar ? TaxMethod.logbook : allowedMethods.first;
-      _autoCompareBoth = isCar;
-      _hasChosenTaxMethod = true;
-    }
     final visibleMethods = isCar
         ? [TaxMethod.logbook, TaxMethod.centsPerKm]
-        : [TaxMethod.actualExpenses];
+        : needsCapacity
+            ? <TaxMethod>[]
+            : [TaxMethod.actualExpenses];
 
     return AdaptiveActionPage(
       backgroundColor: AppColor.canvas,
@@ -1225,17 +1247,18 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
             ? 'Continue to Auto-Track'
             : 'Save vehicle',
         trailingIcon: LucideIcons.arrowRight,
-        onPressed: !_hasChosenTaxMethod
-            ? null
-            : () {
-                HapticFeedback.mediumImpact();
-                if (!widget.includeBluetoothSetup) {
-                  _finishVehicleCreation();
-                  return;
-                }
-                setState(() => _stage = VehicleSetupStage.bluetoothLink);
-                _startBluetoothScan();
-              },
+        onPressed:
+            !_hasChosenTaxMethod || !allowedMethods.contains(_selectedTaxMethod)
+                ? null
+                : () {
+                    HapticFeedback.mediumImpact();
+                    if (!widget.includeBluetoothSetup) {
+                      _finishVehicleCreation();
+                      return;
+                    }
+                    setState(() => _stage = VehicleSetupStage.bluetoothLink);
+                    _startBluetoothScan();
+                  },
       ),
       bodyBuilder: (context, budget) {
         final headerGap = budget.isCompact ? S.xs : S.xs;
@@ -1254,7 +1277,9 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
                 child: Text(
                   isCar
                       ? 'Maximise your ATO claim'
-                      : 'Your vehicle uses actual costs',
+                      : needsCapacity
+                          ? 'Check vehicle capacity'
+                          : 'Your vehicle uses actual costs',
                   style: AppType.title.copyWith(
                     fontWeight: FontWeight.w600,
                     letterSpacing: -0.5,
@@ -1265,7 +1290,10 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
               Text(
                 isCar
                     ? 'We track both ATO methods and compare them at tax time.'
-                    : _nonCarSubtitle(isUte),
+                    : needsCapacity
+                        ? 'Confirm designed payload and seats including driver before choosing a tax method.'
+                        : VehicleClassificationEngine.disqualificationReason(
+                            previewVehicle)!,
                 style: AppType.secondary.copyWith(color: AppColor.inkMuted),
               ),
               SizedBox(height: sectionGap),
@@ -1312,69 +1340,19 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
                   }),
                 ),
               ],
-              if (isUte) ...[
+              if (_showCapacityFields) ...[
                 const SizedBox(height: S.sm),
-                const Divider(height: 1, color: AppColor.hairline),
-                const SizedBox(height: S.xs),
-                Container(
-                  decoration: BoxDecoration(
-                    color: _isOverOneTonnePayload
-                        ? AppColor.brandTint
-                        : AppColor.surfaceMuted,
-                    borderRadius: R.controlR,
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: S.md,
-                    vertical: S.xs,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Icon(
-                        LucideIcons.truck,
-                        size: 18,
-                        color: _isOverOneTonnePayload
-                            ? AppColor.brand
-                            : AppColor.inkSubtle,
-                      ),
-                      const SizedBox(width: S.md),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '1 tonne or more payload?',
-                              style: AppType.secondary.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: AppColor.ink,
-                              ),
-                            ),
-                            Text(
-                              'Payload 1t+ (not towing) uses actual costs only.',
-                              style: AppType.secondary.copyWith(
-                                color: AppColor.inkMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: S.sm),
-                      Switch.adaptive(
-                        key: const Key('ute_one_tonne_payload_toggle'),
-                        activeTrackColor: AppColor.brand,
-                        value: _isOverOneTonnePayload,
-                        onChanged: (value) {
-                          HapticFeedback.selectionClick();
-                          setState(() {
-                            _isOverOneTonnePayload = value;
-                            _syncTaxMethodDefaultsForVehicle();
-                          });
-                        },
-                      ),
-                    ],
-                  ),
+                VehicleCapacityFields(
+                  payload: _payloadController,
+                  seats: _seatController,
+                  onChanged: () => setState(_syncTaxMethodDefaultsForVehicle),
                 ),
               ],
+              if (widget.allowDeferredTaxMethod && needsCapacity)
+                TextButton(
+                  onPressed: () => _finishVehicleCreation(defer: true),
+                  child: const Text('Save vehicle without choosing tax method'),
+                ),
               const SizedBox(height: S.sm),
               Text(
                 'You can change this anytime in Vehicle Settings.',
@@ -1386,16 +1364,6 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
         );
       },
     );
-  }
-
-  String _nonCarSubtitle(bool isUte) {
-    if (isUte && _isOverOneTonnePayload) {
-      return 'Vehicles designed to carry 1 tonne or more are not classed as cars by the ATO, so car methods like Cents per kilometre do not apply.';
-    }
-    if (_selectedVehicle.vehicleType == VehicleType.truck) {
-      return 'Trucks are not classed as cars by the ATO, so car methods like Cents per kilometre do not apply.';
-    }
-    return 'This vehicle is not classed as a car by the ATO, so car methods like Cents per kilometre do not apply.';
   }
 
   Widget _buildBluetoothLinkView() {
@@ -1517,8 +1485,8 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
                           decoration: BoxDecoration(
                             color: AppColor.ink,
                             shape: BoxShape.circle,
-                            border: Border.all(
-                                color: AppColor.surface, width: 2),
+                            border:
+                                Border.all(color: AppColor.surface, width: 2),
                           ),
                           child: const Icon(
                             LucideIcons.bluetooth,
@@ -1718,8 +1686,8 @@ class _VehicleSetupFlowState extends State<VehicleSetupFlow> {
               ),
             ] else ...[
               Container(
-                padding: const EdgeInsets.symmetric(
-                    vertical: 28, horizontal: S.xl),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 28, horizontal: S.xl),
                 decoration: BoxDecoration(
                   color: AppColor.surface,
                   borderRadius: R.cardR,

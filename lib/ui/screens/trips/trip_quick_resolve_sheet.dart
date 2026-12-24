@@ -1,3 +1,4 @@
+import '../../../services/vehicle/vehicle_classification_engine.dart';
 import 'trip_save.dart';
 import '../../../services/engine/evidence_review_service.dart';
 import 'package:flutter/material.dart';
@@ -217,7 +218,9 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
     );
 
     if (!await saveTripFromUi(context, widget.appState, updatedTrip) ||
-        !mounted) { return; }
+        !mounted) {
+      return;
+    }
     final navigator = Navigator.of(context);
     navigator.pop();
 
@@ -239,8 +242,15 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
     final destinationParts = rawDestination.split(',');
     final destTitle = destinationParts.first.trim();
 
+    final tripVehicle = widget.appState.vehicles
+        .where((v) => v.id == widget.trip.vehicleId)
+        .firstOrNull;
     final claimEst =
-        widget.trip.distanceKm * widget.appState.activeTaxRule.centsPerKmRate;
+        VehicleClassificationEngine.canIllustrateCarMethods(tripVehicle) &&
+                tripVehicle?.taxMethod == TaxMethod.centsPerKm
+            ? widget.trip.distanceKm *
+                widget.appState.activeTaxRule.centsPerKmRate
+            : 0.0;
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
     final recentPurposes = widget.appState.recentPurposes;
 
@@ -254,382 +264,382 @@ class _TripQuickResolveSheetState extends State<TripQuickResolveSheet> {
         child: KeyboardInsetPadding(
           basePadding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomPadding),
           child: SingleChildScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColor.line,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              TripRoutePreviewWidget(
-                trip: widget.trip,
-                routePolyline: widget.trip.routePolyline,
-                isEstimated:
-                    widget.trip.evidenceSource == 'manual_route_reconstructed',
-                origin: widget.trip.originAddress?.isNotEmpty == true
-                    ? widget.trip.originAddress!
-                    : 'Origin',
-                destination: destTitle,
-                distanceKm: widget.trip.distanceKm,
-                detectedPoi: widget.trip.detectedPoi,
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: AppColor.surfaceSunken,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColor.line),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColor.line),
-                      ),
-                      child: const Icon(
-                        LucideIcons.mapPin,
-                        color: AppColor.surfaceNavy,
-                        size: 18,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            destTitle,
-                            style: AppType.cardTitle.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              _EvidenceTag(
-                                label: widget.trip.evidenceSource ==
-                                        'auto_telemetry'
-                                    ? 'Captured • Auto-GPS'
-                                    : 'Manual Entry',
-                                color: AppColor.surfaceNavy,
-                              ),
-                              if (widget.trip.linkedExpenseIds.isNotEmpty)
-                                _EvidenceTag(
-                                  label:
-                                      'Linked: ${widget.trip.linkedExpenseIds.length} receipt(s)',
-                                  color: AppColor.positive,
-                                ),
-                              if ((widget.trip.jobReference ?? '')
-                                  .trim()
-                                  .isNotEmpty)
-                                _EvidenceTag(
-                                  label: 'Job: ${widget.trip.jobReference}',
-                                  color: AppColor.inkMuted,
-                                ),
-                              for (final signal in _assessment.evidenceSignals)
-                                _EvidenceTag(
-                                  label: _signalLabel(signal),
-                                  color: signal ==
-                                              ClassificationSignal
-                                                  .personalPoiDetected ||
-                                          signal ==
-                                              ClassificationSignal
-                                                  .homeCommuteGate
-                                      ? AppColor.attentionStrong
-                                      : AppColor.positive,
-                                ),
-                            ],
-                          ),
-                          if (_assessment.evidenceSignals.isNotEmpty ||
-                              _assessment.isHighConfidence) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              _assessment.decisionReason,
-                              style: AppType.navLabel.copyWith(
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 2),
-                          Text(
-                            '${Formatters.dateTime(widget.trip.date)} • ${widget.trip.originAddress?.isNotEmpty == true ? widget.trip.originAddress! : "Origin"} → $destTitle',
-                            style: AppType.navLabel.copyWith(
-                              fontWeight: FontWeight.w500,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          Formatters.distance(widget.trip.distanceKm),
-                          style: AppType.secondary.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: AppColor.ink,
-                          ),
-                        ),
-                        if (widget.appState.primaryVehicle?.taxMethod !=
-                                TaxMethod.logbook &&
-                            claimEst > 0)
-                          Text(
-                            '~\$${claimEst.toStringAsFixed(0)} claim',
-                            style: AppType.navLabel.copyWith(
-                              color: AppColor.positive,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              if (_assessment.isHighConfidence &&
-                  _purposeController.text.trim().isNotEmpty) ...[
-                FilledButton.icon(
-                  key: const ValueKey('btn-quick-resolve-1tap-confirm'),
-                  onPressed: _saveAndClose,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColor.positive,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(double.infinity, 48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  icon: const Icon(LucideIcons.checkCheck, size: 17),
-                  label: Text(
-                    '1-Tap Confirm: ${_purposeController.text.trim()}',
-                    style: AppType.secondary.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-              if (_isHomeCommute) ...[
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _handleBulkyToolsToggle(!_bulkyToolsCarried),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 10),
+                    width: 36,
+                    height: 4,
                     decoration: BoxDecoration(
-                      color: _bulkyToolsCarried
-                          ? AppColor.positiveTint.withValues(alpha: 0.15)
-                          : AppColor.surfaceSunken,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: _bulkyToolsCarried
-                            ? AppColor.positive.withValues(alpha: 0.4)
-                            : AppColor.line,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: Checkbox(
-                            value: _bulkyToolsCarried,
-                            activeColor: AppColor.positive,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            onChanged: (val) =>
-                                _handleBulkyToolsToggle(val ?? false),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Tools on board (>20kg)',
-                                style: AppType.secondary.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColor.ink,
-                                ),
-                              ),
-                              Text(
-                                _bulkyToolsCarried
-                                    ? 'Claimable travel from home (no secure site locker).'
-                                    : 'Commute from home is private unless transporting heavy gear.',
-                                style: AppType.navLabel.copyWith(
-                                  fontWeight: FontWeight.w400,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                      color: AppColor.line,
+                      borderRadius: BorderRadius.circular(2),
                     ),
                   ),
                 ),
                 const SizedBox(height: 14),
-              ],
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Trip purpose',
-                    style: AppType.bodyStrong.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                TripRoutePreviewWidget(
+                  trip: widget.trip,
+                  routePolyline: widget.trip.routePolyline,
+                  isEstimated: widget.trip.evidenceSource ==
+                      'manual_route_reconstructed',
+                  origin: widget.trip.originAddress?.isNotEmpty == true
+                      ? widget.trip.originAddress!
+                      : 'Origin',
+                  destination: destTitle,
+                  distanceKm: widget.trip.distanceKm,
+                  detectedPoi: widget.trip.detectedPoi,
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: AppColor.surfaceSunken,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColor.line),
                   ),
-                  TextButton(
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColor.line),
+                        ),
+                        child: const Icon(
+                          LucideIcons.mapPin,
+                          color: AppColor.surfaceNavy,
+                          size: 18,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              destTitle,
+                              style: AppType.cardTitle.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                _EvidenceTag(
+                                  label: widget.trip.evidenceSource ==
+                                          'auto_telemetry'
+                                      ? 'Captured • Auto-GPS'
+                                      : 'Manual Entry',
+                                  color: AppColor.surfaceNavy,
+                                ),
+                                if (widget.trip.linkedExpenseIds.isNotEmpty)
+                                  _EvidenceTag(
+                                    label:
+                                        'Linked: ${widget.trip.linkedExpenseIds.length} receipt(s)',
+                                    color: AppColor.positive,
+                                  ),
+                                if ((widget.trip.jobReference ?? '')
+                                    .trim()
+                                    .isNotEmpty)
+                                  _EvidenceTag(
+                                    label: 'Job: ${widget.trip.jobReference}',
+                                    color: AppColor.inkMuted,
+                                  ),
+                                for (final signal
+                                    in _assessment.evidenceSignals)
+                                  _EvidenceTag(
+                                    label: _signalLabel(signal),
+                                    color: signal ==
+                                                ClassificationSignal
+                                                    .personalPoiDetected ||
+                                            signal ==
+                                                ClassificationSignal
+                                                    .homeCommuteGate
+                                        ? AppColor.attentionStrong
+                                        : AppColor.positive,
+                                  ),
+                              ],
+                            ),
+                            if (_assessment.evidenceSignals.isNotEmpty ||
+                                _assessment.isHighConfidence) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                _assessment.decisionReason,
+                                style: AppType.navLabel.copyWith(
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 2),
+                            Text(
+                              '${Formatters.dateTime(widget.trip.date)} • ${widget.trip.originAddress?.isNotEmpty == true ? widget.trip.originAddress! : "Origin"} → $destTitle',
+                              style: AppType.navLabel.copyWith(
+                                fontWeight: FontWeight.w500,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            Formatters.distance(widget.trip.distanceKm),
+                            style: AppType.secondary.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: AppColor.ink,
+                            ),
+                          ),
+                          if (claimEst > 0)
+                            Text(
+                              '~\$${claimEst.toStringAsFixed(0)} claim',
+                              style: AppType.navLabel.copyWith(
+                                color: AppColor.positive,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                if (_assessment.isHighConfidence &&
+                    _purposeController.text.trim().isNotEmpty) ...[
+                  FilledButton.icon(
+                    key: const ValueKey('btn-quick-resolve-1tap-confirm'),
                     onPressed: _saveAndClose,
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      tapTargetSize: MaterialTapTargetSize.padded,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: S.md,
-                        vertical: S.sm,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColor.positive,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(double.infinity, 48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    child: Text(
-                      'Save',
+                    icon: const Icon(LucideIcons.checkCheck, size: 17),
+                    label: Text(
+                      '1-Tap Confirm: ${_purposeController.text.trim()}',
+                      style: AppType.secondary.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (_isHomeCommute) ...[
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _handleBulkyToolsToggle(!_bulkyToolsCarried),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: _bulkyToolsCarried
+                            ? AppColor.positiveTint.withValues(alpha: 0.15)
+                            : AppColor.surfaceSunken,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: _bulkyToolsCarried
+                              ? AppColor.positive.withValues(alpha: 0.4)
+                              : AppColor.line,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: Checkbox(
+                              value: _bulkyToolsCarried,
+                              activeColor: AppColor.positive,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              onChanged: (val) =>
+                                  _handleBulkyToolsToggle(val ?? false),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Tools on board (>20kg)',
+                                  style: AppType.secondary.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColor.ink,
+                                  ),
+                                ),
+                                Text(
+                                  _bulkyToolsCarried
+                                      ? 'Claimable travel from home (no secure site locker).'
+                                      : 'Commute from home is private unless transporting heavy gear.',
+                                  style: AppType.navLabel.copyWith(
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Trip purpose',
                       style: AppType.bodyStrong.copyWith(
                         fontWeight: FontWeight.w700,
-                        color: AppColor.surfaceNavy,
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColor.surfaceSunken,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColor.line),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(LucideIcons.pencil,
-                        size: 15, color: AppColor.inkMuted),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _purposeController,
-                        style: AppType.bodyStrong,
-                        decoration: const InputDecoration(
-                          hintText:
-                              'e.g. Collect fittings for the Wilson repair',
-                          hintStyle: AppType.secondary,
-                          border: InputBorder.none,
-                          isDense: true,
+                    TextButton(
+                      onPressed: _saveAndClose,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: S.md,
+                          vertical: S.sm,
                         ),
-                        onSubmitted: (_) => _saveAndClose(),
                       ),
-                    ),
-                    if (_purposeController.text.isNotEmpty)
-                      IconButton(
-                        tooltip: 'Clear purpose',
-                        icon: const Icon(
-                          Icons.cancel,
-                          size: 18,
-                          color: AppColor.inkMuted,
-                        ),
-                        constraints: const BoxConstraints(
-                          minWidth: 48,
-                          minHeight: 48,
-                        ),
-                        padding: EdgeInsets.zero,
-                        onPressed: () {
-                          setState(() {
-                            _purposeController.clear();
-                          });
-                        },
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              if (recentPurposes.isNotEmpty) ...[
-                const Text(
-                  'Recent',
-                  style: AppType.navLabel,
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: recentPurposes.map((p) {
-                    return ActionChip(
-                      label: Text(
-                        p,
-                        style: AppType.navLabel.copyWith(
+                      child: Text(
+                        'Save',
+                        style: AppType.bodyStrong.copyWith(
+                          fontWeight: FontWeight.w700,
                           color: AppColor.surfaceNavy,
                         ),
                       ),
-                      backgroundColor: AppColor.surfaceSunken,
-                      side: const BorderSide(color: AppColor.line),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      onPressed: () =>
-                          _selectPreset(p, TripClassification.business),
-                    );
-                  }).toList(),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-              ],
-              Wrap(spacing: 8, children: [
-                for (final use in [
-                  TripClassification.business,
-                  TripClassification.personal
-                ])
-                  ChoiceChip(
-                      label: Text(use == TripClassification.business
-                          ? 'Business'
-                          : 'Private'),
-                      selected: _classification == use,
-                      onSelected: (_) => setState(() => _classification = use)),
-              ]),
-              Center(
-                child: TextButton.icon(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(LucideIcons.clock,
-                      size: 14, color: AppColor.inkMuted),
-                  label: Text(
-                    'Review later',
-                    style: AppType.secondary.copyWith(
-                      fontWeight: FontWeight.w600,
+                const SizedBox(height: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColor.surfaceSunken,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColor.line),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(LucideIcons.pencil,
+                          size: 15, color: AppColor.inkMuted),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: _purposeController,
+                          style: AppType.bodyStrong,
+                          decoration: const InputDecoration(
+                            hintText:
+                                'e.g. Collect fittings for the Wilson repair',
+                            hintStyle: AppType.secondary,
+                            border: InputBorder.none,
+                            isDense: true,
+                          ),
+                          onSubmitted: (_) => _saveAndClose(),
+                        ),
+                      ),
+                      if (_purposeController.text.isNotEmpty)
+                        IconButton(
+                          tooltip: 'Clear purpose',
+                          icon: const Icon(
+                            Icons.cancel,
+                            size: 18,
+                            color: AppColor.inkMuted,
+                          ),
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          padding: EdgeInsets.zero,
+                          onPressed: () {
+                            setState(() {
+                              _purposeController.clear();
+                            });
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (recentPurposes.isNotEmpty) ...[
+                  const Text(
+                    'Recent',
+                    style: AppType.navLabel,
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: recentPurposes.map((p) {
+                      return ActionChip(
+                        label: Text(
+                          p,
+                          style: AppType.navLabel.copyWith(
+                            color: AppColor.surfaceNavy,
+                          ),
+                        ),
+                        backgroundColor: AppColor.surfaceSunken,
+                        side: const BorderSide(color: AppColor.line),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        onPressed: () =>
+                            _selectPreset(p, TripClassification.business),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                Wrap(spacing: 8, children: [
+                  for (final use in [
+                    TripClassification.business,
+                    TripClassification.personal
+                  ])
+                    ChoiceChip(
+                        label: Text(use == TripClassification.business
+                            ? 'Business'
+                            : 'Private'),
+                        selected: _classification == use,
+                        onSelected: (_) =>
+                            setState(() => _classification = use)),
+                ]),
+                Center(
+                  child: TextButton.icon(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(LucideIcons.clock,
+                        size: 14, color: AppColor.inkMuted),
+                    label: Text(
+                      'Review later',
+                      style: AppType.secondary.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
         ),
       ),
     );

@@ -1,3 +1,5 @@
+import '../../../services/vehicle/vehicle_classification_engine.dart';
+import '../vehicle/widgets/vehicle_capacity_fields.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -74,6 +76,8 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
 
   EvidenceReviewReport? _cachedReport;
   String? _memoVehicleId;
+  double? _memoPayload;
+  int? _memoSeats;
   TaxMethod? _memoTaxMethod;
   bool? _memoAutoCompare;
   String? _memoYear;
@@ -94,6 +98,8 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
         vehicle != null && state.odometerGapsForVehicle(vehicle.id).isNotEmpty;
     if (_cachedReport != null &&
         _memoVehicleId == vehicle?.id &&
+        _memoPayload == vehicle?.payloadKg &&
+        _memoSeats == vehicle?.seatingCapacity &&
         _memoTaxMethod == vehicle?.taxMethod &&
         _memoAutoCompare == vehicle?.autoCompareBoth &&
         _memoYear == _year &&
@@ -113,6 +119,8 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
     );
     _cachedReport = evaluated;
     _memoVehicleId = vehicle?.id;
+    _memoPayload = vehicle?.payloadKg;
+    _memoSeats = vehicle?.seatingCapacity;
     _memoTaxMethod = vehicle?.taxMethod;
     _memoAutoCompare = vehicle?.autoCompareBoth;
     _memoYear = _year;
@@ -137,6 +145,7 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
       expenses: report.expenses,
       taxRule: rule,
       logbookWorkUse: workUse,
+      vehicle: report.vehicle,
     );
     _cachedSummary = evaluated;
     _memoSummaryReport = report;
@@ -252,7 +261,9 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
       } else {
         await TaxPackShareHelper.shareTaxPack(context, state,
             vehicleId: vehicleId, financialYear: year);
-        if (state.currentUser?.id != null &&
+        if (VehicleClassificationEngine.canIllustrateCarMethods(
+                report.vehicle) &&
+            state.currentUser?.id != null &&
             state.currentUser?.accessToken != null) {
           await _shareAccountantLink(state, year);
         }
@@ -284,7 +295,8 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Accountant share link copied (expires in 14 days).'),
+          content: Text(
+              'Raw account records link copied (14 days; not a scoped tax claim).'),
         ),
       );
     } catch (e) {
@@ -443,28 +455,62 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
     final summary = _summaryFor(report, rule);
     final isCpk =
         (vehicle?.taxMethod ?? TaxMethod.centsPerKm) == TaxMethod.centsPerKm;
-    final showAutoCompare = vehicle != null &&
+    final canIllustrate =
+        VehicleClassificationEngine.canIllustrateCarMethods(vehicle);
+    final needsEligibility = vehicle != null &&
+        !VehicleClassificationEngine.canIssueCarClaim(vehicle);
+    final needsCapacity = vehicle != null &&
+        VehicleClassificationEngine.eligibility(vehicle) ==
+            VehicleTaxEligibility.needsCapacity;
+    final showAutoCompare = canIllustrate &&
+        vehicle != null &&
         (vehicle.isAutoCompareEnabled ||
             (vehicle.autoCompareBoth &&
                 vehicle.taxMethod != TaxMethod.actualExpenses));
     final needsVehicle = _appState!.vehicles.isEmpty;
     final needsRecords = vehicle != null && !report.hasRecords;
     final showReviewFirst = report.hasRecords &&
-        (_checking || _checkFailed || report.items.isNotEmpty);
-    final (actionLabel, actionIcon, VoidCallback? action) = switch ((
-      needsVehicle,
-      needsRecords,
-    )) {
-      (true, _) => ('Add vehicle', Icons.add, _addVehicle),
-      (_, true) => ('Open Trips', Icons.route_outlined, _viewRecords),
-      _ => (
-          'Review pack',
-          Icons.folder_zip_outlined,
-          !report.canExport || rule == null
-              ? null
-              : () => _primaryAction(report),
-        ),
-    };
+        (needsEligibility ||
+            _checking ||
+            _checkFailed ||
+            report.items.isNotEmpty);
+    final (actionLabel, actionIcon, VoidCallback? action) = needsEligibility
+        ? (
+            needsCapacity ? 'Check vehicle capacity' : 'Use actual costs',
+            Icons.info_outline,
+            () async {
+              if (needsCapacity) {
+                final result =
+                    await showVehicleCapacityDialog(context, vehicle);
+                if (result != null && mounted) {
+                  final saved = await _appState!.updateVehicleCapacity(
+                      vehicle.id,
+                      payloadKg: result.payload,
+                      seatingCapacity: result.seats);
+                  if (mounted && !saved)
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('Could not save capacity. Try again.')));
+                }
+              } else {
+                _appState!.updateVehicleTaxMethod(
+                    vehicle.id, TaxMethod.actualExpenses);
+              }
+            }
+          )
+        : switch ((
+            needsVehicle,
+            needsRecords,
+          )) {
+            (true, _) => ('Add vehicle', Icons.add, _addVehicle),
+            (_, true) => ('Open Trips', Icons.route_outlined, _viewRecords),
+            _ => (
+                'Review pack',
+                Icons.folder_zip_outlined,
+                !report.canExport || rule == null
+                    ? null
+                    : () => _primaryAction(report),
+              ),
+          };
     return AdaptiveActionPage(
       backgroundColor: AppColor.canvas,
       centerWhenFits: false,
@@ -540,7 +586,9 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
                 rule: rule,
                 isCpk: isCpk,
                 budget: budget,
-                estimate: summary == null || !report.hasRecords
+                estimate: !canIllustrate ||
+                        summary == null ||
+                        !report.hasRecords
                     ? null
                     : (isCpk ? summary.centsPerKmClaim : summary.logbookClaim),
                 showAutoCompare: showAutoCompare,
@@ -568,7 +616,10 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
                 SizedBox(height: sectionSpacing),
               ],
               _buildPackContents(hasRecords: report.hasRecords),
-              if (report.hasRecords && summary != null && rule != null) ...[
+              if (canIllustrate &&
+                  report.hasRecords &&
+                  summary != null &&
+                  rule != null) ...[
                 SizedBox(height: sectionSpacing),
                 _sectionCard(
                   Theme(
@@ -615,9 +666,8 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
     required AtoTaxRule? rule,
   }) {
     final vehicle = report.vehicle;
-    final rateLabel = rule == null
-        ? null
-        : '${(rule.centsPerKmRate * 100).round()}¢/km';
+    final rateLabel =
+        rule == null ? null : '${(rule.centsPerKmRate * 100).round()}¢/km';
     final syncLabel = _appState!.taxRuleService.hasSyncedFromCloud
         ? 'Cloud synced'
         : 'Offline cache';
@@ -726,7 +776,11 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
               Text(
                 vehicle == null
                     ? 'Your accountant pack covers one vehicle and one financial year.'
-                    : 'Open Trips to add a record, or choose another vehicle or year.',
+                    : !VehicleClassificationEngine.canIssueCarClaim(vehicle)
+                        ? 'Confirm vehicle capacity and eligible tax method. Your records are unchanged.'
+                        : vehicle.taxMethod == TaxMethod.actualExpenses
+                            ? 'Actual costs records are available for accountant review; no statutory car deduction is calculated.'
+                            : 'Open Trips to add a record, or choose another vehicle or year.',
                 style: AppType.secondary,
               ),
             ],
@@ -758,7 +812,8 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
               children: [
                 Text(
                   'Estimated deduction',
-                  style: AppType.secondary.copyWith(color: AppColor.onNavyMuted),
+                  style:
+                      AppType.secondary.copyWith(color: AppColor.onNavyMuted),
                 ),
                 Wrap(
                   spacing: S.xs,
@@ -962,6 +1017,8 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
             (item is SetupReviewItem &&
                 item.reason != SetupReviewReason.noRecords))
         .length;
+    final eligibilityBlocked = report.vehicle != null &&
+        !VehicleClassificationEngine.canIssueCarClaim(report.vehicle!);
     final headline = _checking
         ? 'Checking receipt files…'
         : _checkFailed
@@ -969,10 +1026,8 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
             : report.items.isEmpty
                 ? 'No records need attention'
                 : '${report.items.length} ${report.items.length == 1 ? 'item needs' : 'items need'} attention';
-    final checksComplete = report.hasRecords &&
-        !_checking &&
-        !_checkFailed &&
-        report.items.isEmpty;
+    final checksComplete =
+        report.canExport && !_checking && !_checkFailed && report.items.isEmpty;
 
     return Material(
       color: AppColor.surface,
@@ -1020,6 +1075,12 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
             ),
             const SizedBox(height: S.sm),
             Text(headline, style: AppType.cardTitle),
+            if (eligibilityBlocked) ...[
+              const SizedBox(height: S.sm),
+              const Text(
+                  'Confirm vehicle capacity and eligible tax method before preparing a car claim.',
+                  style: AppType.secondary),
+            ],
             if (_checking && report.hasRecords) ...[
               const SizedBox(height: S.md),
               const LinearProgressIndicator(),
@@ -1329,7 +1390,8 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
                   ? null
                   : () {
                       HapticFeedback.selectionClick();
-                      _appState?.updatePrimaryVehicleTaxMethod(
+                      _appState?.updateVehicleTaxMethod(
+                        vehicle.id,
                         shouldOfferSwitchToCpk
                             ? TaxMethod.centsPerKm
                             : TaxMethod.logbook,
@@ -1440,7 +1502,8 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
         tilePadding: EdgeInsets.zero,
-        title: const Text('Compare method estimates', style: AppType.bodyStrong),
+        title:
+            const Text('Compare method estimates', style: AppType.bodyStrong),
         subtitle: const Text('View amounts and evidence requirements',
             style: AppType.secondary),
         childrenPadding: const EdgeInsets.only(bottom: S.md),

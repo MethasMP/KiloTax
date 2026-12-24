@@ -1,3 +1,4 @@
+import 'package:kiloclaim/services/vehicle/australian_vehicle_catalog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiloclaim/data/models/vehicle.dart';
@@ -21,6 +22,13 @@ void main() {
           home: Scaffold(
             body: VehicleSetupFlow(
               initialStage: VehicleSetupStage.taxMethod,
+              initialVehicle: const AustralianVehicleCatalogEntry(
+                  make: "Fixture",
+                  model: "Car",
+                  vehicleType: VehicleType.car,
+                  fuelType: "Petrol",
+                  payloadKg: 999,
+                  seatingCapacity: 8),
               onVehicleCreated: (v) {
                 createdVehicle = v;
               },
@@ -73,6 +81,13 @@ void main() {
           home: Scaffold(
             body: VehicleSetupFlow(
               initialStage: VehicleSetupStage.bluetoothLink,
+              initialVehicle: const AustralianVehicleCatalogEntry(
+                  make: "Fixture",
+                  model: "Car",
+                  vehicleType: VehicleType.car,
+                  fuelType: "Petrol",
+                  payloadKg: 999,
+                  seatingCapacity: 8),
               onVehicleCreated: (_) {},
             ),
           ),

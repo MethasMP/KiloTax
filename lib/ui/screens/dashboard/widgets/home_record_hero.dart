@@ -1,3 +1,4 @@
+import '../../../../services/vehicle/vehicle_classification_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -57,7 +58,11 @@ class HomeRecordHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasRecords = summary.report.hasRecords;
-    final displayAmount = summary.deduction ?? totalClaimOverride;
+    final vehicle = summary.report.vehicle;
+    final canIllustrate =
+        VehicleClassificationEngine.canIllustrateCarMethods(vehicle);
+    final displayAmount =
+        canIllustrate ? summary.deduction ?? totalClaimOverride : null;
     final criticalFlags = forensicReport?.redFlags
             .where((f) => f.severity == AuditRedFlagSeverity.critical)
             .length ??
@@ -67,7 +72,9 @@ class HomeRecordHero extends StatelessWidget {
             .length ??
         0;
     final actionableFlags = criticalFlags + warningFlags;
-    final isAuditReady = actionableFlags == 0;
+    final isAuditReady = actionableFlags == 0 &&
+        (vehicle == null ||
+            VehicleClassificationEngine.canIssueCarClaim(vehicle));
 
     final shieldIcon =
         isAuditReady ? LucideIcons.shieldCheck : LucideIcons.shieldAlert;
@@ -76,19 +83,25 @@ class HomeRecordHero extends StatelessWidget {
         : criticalFlags > 0
             ? AppColor.red400
             : AppColor.brandTintStrong;
-    final shieldLabel = isAuditReady
-        ? 'Checks clear'
-        : '$actionableFlags ${actionableFlags == 1 ? 'alert' : 'alerts'}';
+    final shieldLabel = vehicle != null &&
+            !VehicleClassificationEngine.canIssueCarClaim(vehicle)
+        ? 'Check vehicle capacity'
+        : isAuditReady
+            ? 'Checks clear'
+            : '$actionableFlags ${actionableFlags == 1 ? 'alert' : 'alerts'}';
 
-    final deltaAud = weeklyTaxBackDeltaAud ?? 0.0;
-    final methodName = _methodDisplayName(summary.report.vehicle?.taxMethod);
+    final deltaAud = canIllustrate ? weeklyTaxBackDeltaAud ?? 0.0 : 0.0;
+    final methodName = vehicle != null &&
+            !VehicleClassificationEngine.canIssueCarClaim(vehicle)
+        ? "Tax method not confirmed"
+        : _methodDisplayName(vehicle?.taxMethod);
     final methodPrefix = methodName == null
         ? 'FY ${summary.report.financialYear}'
         : '$methodName · FY ${summary.report.financialYear}';
     final maxKm = summary.taxRule.centsPerKmMaxKm;
     final km = summary.reviewed.businessKm;
     final hasVehicle = summary.report.vehicle != null;
-    final showCap = summary.isCpk && hasRecords && maxKm > 0;
+    final showCap = canIllustrate && summary.isCpk && hasRecords && maxKm > 0;
 
     return Column(
       key: const ValueKey('home-record-summary'),
@@ -120,7 +133,10 @@ class HomeRecordHero extends StatelessWidget {
                             alignment: WrapAlignment.spaceBetween,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Text('ESTIMATED TAX DEDUCTION',
+                              Text(
+                                  canIllustrate || vehicle == null
+                                      ? 'ESTIMATED TAX DEDUCTION'
+                                      : 'RECORDS',
                                   style: AppType.eyebrow
                                       .copyWith(color: AppColor.onNavyMuted)),
                               if (hasRecords && onAuditShieldTap != null)
@@ -151,8 +167,12 @@ class HomeRecordHero extends StatelessWidget {
                           child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (hasRecords && displayAmount == null)
-                            Text('More records needed',
+                          if ((!canIllustrate && vehicle != null) ||
+                              (hasRecords && displayAmount == null))
+                            Text(
+                                canIllustrate
+                                    ? 'More records needed'
+                                    : 'Records',
                                 style: AppType.section
                                     .copyWith(color: AppColor.onNavy))
                           else

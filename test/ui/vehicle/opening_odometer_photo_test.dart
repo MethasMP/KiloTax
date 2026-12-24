@@ -1,3 +1,4 @@
+import 'package:kiloclaim/services/vehicle/australian_vehicle_catalog.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,6 +51,13 @@ void main() {
         home: Scaffold(
           body: VehicleSetupFlow(
             initialStage: VehicleSetupStage.confirmVehicle,
+            initialVehicle: const AustralianVehicleCatalogEntry(
+                make: "Fixture",
+                model: "Car",
+                vehicleType: VehicleType.car,
+                fuelType: "Petrol",
+                payloadKg: 900,
+                seatingCapacity: 5),
             includeBluetoothSetup: false,
             imagePicker: mockPicker,
             onVehicleCreated: (v) {

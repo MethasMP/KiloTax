@@ -53,6 +53,13 @@ void main() {
     await tester.ensureVisible(find.text('Save and continue'));
     await tester.tap(find.text('Save and continue'));
     await tester.pumpAndSettle();
+    expect(find.text('Check vehicle capacity'), findsOneWidget);
+    expect(find.text('Logbook method'), findsNothing);
+    await tester.enterText(
+        find.byKey(const ValueKey('vehicle-designed-payload')), '900');
+    await tester.enterText(
+        find.byKey(const ValueKey('vehicle-seat-count')), '5');
+    await tester.pumpAndSettle();
     expect(find.text('Maximise your ATO claim'), findsOneWidget);
   });
 }

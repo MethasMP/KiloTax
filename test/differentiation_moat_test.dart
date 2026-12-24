@@ -14,7 +14,7 @@ void main() {
         (WidgetTester tester) async {
       final appState = AppState();
       final vehicle = Vehicle(
-        id: 'v_diff_1',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_diff_1',
         make: 'Toyota',
         model: 'HiLux Rugged X',
         regoPlate: 'KILO-001',
@@ -66,7 +66,7 @@ void main() {
         (WidgetTester tester) async {
       final appState = AppState();
       final vehicle = Vehicle(
-        id: 'v_diff_2',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_diff_2',
         make: 'Ford',
         model: 'Ranger Raptor',
         regoPlate: 'TRADIE-99',
@@ -110,7 +110,7 @@ void main() {
         (WidgetTester tester) async {
       final appState = AppState();
       final vehicle = Vehicle(
-        id: 'v_diff_3',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_diff_3',
         make: 'Isuzu',
         model: 'D-Max',
         regoPlate: 'UTE-777',

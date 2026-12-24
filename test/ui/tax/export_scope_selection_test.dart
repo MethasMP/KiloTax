@@ -17,13 +17,13 @@ void main() {
     final state = AppState();
     addTearDown(state.dispose);
     await state.addVehicle(Vehicle(
-        id: 'a',
+        payloadKg: 900, seatingCapacity: 5, id: 'a',
         make: 'Toyota',
         model: 'HiAce',
         initialOdometer: 1000,
         taxMethod: TaxMethod.centsPerKm));
     await state.addVehicle(Vehicle(
-        id: 'b',
+        payloadKg: 900, seatingCapacity: 5, id: 'b',
         make: 'Ford',
         model: 'Ranger',
         isPrimary: false,

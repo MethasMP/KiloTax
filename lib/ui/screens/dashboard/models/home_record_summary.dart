@@ -1,3 +1,4 @@
+import '../../../../services/vehicle/vehicle_classification_engine.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../data/models/tax_summary.dart';
 import '../../../../data/models/vehicle.dart';
@@ -49,7 +50,10 @@ class HomeRecordSummary {
             !expense.isVaultOnly && !pendingExpenses.contains(expense.id))
         .toList();
     final reviewed = TaxCalculatorService.evaluateSummary(
-        trips: trips, expenses: expenses, taxRule: taxRule);
+        trips: trips,
+        expenses: expenses,
+        taxRule: taxRule,
+        vehicle: report.vehicle);
     final start = report.vehicle?.logbookStartDate;
     final elapsed = start == null
         ? 0
@@ -60,13 +64,17 @@ class HomeRecordSummary {
     final isCpk = report.vehicle?.taxMethod == TaxMethod.centsPerKm;
     final hasLogbookBasis = report.vehicle?.taxMethod != TaxMethod.logbook ||
         (start != null && (report.vehicle?.initialOdometer ?? 0) > 0);
-    final useBenchmark = !isCpk &&
+    final canIllustrate =
+        VehicleClassificationEngine.canIllustrateCarMethods(report.vehicle);
+    final useBenchmark = canIllustrate &&
+        !isCpk &&
         trips.isNotEmpty &&
         hasLogbookBasis &&
         expenses.isEmpty &&
         reviewed.businessPercentage > 0;
-    final hasBasis =
-        trips.isNotEmpty && hasLogbookBasis && (isCpk || expenses.isNotEmpty || useBenchmark);
+    final hasBasis = trips.isNotEmpty &&
+        hasLogbookBasis &&
+        (isCpk || expenses.isNotEmpty || useBenchmark);
     final benchmarkDeduction = useBenchmark
         ? TaxCalculatorService.estimateAnnualUteRunningCost(
                 reviewed.totalKm > 0 ? reviewed.totalKm : 15000.0) *
@@ -81,7 +89,7 @@ class HomeRecordSummary {
       reviewedExpenseCount: expenses.length,
       elapsedDays: elapsed.clamp(0, AppConstants.statutoryLogbookDays),
       isEstimatedBenchmark: useBenchmark,
-      deduction: hasBasis
+      deduction: canIllustrate && hasBasis
           ? isCpk
               ? reviewed.centsPerKmClaim
               : (useBenchmark ? benchmarkDeduction : reviewed.logbookClaim)

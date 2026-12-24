@@ -544,7 +544,7 @@ Date,Amount,Description,FITID
       addTearDown(() => tempDir.delete(recursive: true));
 
       final vehicle = Vehicle(
-        id: 'v-pack',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-pack',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'CSV123',

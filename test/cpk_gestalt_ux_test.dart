@@ -16,7 +16,7 @@ void main() {
   setUp(() async {
     state = AppState();
     await state.addVehicle(Vehicle(
-        id: 'car',
+        payloadKg: 900, seatingCapacity: 5, id: 'car',
         make: 'Ford',
         model: 'Ranger',
         taxMethod: TaxMethod.centsPerKm));

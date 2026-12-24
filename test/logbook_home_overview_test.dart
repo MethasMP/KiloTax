@@ -41,7 +41,12 @@ void main() {
       (tester) async {
     final state = AppState();
     state.addVehicle(Vehicle(
-        id: 'v', make: 'Ford', model: 'Ranger', taxMethod: TaxMethod.logbook));
+        payloadKg: 900,
+        seatingCapacity: 5,
+        id: 'v',
+        make: 'Ford',
+        model: 'Ranger',
+        taxMethod: TaxMethod.logbook));
     final start = LogbookSchedule.day(DateTime.now(), -3);
     state.startLogbookPeriod(startDate: start, startingOdometer: 12000);
     state.recordTrip(Trip(
@@ -70,7 +75,12 @@ void main() {
       (tester) async {
     final state = AppState();
     state.addVehicle(Vehicle(
-        id: 'v', make: 'Ford', model: 'Ranger', taxMethod: TaxMethod.logbook));
+        payloadKg: 900,
+        seatingCapacity: 5,
+        id: 'v',
+        make: 'Ford',
+        model: 'Ranger',
+        taxMethod: TaxMethod.logbook));
     final start = LogbookSchedule.day(DateTime.now(), -85);
     state.startLogbookPeriod(startDate: start, startingOdometer: 12000);
     state.recordTrip(Trip(
@@ -107,6 +117,8 @@ void main() {
         (tester) async {
       final state = AppState();
       state.addVehicle(Vehicle(
+          payloadKg: 900,
+          seatingCapacity: 5,
           id: 'demo',
           initialOdometer: 10000,
           make: 'Toyota',
