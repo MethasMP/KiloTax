@@ -57,7 +57,7 @@ void main() {
     final storage = await LocalStorageService.init();
     final state = AppState(storageService: storage);
     await state.addVehicle(Vehicle(
-      id: 'v-1',
+      payloadKg: 900, seatingCapacity: 5, id: 'v-1',
       make: 'Toyota',
       model: 'HiLux',
       regoPlate: 'NSW123',

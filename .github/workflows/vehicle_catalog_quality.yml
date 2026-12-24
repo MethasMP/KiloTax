@@ -1,0 +1,45 @@
+name: Vehicle catalog quality
+
+on:
+  pull_request:
+    paths:
+      - 'australia_vehicles.json'
+      - 'lib/data/models/vehicle.dart'
+      - 'lib/services/vehicle/**'
+      - 'test/vehicle_catalog_publish_test.dart'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/vehicle_catalog_quality.yml'
+  push:
+    paths:
+      - 'australia_vehicles.json'
+      - 'lib/data/models/vehicle.dart'
+      - 'lib/services/vehicle/**'
+      - 'test/vehicle_catalog_publish_test.dart'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/vehicle_catalog_quality.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+      - run: flutter pub get
+      - name: Validate catalog and previous snapshot
+        run: |
+          baseline="$RUNNER_TEMP/previous_vehicle_catalog.json"
+          if git show HEAD^1:australia_vehicles.json > "$baseline"; then
+            export VEHICLE_CATALOG_BASELINE="$baseline"
+          fi
+          flutter test --no-pub --reporter expanded test/vehicle_catalog_publish_test.dart

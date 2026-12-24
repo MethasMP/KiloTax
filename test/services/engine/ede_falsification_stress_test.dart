@@ -32,7 +32,7 @@ void main() {
   group('EDE Invariant 1: ITAA 1997 Division 28-C (Cents-per-km)', () {
     test('Falsification: CPK claim must strictly cap at 5,000 km even with massive distance', () async {
       final vehicle = Vehicle(
-        id: 'v-cpk-overcap',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-cpk-overcap',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'OVERCAP1',
@@ -78,7 +78,7 @@ void main() {
 
     test('Falsification: CPK deliverables and email body must leak ZERO fuel or repair receipts', () async {
       final vehicle = Vehicle(
-        id: 'v-cpk-leak',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-cpk-leak',
         make: 'Ford',
         model: 'Ranger',
         regoPlate: 'LEAK001',
@@ -146,7 +146,7 @@ void main() {
 
     test('Falsification: 0 km or negative distance trips edge case', () async {
       final vehicle = Vehicle(
-        id: 'v-cpk-zero',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-cpk-zero',
         make: 'Holden',
         model: 'Colorado',
         regoPlate: 'ZERO00',
@@ -251,7 +251,7 @@ void main() {
 
     test('Falsification: Box D1 table row sum must match total claimAmount without rogue non-car tools', () async {
       final vehicle = Vehicle(
-        id: 'v-logbook-recon',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-logbook-recon',
         make: 'Isuzu',
         model: 'D-Max',
         regoPlate: 'RECON1',
@@ -384,7 +384,7 @@ void main() {
   group('EDE Invariant 4: Runtime Resilience & Asset Loading Boundedness', () {
     test('Falsification: Logbook PDF generation without bundled fonts handles non-Latin/Emoji gracefully', () async {
       final vehicle = Vehicle(
-        id: 'v-unicode',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-unicode',
         make: 'Citroen & Mobius 🚗',
         model: 'Berlingo Pro',
         regoPlate: 'UNI-999',
@@ -423,7 +423,7 @@ void main() {
   group('EDE Invariant 5: Evidence Ledger (Excel Receipts Linking & Cloud URLs)', () {
     test('Falsification: Unlinked receipts without cloud URL contradict email assertion', () async {
       final vehicle = Vehicle(
-        id: 'v-evidence',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-evidence',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'EVID01',
@@ -488,7 +488,7 @@ void main() {
 
     test('Gap 1: Forward odometer gaps are detected by EvidenceEngine and flagged in AccountantHandoffService', () async {
       final vehicle = Vehicle(
-        id: 'veh-odo-gap',
+        payloadKg: 900, seatingCapacity: 5, id: 'veh-odo-gap',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'ODO123',

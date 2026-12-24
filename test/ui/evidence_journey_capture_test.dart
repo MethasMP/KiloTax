@@ -49,7 +49,7 @@ Future<AppState> fixture(CaptureState scenario) async {
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day, 10, 30);
   await state.addVehicle(Vehicle(
-      id: 'evidence-car',
+      payloadKg: 900, seatingCapacity: 5, id: 'evidence-car',
       make: 'Toyota',
       model: 'HiLux',
       initialOdometer: 42000,

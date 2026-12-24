@@ -9,7 +9,7 @@ void main() {
       'Opening, final week, extension and saved work use are scoped to the period',
       () {
     final app = AppState(), start = DateTime(2026, 10, 5);
-    app.addVehicle(Vehicle(id: 'car', make: 'Toyota', model: 'Corolla'));
+    app.addVehicle(Vehicle(payloadKg: 900, seatingCapacity: 5, id: 'car', make: 'Toyota', model: 'Corolla'));
     app.startLogbookPeriod(startDate: start, startingOdometer: 12000);
     final p = app.selectedLogbook!;
     expect(LogbookSchedule(p, start).week, 1);

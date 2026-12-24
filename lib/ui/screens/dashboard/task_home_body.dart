@@ -1,3 +1,4 @@
+import '../../../services/vehicle/vehicle_classification_engine.dart';
 import '../trips/trip_save.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -206,6 +207,7 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (routeContext) => VehicleSetupFlow(
+            allowDeferredTaxMethod: true,
             onVehicleCreated: (created) async {
               await appState.addVehicle(created);
               if (routeContext.mounted) {
@@ -294,13 +296,17 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
       trips: report.trips,
       expenses: report.expenses,
       taxRule: appState.activeTaxRule,
+      vehicle: vehicle,
     );
+    final canIllustrate =
+        VehicleClassificationEngine.canIllustrateCarMethods(vehicle);
     final activeClaimAmount =
         isLogbook ? taxSummary.logbookClaim : taxSummary.centsPerKmClaim;
 
     final weekCutoff = now.subtract(const Duration(days: 7));
     double weeklyTaxBackDeltaAud = 0.0;
     for (final trip in report.trips) {
+      if (!canIllustrate) break;
       if (trip.isDeleted || !trip.isBusiness) continue;
       if (trip.date.isBefore(weekCutoff) || trip.date.isAfter(now)) continue;
       final estimate = TripTaxBackService.estimateTrip(
@@ -498,16 +504,28 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
                 ),
                 if (vehicle != null &&
                     (pendingPassive.isNotEmpty ||
-                        appState.buildAuditShieldSnapshot().slaReport.pendingWithin7DaysCount >
+                        appState
+                                .buildAuditShieldSnapshot()
+                                .slaReport
+                                .pendingWithin7DaysCount >
                             0 ||
-                        appState.buildAuditShieldSnapshot().slaReport.breachedCount >
+                        appState
+                                .buildAuditShieldSnapshot()
+                                .slaReport
+                                .breachedCount >
                             0)) ...[
                   const SizedBox(height: S.lg),
                   _buildSlaAndPassiveActionCard(
                     context: context,
                     pendingPassive: pendingPassive,
-                    slaPending: appState.buildAuditShieldSnapshot().slaReport.pendingWithin7DaysCount,
-                    breachedCount: appState.buildAuditShieldSnapshot().slaReport.breachedCount,
+                    slaPending: appState
+                        .buildAuditShieldSnapshot()
+                        .slaReport
+                        .pendingWithin7DaysCount,
+                    breachedCount: appState
+                        .buildAuditShieldSnapshot()
+                        .slaReport
+                        .breachedCount,
                     forensicReport: forensicReport,
                   ),
                 ],
@@ -659,7 +677,9 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
               initialDepartureTime: candidate.receiptTimestamp,
               onSave: (trip) async {
                 if (!await saveTripFromUi(sheetContext, appState, trip) ||
-                    !sheetContext.mounted) { return; }
+                    !sheetContext.mounted) {
+                  return;
+                }
                 Navigator.of(sheetContext).pop();
               },
             ),
@@ -770,12 +790,15 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
     BuildContext context,
     List<PassiveTripCandidate> pendingPassive,
   ) {
-    final vehicleId = appState.primaryVehicle?.id ?? 'default_vehicle';
+    final selectedVehicle = appState.primaryVehicle;
+    final vehicleId = selectedVehicle?.id ?? 'default_vehicle';
     const ingestionService = PassiveTripIngestionService();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => WeeklySwipeReviewScreen(
           candidates: pendingPassive,
+          showCarEstimate: VehicleClassificationEngine.canIllustrateCarMethods(
+              appState.primaryVehicle),
           onApprove: (candidate, classification) async {
             if (widget.onApprovePassiveCandidate != null) {
               widget.onApprovePassiveCandidate!(candidate, classification);
@@ -784,6 +807,7 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
                 candidate,
                 classification: classification,
                 vehicleId: vehicleId,
+                taxMethod: selectedVehicle?.taxMethod ?? TaxMethod.centsPerKm,
               );
               if (!await saveTripFromUi(context, appState, result.trip)) {
                 throw StateError("Trip was not saved");
@@ -804,6 +828,7 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
   ) {
     final vehicle = appState.primaryVehicle;
     if (vehicle == null ||
+        !VehicleClassificationEngine.canIllustrateCarMethods(vehicle) ||
         vehicle.taxMethod != TaxMethod.centsPerKm ||
         report.trips.isEmpty) {
       return const SizedBox.shrink();

@@ -1,3 +1,4 @@
+import '../services/vehicle/vehicle_classification_engine.dart';
 import '../data/models/logbook_schedule.dart';
 import 'dart:async';
 import 'dart:io';
@@ -110,7 +111,9 @@ class AppState extends ChangeNotifier {
     }
     if (_disposed ||
         _currentUser?.id != owner ||
-        !identical(_tripConflicts[local.id], cloud)) { return false; }
+        !identical(_tripConflicts[local.id], cloud)) {
+      return false;
+    }
     _trips.removeWhere((t) => t.id == local.id);
     _removedTrips.remove(local.id);
     if (chosen.isDeleted) {
@@ -826,7 +829,9 @@ class AppState extends ChangeNotifier {
     final sameVehicle =
         _trips.where((t) => t.vehicleId == trip.vehicleId && t.id != trip.id);
     if (_trips.any((t) => t.id == trip.id) ||
-        _removedTrips.containsKey(trip.id)) { return; }
+        _removedTrips.containsKey(trip.id)) {
+      return;
+    }
     if (sameVehicle.isNotEmpty) {
       final previousTrip =
           sameVehicle.reduce((a, b) => a.date.isAfter(b.date) ? a : b);
@@ -2339,7 +2344,9 @@ class AppState extends ChangeNotifier {
       }
       if (_disposed ||
           _accountTransitionInProgress ||
-          _removedTrips.containsKey(trip.id)) { return false; }
+          _removedTrips.containsKey(trip.id)) {
+        return false;
+      }
       _recordTrip(prepared, saved: true);
       return true;
     } catch (_) {
@@ -2502,9 +2509,11 @@ class AppState extends ChangeNotifier {
                   evidenceLinks: const [])
               : t)
           .toList();
-      final expenses = _expenses.map((e) => e.linkedTripId == trip.id
-          ? e.copyWith(clearLinkedTripId: true)
-          : e).toList();
+      final expenses = _expenses
+          .map((e) => e.linkedTripId == trip.id
+              ? e.copyWith(clearLinkedTripId: true)
+              : e)
+          .toList();
       try {
         if (_storageService != null &&
             !await _storageService!.saveLedger(next, expenses)) {
@@ -2660,13 +2669,15 @@ class AppState extends ChangeNotifier {
 
   /// Spec #4 & #5: Activate 12-Week Logbook Period for Primary Vehicle
   /// Automatically latches starting odometer to first trip's startOdometer if trips exist.
-  void startLogbookPeriod(
+  bool startLogbookPeriod(
       {required DateTime startDate, double? startingOdometer}) {
-    if (_primaryVehicle == null) return;
+    if (_primaryVehicle == null) return false;
     final old = _primaryVehicle!;
+    if (!VehicleClassificationEngine.canSelectMethod(old, TaxMethod.logbook))
+      return false;
     if (_logbookPeriods.any(
         (p) => p.vehicleId == old.id && p.status == LogbookStatus.inProgress)) {
-      return;
+      return false;
     }
 
     final relevantTrips = _trips
@@ -2716,6 +2727,7 @@ class AppState extends ChangeNotifier {
 
     notifyListeners();
     _autoSyncInBackground();
+    return true;
   }
 
   /// Completes the 12-week logbook period under ITAA 1997 s 28-G:
@@ -3182,7 +3194,8 @@ class AppState extends ChangeNotifier {
     try {
       final staged = [..._trips];
       _rebuildExpenseLinks(stagedTrips: staged, stagedExpenses: next);
-      _autoLinkCorroborationForExpense(expense, persist: false, stagedTrips: staged);
+      _autoLinkCorroborationForExpense(expense,
+          persist: false, stagedTrips: staged);
       await _commitLedger(staged, next);
       notifyListeners();
       if (triggerSync) _autoSyncInBackground();
@@ -3351,17 +3364,23 @@ class AppState extends ChangeNotifier {
   final Set<String> _pendingDeletedExpenseIds = {};
 
   Future<void> deleteExpenseChecked(String id) async {
-    if (_savingWorkflow || _accountTransitionInProgress ||
-        _backupRestoreGate != null || !_expenses.any((e) => e.id == id)) {
+    if (_savingWorkflow ||
+        _accountTransitionInProgress ||
+        _backupRestoreGate != null ||
+        !_expenses.any((e) => e.id == id)) {
       throw StateError('Receipt unavailable. Try again shortly.');
     }
     _savingWorkflow = true;
     final gate = _workflowSaveGate = Completer<void>();
     try {
-      final trips = _trips.map((trip) => trip.copyWith(
-        linkedExpenseIds: trip.linkedExpenseIds.where((e) => e != id).toList(),
-        evidenceLinks: trip.evidenceLinks.where((l) => l.expenseId != id).toList(),
-      )).toList();
+      final trips = _trips
+          .map((trip) => trip.copyWith(
+                linkedExpenseIds:
+                    trip.linkedExpenseIds.where((e) => e != id).toList(),
+                evidenceLinks:
+                    trip.evidenceLinks.where((l) => l.expenseId != id).toList(),
+              ))
+          .toList();
       await _commitLedger(trips, _expenses.where((e) => e.id != id).toList(),
           deletedReceipt: id);
       if (_currentUser != null) _pendingDeletedExpenseIds.add(id);
@@ -3632,7 +3651,9 @@ class AppState extends ChangeNotifier {
       if (tripIds.contains(t.id)) {
         final assignedPurpose = (defaultPurpose ?? t.purpose).trim();
         if (!EvidenceReviewService.hasMeaningfulBusinessPurpose(
-            assignedPurpose)) { continue; }
+            assignedPurpose)) {
+          continue;
+        }
 
         final mergedReview = <String, dynamic>{
           ...t.review,
@@ -3672,20 +3693,48 @@ class AppState extends ChangeNotifier {
   }
 
   /// Switch active Tax Method for Primary Vehicle
-  void updatePrimaryVehicleTaxMethod(TaxMethod newMethod) {
-    if (_primaryVehicle == null) return;
-    final old = _primaryVehicle!;
-    _primaryVehicle = old.copyWith(
-      taxMethod: newMethod,
-      logbookStartDate: old.logbookStartDate ?? DateTime.now(),
-    );
-    final idx = _vehicles.indexWhere((v) => v.id == old.id);
-    if (idx != -1) {
-      _vehicles[idx] = _primaryVehicle!;
-    }
+  bool updatePrimaryVehicleTaxMethod(TaxMethod newMethod) =>
+      _primaryVehicle != null &&
+      updateVehicleTaxMethod(_primaryVehicle!.id, newMethod);
+
+  bool updateVehicleTaxMethod(String vehicleId, TaxMethod newMethod) {
+    final idx = _vehicles.indexWhere((v) => v.id == vehicleId);
+    if (idx < 0) return false;
+    final old = _vehicles[idx];
+    if (!VehicleClassificationEngine.canSelectMethod(old, newMethod))
+      return false;
+    final updated = old.copyWith(
+        taxMethod: newMethod,
+        autoCompareBoth: newMethod == TaxMethod.logbook && old.autoCompareBoth);
+    _vehicles[idx] = updated;
+    if (_primaryVehicle?.id == vehicleId) _primaryVehicle = updated;
     _storageService?.saveVehicles(_vehicles);
-    _storageService?.savePrimaryVehicleId(_primaryVehicle!.id);
     notifyListeners();
+    return true;
+  }
+
+  Future<bool> updateVehicleCapacity(String vehicleId,
+      {double? payloadKg, int? seatingCapacity}) async {
+    final idx = _vehicles.indexWhere((v) => v.id == vehicleId);
+    if (idx < 0) return false;
+    final old = _vehicles[idx];
+    final updated = old.copyWith(
+      payloadKg: VehicleClassificationEngine.validPayload(payloadKg)
+          ? payloadKg
+          : old.payloadKg,
+      seatingCapacity: VehicleClassificationEngine.validSeating(seatingCapacity)
+          ? seatingCapacity
+          : old.seatingCapacity,
+    );
+    final staged = [..._vehicles]..[idx] = updated;
+    if (_storageService != null && !await _storageService!.saveVehicles(staged))
+      return false;
+    final current = _vehicles.indexWhere((v) => v.id == vehicleId);
+    if (current < 0 || !identical(_vehicles[current], old)) return false;
+    _vehicles[current] = updated;
+    if (_primaryVehicle?.id == vehicleId) _primaryVehicle = updated;
+    notifyListeners();
+    return true;
   }
 
   /// Tax Summary isolated strictly to Primary Vehicle and active Financial Year
@@ -3712,6 +3761,7 @@ class AppState extends ChangeNotifier {
       trips: scopedTrips,
       expenses: scopedExpenses,
       logbookWorkUse: savedWorkUseFor(vehicleId, targetFy),
+      vehicle: _primaryVehicle,
       taxRule: activeTaxRule,
     );
   }
@@ -3720,7 +3770,8 @@ class AppState extends ChangeNotifier {
   int get taxReadinessScore {
     final vehicle = _primaryVehicle;
     final hasVeh = vehicle != null;
-    final hasTaxMethod = hasVeh;
+    final hasTaxMethod = vehicle != null &&
+        VehicleClassificationEngine.canIssueCarClaim(vehicle);
     final isLogbook = vehicle?.taxMethod == TaxMethod.logbook;
     final hasOdo = (vehicle?.initialOdometer ?? 0) > 0;
     final report = evidenceReview;
@@ -3853,16 +3904,21 @@ class AppState extends ChangeNotifier {
       final syncOwner = _currentUser!.id;
       final syncToken = currentAccessToken;
       _pendingDeletedExpenseIds.addAll(
-          _storageService?.pendingReceiptDeletes(syncOwner) ?? const <String>{});
+          _storageService?.pendingReceiptDeletes(syncOwner) ??
+              const <String>{});
       for (final deletedId in List<String>.of(_pendingDeletedExpenseIds)) {
-        if (_currentUser?.id != syncOwner || currentAccessToken != syncToken) break;
+        if (_currentUser?.id != syncOwner || currentAccessToken != syncToken)
+          break;
         final ok = await _syncEngine.softDeleteExpense(
           expenseId: deletedId,
           userId: syncOwner,
           userToken: syncToken,
         );
-        if (ok && _currentUser?.id == syncOwner &&
-            (await _storageService?.acknowledgeReceiptDelete(syncOwner, deletedId) ?? true)) {
+        if (ok &&
+            _currentUser?.id == syncOwner &&
+            (await _storageService?.acknowledgeReceiptDelete(
+                    syncOwner, deletedId) ??
+                true)) {
           _pendingDeletedExpenseIds.remove(deletedId);
         }
       }
@@ -3890,7 +3946,9 @@ class AppState extends ChangeNotifier {
             onTripSaved: (saved) {
               if (_disposed ||
                   _currentUser?.id != syncOwner ||
-                  currentAccessToken != syncToken) { return; }
+                  currentAccessToken != syncToken) {
+                return;
+              }
               _tripConflicts.remove(saved.id);
               final index = _trips.indexWhere((t) => t.id == saved.id);
               final current =
@@ -4074,7 +4132,8 @@ class AppState extends ChangeNotifier {
           for (final cloudVehicle in result.vehicles) {
             final idx = _vehicles.indexWhere((v) => v.id == cloudVehicle.id);
             if (idx != -1) {
-              _vehicles[idx] = cloudVehicle;
+              _vehicles[idx] =
+                  cloudVehicle.preserveLocalCapacityFrom(_vehicles[idx]);
             } else {
               _vehicles.add(cloudVehicle);
             }
@@ -4166,7 +4225,8 @@ class AppState extends ChangeNotifier {
           _trips.sort((a, b) => b.date.compareTo(a.date));
         }
         if (result.expenses.isNotEmpty) {
-          final deleted = _storageService?.pendingReceiptDeletes(owner!) ?? const <String>{};
+          final deleted = _storageService?.pendingReceiptDeletes(owner!) ??
+              const <String>{};
           for (final cloudExp in result.expenses) {
             if (deleted.contains(cloudExp.id) ||
                 _pendingDeletedExpenseIds.contains(cloudExp.id)) {
@@ -4183,7 +4243,8 @@ class AppState extends ChangeNotifier {
         }
         _rebuildExpenseLinks();
         if (_storageService != null &&
-            !await _storageService!.saveLedger(_tripSnapshot(_trips), _expenses)) {
+            !await _storageService!
+                .saveLedger(_tripSnapshot(_trips), _expenses)) {
           throw StateError('Could not save recovered trips on this device.');
         }
         if (!isCurrent()) return superseded();

@@ -23,7 +23,7 @@ void main() {
         () {
       final appState = AppState();
       final vehicle = Vehicle(
-        id: 'v1',
+        payloadKg: 900, seatingCapacity: 5, id: 'v1',
         make: 'Ford',
         model: 'Ranger Wildtrak',
         regoPlate: 'TRADIE-888',
@@ -77,7 +77,7 @@ void main() {
         () {
       final appState = AppState();
       final vehicle = Vehicle(
-        id: 'v_cents',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_cents',
         make: 'Toyota',
         model: 'Corolla',
         regoPlate: 'SOLO-999',

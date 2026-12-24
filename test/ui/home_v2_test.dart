@@ -29,7 +29,7 @@ const rule = AtoTaxRule(
 final now = DateTime(2026, 11, 11);
 Vehicle vehicle({TaxMethod method = TaxMethod.logbook, DateTime? start}) =>
     Vehicle(
-        id: 'home-car',
+        payloadKg: 900, seatingCapacity: 5, id: 'home-car',
         make: 'Toyota',
         model: 'Corolla',
         initialOdometer: 42000,

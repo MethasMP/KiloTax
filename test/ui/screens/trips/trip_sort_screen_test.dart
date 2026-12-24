@@ -20,7 +20,7 @@ void main() {
     setUp(() async {
       appState = AppState();
       cpkVehicle = Vehicle(
-        id: 'v_cpk',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_cpk',
         make: 'Toyota',
         model: 'HiLux',
         regoPlate: 'TRD-001',
@@ -28,7 +28,7 @@ void main() {
         taxMethod: TaxMethod.centsPerKm,
       );
       logbookVehicle = Vehicle(
-        id: 'v_log',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_log',
         make: 'Ford',
         model: 'Ranger',
         regoPlate: 'LOG-999',

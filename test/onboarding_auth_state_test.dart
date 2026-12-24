@@ -20,7 +20,8 @@ void main() {
         child: MaterialApp(home: Scaffold(body: child)),
       );
 
-  testWidgets('Welcome enters local-first vehicle setup without login or permission gate',
+  testWidgets(
+      'Welcome enters local-first vehicle setup without login or permission gate',
       (tester) async {
     await tester.pumpWidget(wrap(const OnboardingFlowScreen()));
     expect(find.byType(OnboardingSlidesScreen), findsOneWidget);
@@ -47,18 +48,23 @@ void main() {
     await tester.pumpWidget(wrap(VehicleSetupFlow(
       initialStage: VehicleSetupStage.taxMethod,
       includeBluetoothSetup: false,
+      allowDeferredTaxMethod: true,
       onVehicleCreated: (vehicle) => result = vehicle,
     )));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Save vehicle'));
-    await tester.tap(find.text('Save vehicle'));
+    await tester
+        .ensureVisible(find.text('Save vehicle without choosing tax method'));
+    await tester.tap(find.text('Save vehicle without choosing tax method'));
     await tester.pump();
     expect(result, isNotNull);
     expect(result!.bluetoothDeviceName, isNull);
+    expect(result!.payloadKg, isNull);
+    expect(result!.autoCompareBoth, isFalse);
     expect(find.text('Car Bluetooth'), findsNothing);
   });
 
-  testWidgets('Local-first user saves first vehicle without account or permission gate',
+  testWidgets(
+      'Local-first user saves first vehicle without account or permission gate',
       (tester) async {
     await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
       value: state,
@@ -83,7 +89,8 @@ void main() {
     expect(find.byType(PermissionPrepromptScreen), findsNothing);
   });
 
-  testWidgets('Home telemetry opens PermissionPreprompt just-in-time and denied foreground avoids background request',
+  testWidgets(
+      'Home telemetry opens PermissionPreprompt just-in-time and denied foreground avoids background request',
       (tester) async {
     const location = MethodChannel('flutter.baseflow.com/geolocator');
     var requests = 0;
@@ -99,8 +106,7 @@ void main() {
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(location, null));
-    await state.addVehicle(
-        Vehicle(id: 'car', make: 'Toyota', model: 'HiLux'));
+    await state.addVehicle(Vehicle(id: 'car', make: 'Toyota', model: 'HiLux'));
     await tester.pumpWidget(wrap(HomeTelemetryCapsule(appState: state)));
     await tester.tap(find.text('Turn on auto-tracking'));
     await tester.pumpAndSettle();

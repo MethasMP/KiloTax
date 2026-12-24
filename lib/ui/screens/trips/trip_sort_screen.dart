@@ -1,3 +1,4 @@
+import '../../../services/vehicle/vehicle_classification_engine.dart';
 import '../../../services/engine/evidence_review_service.dart';
 import 'trip_save.dart';
 import 'package:flutter/material.dart';
@@ -259,7 +260,8 @@ class _TripSortScreenState extends State<TripSortScreen> {
       );
     } else {
       final updated = trip.copyWith(purpose: selected);
-      if (!await saveTripFromUi(context, widget.appState, updated) || !mounted) {
+      if (!await saveTripFromUi(context, widget.appState, updated) ||
+          !mounted) {
         return;
       }
       setState(() {
@@ -340,6 +342,9 @@ class _TripSortScreenState extends State<TripSortScreen> {
                   trip: trip,
                   taxMethod: taxMethod,
                   centsPerKmRate: widget.appState.activeTaxRule.centsPerKmRate,
+                  canIllustrate:
+                      VehicleClassificationEngine.canIllustrateCarMethods(
+                          vehicle),
                 ),
                 const SizedBox(height: S.md),
                 Expanded(
@@ -487,11 +492,13 @@ class _HeroMetricStrip extends StatelessWidget {
   final Trip trip;
   final TaxMethod taxMethod;
   final double centsPerKmRate;
+  final bool canIllustrate;
 
   const _HeroMetricStrip({
     required this.trip,
     required this.taxMethod,
     required this.centsPerKmRate,
+    required this.canIllustrate,
   });
 
   String _datePillLabel(DateTime dt) {
@@ -523,12 +530,18 @@ class _HeroMetricStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isCpk = taxMethod == TaxMethod.centsPerKm;
+    final isCpk = canIllustrate && taxMethod == TaxMethod.centsPerKm;
     final potentialAud = trip.distanceKm * centsPerKmRate;
     final rightPrimary = isCpk
         ? Formatters.currency(potentialAud)
-        : (taxMethod == TaxMethod.logbook ? 'LOGBOOK' : 'ACTUALS');
-    final rightLabel = isCpk ? 'POTENTIAL' : 'EST. SHARE';
+        : (!canIllustrate
+            ? 'RECORDS'
+            : (taxMethod == TaxMethod.logbook ? 'LOGBOOK' : 'ACTUALS'));
+    final rightLabel = !canIllustrate
+        ? 'TRIP'
+        : isCpk
+            ? 'POTENTIAL'
+            : 'EST. SHARE';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: S.lg, vertical: S.md),

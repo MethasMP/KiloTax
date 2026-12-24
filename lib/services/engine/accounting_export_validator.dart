@@ -1,3 +1,4 @@
+import '../vehicle/vehicle_classification_engine.dart';
 import '../../core/utils/csv_security.dart';
 import '../../data/models/logbook_period.dart';
 import '../../data/models/vehicle.dart';
@@ -124,6 +125,14 @@ class AccountingExportValidator {
       return ValidationResult(errors: errors, warnings: warnings);
     }
 
+    if (!VehicleClassificationEngine.canIssueCarClaim(effectiveVehicle)) {
+      errors.add(const ValidationError(
+        code: 'CAR_ELIGIBILITY',
+        message:
+            'Confirm vehicle capacity and eligible tax method before issuing a statutory car claim.',
+      ));
+    }
+
     final activePeriod = logbookPeriod ?? appState.activeLogbookPeriod;
 
     final relevantTrips = appState.trips.where((t) {
@@ -142,8 +151,7 @@ class AccountingExportValidator {
             return false;
           }
         }
-      } else {
-      }
+      } else {}
       return true;
     }).toList();
 
@@ -175,7 +183,8 @@ class AccountingExportValidator {
     if (effectiveVehicle.taxMethod == TaxMethod.logbook) {
       bool isShort = false;
       if (activePeriod != null) {
-        if (activePeriod.endDate.difference(activePeriod.startDate).inDays < 84) {
+        if (activePeriod.endDate.difference(activePeriod.startDate).inDays <
+            84) {
           isShort = true;
         }
       } else if (effectiveVehicle.logbookStartDate != null) {

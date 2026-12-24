@@ -25,7 +25,7 @@ void main() {
 
     test('Case 1 (CPK) generates exactly 2 files (PDF + 2-Tab XLSX) with no fuel receipt attachments', () async {
       final vehicle = Vehicle(
-        id: 'v-cpk',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-cpk',
         make: 'Ford',
         model: 'Ranger',
         regoPlate: 'RANGER1',
@@ -125,7 +125,7 @@ void main() {
 
     test('Case 2 (Logbook) generates exactly 2 files (PDF + Multi-Tab XLSX) with 3 sheets and D1 breakdown', () async {
       final vehicle = Vehicle(
-        id: 'v-logbook',
+        payloadKg: 900, seatingCapacity: 5, id: 'v-logbook',
         make: 'Toyota',
         model: 'HiLux SR5',
         regoPlate: 'HILUX88',

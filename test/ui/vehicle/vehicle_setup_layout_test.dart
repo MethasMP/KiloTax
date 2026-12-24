@@ -34,6 +34,13 @@ void main() {
         build: (_) => VehicleSetupFlow(
           initialStage: VehicleSetupStage.taxMethod,
           includeBluetoothSetup: false,
+          initialVehicle: const AustralianVehicleCatalogEntry(
+              make: "Fixture",
+              model: "Car",
+              vehicleType: VehicleType.car,
+              fuelType: "Petrol",
+              payloadKg: 900,
+              seatingCapacity: 5),
           onVehicleCreated: (_) {},
         ),
         onProfileVerified: (profile) async {
@@ -98,6 +105,13 @@ void main() {
         build: (_) => VehicleSetupFlow(
           initialStage: VehicleSetupStage.taxMethod,
           includeBluetoothSetup: true,
+          initialVehicle: const AustralianVehicleCatalogEntry(
+              make: "Fixture",
+              model: "Car",
+              vehicleType: VehicleType.car,
+              fuelType: "Petrol",
+              payloadKg: 900,
+              seatingCapacity: 5),
           onVehicleCreated: (_) {},
         ),
         onProfileVerified: (profile) async {
@@ -122,6 +136,13 @@ void main() {
         build: (_) => VehicleSetupFlow(
           initialStage: VehicleSetupStage.taxMethod,
           includeBluetoothSetup: false,
+          initialVehicle: const AustralianVehicleCatalogEntry(
+              make: "Fixture",
+              model: "Car",
+              vehicleType: VehicleType.car,
+              fuelType: "Petrol",
+              payloadKg: 900,
+              seatingCapacity: 5),
           onVehicleCreated: (v) => createdAutoCompare = v,
         ),
         onProfileVerified: (_) async {
@@ -143,6 +164,13 @@ void main() {
           key: const ValueKey('cpk-flow'),
           initialStage: VehicleSetupStage.taxMethod,
           includeBluetoothSetup: false,
+          initialVehicle: const AustralianVehicleCatalogEntry(
+              make: "Fixture",
+              model: "Car",
+              vehicleType: VehicleType.car,
+              fuelType: "Petrol",
+              payloadKg: 900,
+              seatingCapacity: 5),
           onVehicleCreated: (v) => createdCpk = v,
         ),
         onProfileVerified: (_) async {
@@ -169,6 +197,7 @@ void main() {
           initialVehicle: const AustralianVehicleCatalogEntry(
             make: 'Isuzu',
             model: 'NPR',
+            payloadKg: 1000,
             vehicleType: VehicleType.truck,
             fuelType: 'Diesel',
           ),

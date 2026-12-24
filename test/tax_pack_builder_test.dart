@@ -23,6 +23,8 @@ void main() {
   tearDown(() async => temp.delete(recursive: true));
 
   final vehicle = Vehicle(
+      payloadKg: 900,
+      seatingCapacity: 5,
       id: 'v1',
       make: 'Toyota',
       model: 'Corolla',

@@ -23,7 +23,8 @@ void main() {
       validUntilFinancialYear: '2030–31',
     );
 
-    test('Nominal regular travel pattern has NO substantiation gap warning', () {
+    test('Nominal regular travel pattern has NO substantiation gap warning',
+        () {
       // Weekly trips: Day 1, Day 8, Day 15, Day 22, ..., Day 84
       final tripDates = <DateTime>[];
       for (int day = 0; day <= 84; day += 7) {
@@ -40,7 +41,8 @@ void main() {
       expect(evaluation.warningMessage, isNull);
     });
 
-    test('Inactive unlogged gap > 14 consecutive days between trips flags risk', () {
+    test('Inactive unlogged gap > 14 consecutive days between trips flags risk',
+        () {
       // Trips on Day 5 and Day 21 -> Gap of 16 days (> 14 days)
       final tripDates = [
         start.add(const Duration(days: 5)),
@@ -60,7 +62,8 @@ void main() {
       expect(evaluation.warningMessage, contains('ITAA 1997 s 28-G'));
     });
 
-    test('Unlogged gap > 14 consecutive days at start of period flags risk', () {
+    test('Unlogged gap > 14 consecutive days at start of period flags risk',
+        () {
       // Period starts Day 0. First trip is not logged until Day 17 -> Gap of 17 days
       final tripDates = [
         start.add(const Duration(days: 17)),
@@ -77,7 +80,9 @@ void main() {
       expect(evaluation.risk, LogbookPatternRisk.substantiationGapWarning);
     });
 
-    test('Unlogged gap > 14 consecutive days at tail of completed period flags risk', () {
+    test(
+        'Unlogged gap > 14 consecutive days at tail of completed period flags risk',
+        () {
       // Last trip at Day 60 of 84-day period -> 24 days unlogged until Day 84
       final tripDates = [
         start.add(const Duration(days: 0)),
@@ -98,7 +103,8 @@ void main() {
       expect(evaluation.risk, LogbookPatternRisk.substantiationGapWarning);
     });
 
-    test('In-progress logbook does NOT prematurely trigger warning early on', () {
+    test('In-progress logbook does NOT prematurely trigger warning early on',
+        () {
       // Day 4 of logbook with trip on Day 1
       final tripDates = [
         start.add(const Duration(days: 1)),
@@ -114,9 +120,13 @@ void main() {
       expect(evaluation.risk, LogbookPatternRisk.representative);
     });
 
-    test('AppState exposes automated substantiation gap warning for primary vehicle', () {
+    test(
+        'AppState exposes automated substantiation gap warning for primary vehicle',
+        () {
       final appState = AppState();
       final vehicle = Vehicle(
+        payloadKg: 900,
+        seatingCapacity: 5,
         id: 'v_substantiation',
         make: 'Ford',
         model: 'Ranger',
@@ -158,10 +168,12 @@ void main() {
   });
 
   group('Item 2: Automated First/Last Odometer Snapshot Latch', () {
-    test('startLogbookPeriod automatically latches starting odometer to first trip if trips exist', () {
+    test(
+        'startLogbookPeriod automatically latches starting odometer to first trip if trips exist',
+        () {
       final appState = AppState();
       final vehicle = Vehicle(
-        id: 'v_latch_start',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_latch_start',
         make: 'Toyota',
         model: 'HiAce',
         regoPlate: 'HIACE-1',
@@ -192,11 +204,13 @@ void main() {
       expect(appState.activeLogbookPeriod?.startOdometer, 80450.0);
     });
 
-    test('recordTrip automatically latches vehicle initialOdometer to first trip in logbook period', () {
+    test(
+        'recordTrip automatically latches vehicle initialOdometer to first trip in logbook period',
+        () {
       final appState = AppState();
       final logbookStart = DateTime(2026, 4, 1);
       final vehicle = Vehicle(
-        id: 'v_first_trip_latch',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_first_trip_latch',
         make: 'Isuzu',
         model: 'D-Max',
         regoPlate: 'DMAX-99',
@@ -225,10 +239,14 @@ void main() {
       expect(appState.activeLogbookPeriod?.startOdometer, 92100.0);
     });
 
-    test('completeLogbookPeriod automatically latches closing odometer to final trip endOdometer', () {
+    test(
+        'completeLogbookPeriod automatically latches closing odometer to final trip endOdometer',
+        () {
       final appState = AppState();
       final logbookStart = DateTime(2026, 1, 1);
       final vehicle = Vehicle(
+        payloadKg: 900,
+        seatingCapacity: 5,
         id: 'v_complete_latch',
         make: 'Toyota',
         model: 'Hilux',
@@ -277,18 +295,22 @@ void main() {
       // Closing odometer automatically latches to final trip's endOdometer!
       expect(completed.endOdometer, 54280.0);
       expect(completed.status, LogbookStatus.completedPendingReview);
-      expect(completed.certifiedBusinessPercentage, 100.0); // Both trips business
+      expect(
+          completed.certifiedBusinessPercentage, 100.0); // Both trips business
 
       // Also verifies AnnualVehicleOdometer was latched with closing odometer
       final periodEngine = const AtoTaxPeriodEngine();
-      final fy = periodEngine.forDate(logbookStart.add(const Duration(days: 84)));
-      final annual = appState.getAnnualOdometer('v_complete_latch', fy.shortLabel);
+      final fy =
+          periodEngine.forDate(logbookStart.add(const Duration(days: 84)));
+      final annual =
+          appState.getAnnualOdometer('v_complete_latch', fy.shortLabel);
       expect(annual?.closingOdometer, 54280.0);
       expect(annual?.openingOdometer, 50100.0);
     });
   });
 
-  group('Item 3: Automated EOFY (30 June) Notification & Snapshot Pipeline', () {
+  group('Item 3: Automated EOFY (30 June) Notification & Snapshot Pipeline',
+      () {
     late NotificationService notificationService;
 
     setUp(() {
@@ -296,10 +318,15 @@ void main() {
       notificationService = NotificationService.withPrefs(null);
     });
 
-    test('EofyAlertMilestone identifies June 15, June 28, and June 30 accurately', () {
-      expect(EofyAlertMilestone.forDate(DateTime(2026, 6, 15)), EofyAlertMilestone.june15);
-      expect(EofyAlertMilestone.forDate(DateTime(2026, 6, 28)), EofyAlertMilestone.june28);
-      expect(EofyAlertMilestone.forDate(DateTime(2026, 6, 30)), EofyAlertMilestone.june30);
+    test(
+        'EofyAlertMilestone identifies June 15, June 28, and June 30 accurately',
+        () {
+      expect(EofyAlertMilestone.forDate(DateTime(2026, 6, 15)),
+          EofyAlertMilestone.june15);
+      expect(EofyAlertMilestone.forDate(DateTime(2026, 6, 28)),
+          EofyAlertMilestone.june28);
+      expect(EofyAlertMilestone.forDate(DateTime(2026, 6, 30)),
+          EofyAlertMilestone.june30);
 
       // Non-milestone dates return null
       expect(EofyAlertMilestone.forDate(DateTime(2026, 6, 1)), isNull);
@@ -307,8 +334,12 @@ void main() {
       expect(EofyAlertMilestone.forDate(DateTime(2026, 7, 1)), isNull);
     });
 
-    test('notifyEofyOdometerReminder produces compliant alerts and enforces idempotency', () async {
+    test(
+        'notifyEofyOdometerReminder produces compliant alerts and enforces idempotency',
+        () async {
       final vehicle = Vehicle(
+        payloadKg: 900,
+        seatingCapacity: 5,
         id: 'v_notif_test',
         make: 'Ford',
         model: 'Transit',
@@ -340,18 +371,21 @@ void main() {
       expect(notificationService.notifications.length, 1);
     });
 
-    test('evaluateEofyAlertPipeline schedules alerts on June 15, 28, and 30 for eligible vehicles', () async {
+    test(
+        'evaluateEofyAlertPipeline schedules alerts on June 15, 28, and 30 for eligible vehicles',
+        () async {
       final activeLogbookVehicle = Vehicle(
-        id: 'v_active_logbook',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_active_logbook',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'HILUX-EOFY',
         taxMethod: TaxMethod.logbook,
-        logbookStartDate: DateTime(2024, 9, 1), // Year 2 of logbook (within 1-5 years)
+        logbookStartDate:
+            DateTime(2024, 9, 1), // Year 2 of logbook (within 1-5 years)
       );
 
       final cpkVehicle = Vehicle(
-        id: 'v_cpk',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_cpk',
         make: 'Mazda',
         model: 'BT-50',
         regoPlate: 'BT50-CPK',
@@ -360,15 +394,20 @@ void main() {
       );
 
       final expiredLogbookVehicle = Vehicle(
-        id: 'v_expired',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_expired',
         make: 'Holden',
         model: 'Rodeo',
         regoPlate: 'RODEO-OLD',
         taxMethod: TaxMethod.logbook,
-        logbookStartDate: DateTime(2019, 1, 1), // Expired > 5 years -> needs new logbook
+        logbookStartDate:
+            DateTime(2019, 1, 1), // Expired > 5 years -> needs new logbook
       );
 
-      final vehicles = [activeLogbookVehicle, cpkVehicle, expiredLogbookVehicle];
+      final vehicles = [
+        activeLogbookVehicle,
+        cpkVehicle,
+        expiredLogbookVehicle
+      ];
 
       // Test June 15:
       final alertsJune15 = await notificationService.evaluateEofyAlertPipeline(
@@ -400,7 +439,8 @@ void main() {
 
       // If closing odometer is already recorded, pipeline generates 0 alerts
       await notificationService.clearAll();
-      final alertsWhenRecorded = await notificationService.evaluateEofyAlertPipeline(
+      final alertsWhenRecorded =
+          await notificationService.evaluateEofyAlertPipeline(
         vehicles: vehicles,
         isMissingClosingOdometer: (vId, fy) => false, // Already recorded!
         currentDate: DateTime(2026, 6, 30),
@@ -408,9 +448,13 @@ void main() {
       expect(alertsWhenRecorded, isEmpty);
     });
 
-    test('AppState.checkEofyReminders integrates with NotificationService seamlessly', () async {
+    test(
+        'AppState.checkEofyReminders integrates with NotificationService seamlessly',
+        () async {
       final appState = AppState();
       final vehicle = Vehicle(
+        payloadKg: 900,
+        seatingCapacity: 5,
         id: 'v_appstate_eofy',
         make: 'Mitsubishi',
         model: 'Triton',

@@ -15,7 +15,7 @@ void main() {
         (WidgetTester tester) async {
       final appState = AppState();
       final vehicle = Vehicle(
-        id: 'v_pivot_1',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_pivot_1',
         make: 'Ford',
         model: 'Ranger',
         regoPlate: 'TRADIE-99',
@@ -87,7 +87,7 @@ void main() {
         () async {
       final appState = AppState();
       final vehicle = Vehicle(
-        id: 'v_pivot_2',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_pivot_2',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'KILO-123',

@@ -12,8 +12,12 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final state = AppState();
-    await state
-        .addVehicle(Vehicle(id: 'car', make: 'Toyota', model: 'Corolla'));
+    await state.addVehicle(Vehicle(
+        payloadKg: 900,
+        seatingCapacity: 5,
+        id: 'car',
+        make: 'Toyota',
+        model: 'Corolla'));
     await tester
         .pumpWidget(MaterialApp(home: LogbookSetupScreen(appState: state)));
     final field = find.byType(TextField);
@@ -50,7 +54,12 @@ void main() {
     addTearDown(tester.view.reset);
     final state = AppState();
     await state.addVehicle(Vehicle(
-        id: 'a', make: 'Toyota', model: 'Corolla', initialOdometer: 12345));
+        payloadKg: 900,
+        seatingCapacity: 5,
+        id: 'a',
+        make: 'Toyota',
+        model: 'Corolla',
+        initialOdometer: 12345));
     await tester.pumpWidget(MaterialApp(
         home: MediaQuery(
             data: const MediaQueryData(

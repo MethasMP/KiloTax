@@ -35,7 +35,7 @@ void main() {
         () {
       final appState = AppState();
       final vehicle = Vehicle(
-        id: 'v1',
+        payloadKg: 900, seatingCapacity: 5, id: 'v1',
         make: 'Toyota',
         model: 'HiAce 2019',
         regoPlate: 'TRADIE-1',
@@ -61,7 +61,7 @@ void main() {
         () {
       final appState = AppState();
       appState.addVehicle(Vehicle(
-        id: 'v1',
+        payloadKg: 900, seatingCapacity: 5, id: 'v1',
         make: 'Toyota',
         model: 'HiLux',
         regoPlate: 'TEST',
@@ -99,7 +99,7 @@ void main() {
     test('Spec #10 & #11: Multi-Vehicle Independent Tax Methods', () {
       final appState = AppState();
       final ute = Vehicle(
-        id: 'v_ute',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_ute',
         make: 'Toyota',
         model: 'Hilux',
         regoPlate: 'UTE-01',
@@ -107,7 +107,7 @@ void main() {
         taxMethod: TaxMethod.logbook,
       );
       final runabout = Vehicle(
-        id: 'v_car',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_car',
         make: 'Hyundai',
         model: 'i30',
         regoPlate: 'RUN-02',

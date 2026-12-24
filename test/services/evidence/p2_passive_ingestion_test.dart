@@ -377,6 +377,7 @@ Amount Due: \$450.00
             theme: AppTheme.light,
             home: WeeklySwipeReviewScreen(
               candidates: buildSampleQueue(),
+              showCarEstimate: true,
               onApprove: (c, cls) => approvals.add((c.id, cls)),
               onDismiss: (c) => dismissals.add(c.id),
             ),

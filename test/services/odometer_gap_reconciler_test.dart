@@ -18,7 +18,7 @@ Trip trip(String id, double start, double end,
         evidenceSource: source);
 AppState state() => AppState()
   ..addVehicle(Vehicle(
-      id: 'ute',
+      payloadKg: 900, seatingCapacity: 5, id: 'ute',
       make: 'Ford',
       model: 'Ranger',
       regoPlate: 'TEST',

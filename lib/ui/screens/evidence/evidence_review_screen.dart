@@ -1,3 +1,4 @@
+import '../../../services/vehicle/vehicle_classification_engine.dart';
 import 'package:flutter/foundation.dart';
 import '../../../data/models/vehicle_expense.dart';
 import '../../../services/tax/ato_tax_period_engine.dart';
@@ -433,13 +434,18 @@ class _EvidenceReviewScreenState extends State<EvidenceReviewScreen> {
                                 tripId: suggestion.trip.id,
                                 confidenceScore: suggestion.confidenceScore,
                               );
-                              final isLogbook = widget.appState.primaryVehicle?.taxMethod ==
-                                  TaxMethod.logbook;
+                              final isLogbook =
+                                  widget.appState.primaryVehicle?.taxMethod ==
+                                      TaxMethod.logbook;
                               final estimate = TripTaxBackService.estimateTrip(
                                 trip: suggestion.trip,
                                 useLogbookMethod: isLogbook,
                               );
-                              final taxDelta = estimate.estimatedTaxRefundAud;
+                              final taxDelta = VehicleClassificationEngine
+                                      .canIllustrateCarMethods(
+                                          widget.appState.primaryVehicle)
+                                  ? estimate.estimatedTaxRefundAud
+                                  : 0.0;
                               final message = taxDelta > 0
                                   ? 'Trip linked · Est. +${Formatters.currency(taxDelta)} tax back'
                                   : 'Trip linked · Evidence chain locked in';

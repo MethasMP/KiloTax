@@ -21,7 +21,7 @@ void main() {
       appState = AppState();
       await appState.addVehicle(
         Vehicle(
-          id: 'cpk-veh-1',
+          payloadKg: 900, seatingCapacity: 5, id: 'cpk-veh-1',
           make: 'Toyota',
           model: 'Hilux',
           regoPlate: 'CPK-999',

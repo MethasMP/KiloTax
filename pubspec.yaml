@@ -65,6 +65,7 @@ flutter:
     - assets/brand/folio/folio-mark.svg
     - assets/brand/folio/folio-app-icon.svg
     - assets/data/ato_rates_baseline.json
+    - australia_vehicles.json
 
   # Inter was declared in ThemeData but never bundled, so every screen silently
   # fell back to SF Pro on iOS and Roboto on Android: identical screens rendered

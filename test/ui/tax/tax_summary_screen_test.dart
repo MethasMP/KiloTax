@@ -29,6 +29,8 @@ class _FastInspection extends EvidenceReviewService {
 Future<AppState> _createStateWithTrip() async {
   final state = _MockAppState();
   await state.addVehicle(Vehicle(
+    payloadKg: 900,
+    seatingCapacity: 5,
     id: 'test-car',
     make: 'Toyota',
     model: 'HiLux',

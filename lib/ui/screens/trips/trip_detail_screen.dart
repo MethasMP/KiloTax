@@ -1,3 +1,4 @@
+import '../../../services/vehicle/vehicle_classification_engine.dart';
 import 'package:provider/provider.dart';
 import '../../widgets/trip_banner.dart';
 import 'trip_save.dart';
@@ -378,6 +379,8 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
               method: method,
               trip: trip,
               claimAmount: claimAmount,
+              canIllustrate:
+                  VehicleClassificationEngine.canIllustrateCarMethods(vehicle),
             ),
             const SizedBox(height: 14),
             _buildRouteCard(
@@ -454,9 +457,11 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     required Trip trip,
     required TaxMethod method,
     required double claimAmount,
+    required bool canIllustrate,
   }) {
-    final estimate =
-        method == TaxMethod.centsPerKm && trip.businessDistanceKm > 0;
+    final estimate = canIllustrate &&
+        method == TaxMethod.centsPerKm &&
+        trip.businessDistanceKm > 0;
     final missing = [
       if (trip.classification == TripClassification.unclassified) 'trip use',
       if (trip.isBusiness || trip.isMixed) ...[

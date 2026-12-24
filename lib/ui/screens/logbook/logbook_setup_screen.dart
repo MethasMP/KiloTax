@@ -1,3 +1,5 @@
+import '../../../services/vehicle/vehicle_classification_engine.dart';
+import '../vehicle/widgets/vehicle_capacity_fields.dart';
 import '../../../core/theme/app_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -126,8 +128,8 @@ class _LogbookSetupScreenState extends State<LogbookSetupScreen> {
       return;
     }
     HapticFeedback.mediumImpact();
-    widget.appState
-        .startLogbookPeriod(startDate: _start, startingOdometer: value);
+    if (!widget.appState
+        .startLogbookPeriod(startDate: _start, startingOdometer: value)) return;
     final closingDate =
         LogbookSchedule.day(_start, AppConstants.statutoryLogbookDays - 1);
     final vehicleName =
@@ -149,8 +151,11 @@ class _LogbookSetupScreenState extends State<LogbookSetupScreen> {
     final vehicle = widget.appState.primaryVehicle;
     final active = widget.appState.logbookPeriods.any((p) =>
         p.vehicleId == vehicle?.id && p.status == LogbookStatus.inProgress);
-    final blocked = (vehicle?.payloadKg ?? 0) >= 1000 ||
-        (vehicle?.seatingCapacity ?? 0) >= 9;
+    final eligibility = vehicle == null
+        ? null
+        : VehicleClassificationEngine.eligibility(vehicle);
+    final blocked = eligibility == VehicleTaxEligibility.nonCar;
+    final needsCapacity = eligibility == VehicleTaxEligibility.needsCapacity;
     final previous = vehicle?.initialOdometer ?? 0;
     final start = Formatters.date(_start);
     final last =
@@ -171,13 +176,38 @@ class _LogbookSetupScreenState extends State<LogbookSetupScreen> {
                     ? _addVehicle
                     : active || blocked
                         ? () => Navigator.maybePop(context)
-                        : _submit,
+                        : needsCapacity
+                            ? () async {
+                                final confirmed =
+                                    await showVehicleCapacityDialog(
+                                        context, vehicle);
+                                if (confirmed != null &&
+                                    mounted &&
+                                    widget.appState.primaryVehicle?.id ==
+                                        vehicle.id) {
+                                  final saved = await widget.appState
+                                      .updateVehicleCapacity(vehicle.id,
+                                          payloadKg: confirmed.payload,
+                                          seatingCapacity: confirmed.seats);
+                                  if (mounted) {
+                                    if (!saved)
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(const SnackBar(
+                                              content: Text(
+                                                  'Could not save capacity. Try again.')));
+                                    setState(() {});
+                                  }
+                                }
+                              }
+                            : _submit,
                 child: Text(
                     vehicle == null
                         ? 'Add vehicle'
                         : active || blocked
                             ? 'Go back'
-                            : 'Start 12-week logbook',
+                            : needsCapacity
+                                ? 'Check vehicle capacity'
+                                : 'Start 12-week logbook',
                     textAlign: TextAlign.center,
                     style:
                         AppType.bodyStrong.copyWith(color: AppColor.onNavy))),
@@ -226,6 +256,10 @@ class _LogbookSetupScreenState extends State<LogbookSetupScreen> {
                     else if (active)
                       const Text(
                           'This vehicle already has a logbook in progress. Keep recording trips in that logbook.',
+                          style: AppType.body)
+                    else if (needsCapacity)
+                      const Text(
+                          'Confirm designed payload and seats including driver before starting a logbook.',
                           style: AppType.body)
                     else if (blocked)
                       const Text(

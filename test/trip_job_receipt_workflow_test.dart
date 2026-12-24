@@ -24,8 +24,11 @@ class RejectingWorkflowStorage extends LocalStorageService {
   bool reject = false;
   @override
   Future<bool> saveLedger(List<Trip> trips, List<VehicleExpense> expenses,
-      {String? deletionOwner, String? deletedReceipt}) =>
-      reject ? Future.value(false) : super.saveLedger(trips, expenses, deletionOwner: deletionOwner, deletedReceipt: deletedReceipt);
+          {String? deletionOwner, String? deletedReceipt}) =>
+      reject
+          ? Future.value(false)
+          : super.saveLedger(trips, expenses,
+              deletionOwner: deletionOwner, deletedReceipt: deletedReceipt);
   @override
   Future<bool> saveTrips(List<Trip> trips) =>
       reject ? Future.value(false) : super.saveTrips(trips);
@@ -40,6 +43,8 @@ void main() {
   late LocalStorageService storage;
   final date = DateTime(2026, 8, 1, 10);
   final vehicle = Vehicle(
+      payloadKg: 900,
+      seatingCapacity: 5,
       id: 'v',
       make: 'Toyota',
       model: 'Hilux',
@@ -237,7 +242,8 @@ void main() {
     await tester.ensureVisible(find.text('Mixed'));
     await tester.tap(find.text('Mixed'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.widgetWithText(TextField, 'Business purpose'));
+    await tester
+        .ensureVisible(find.widgetWithText(TextField, 'Business purpose'));
     await tester.enterText(find.widgetWithText(TextField, 'Business purpose'),
         'Repair Smith switchboard');
     await tester.ensureVisible(

@@ -15,11 +15,14 @@ void main() {
       appState = AppState();
     });
 
-    testWidgets('1. LiveDrive HUD renders Claim Accumulating for CPK and Logbook Badge for Logbook',
+    testWidgets(
+        '1. LiveDrive HUD renders Claim Accumulating for CPK and Logbook Badge for Logbook',
         (tester) async {
       // Set vehicle to Logbook
       final logbookVeh = Vehicle(
         id: 'v_logbook',
+        payloadKg: 900,
+        seatingCapacity: 5,
         make: 'Ford',
         model: 'Ranger',
         regoPlate: 'LB-999',
@@ -43,7 +46,8 @@ void main() {
       expect(find.textContaining('Claim Accumulating:'), findsNothing);
     });
 
-    testWidgets('2. TripReviewSheet hides CpkBatchReview button for Logbook vehicles',
+    testWidgets(
+        '2. TripReviewSheet hides CpkBatchReview button for Logbook vehicles',
         (tester) async {
       final logbookVeh = Vehicle(
         id: 'v_logbook_2',

@@ -39,7 +39,7 @@ void main() {
       appState = AppState();
       appState.addVehicle(
         Vehicle(
-          id: 'veh_test_1',
+          payloadKg: 900, seatingCapacity: 5, id: 'veh_test_1',
           make: 'Ford',
           model: 'Ranger 2021',
           regoPlate: 'XYZ 123 (NSW)',

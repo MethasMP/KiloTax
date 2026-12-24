@@ -44,7 +44,7 @@ void main() {
       await appState1.init();
 
       final vehicle = Vehicle(
-        id: 'veh_tradie_hilux',
+        payloadKg: 900, seatingCapacity: 5, id: 'veh_tradie_hilux',
         make: 'Toyota',
         model: 'Hilux SR5',
         regoPlate: 'TRADIE-99',
@@ -145,7 +145,7 @@ void main() {
 
       // 3. Optional registration plate behavior
       final vehicleNoPlate = Vehicle(
-        id: 'veh_test_no_plate',
+        payloadKg: 900, seatingCapacity: 5, id: 'veh_test_no_plate',
         make: 'Ford',
         model: 'Ranger',
         regoPlate: 'Pending Rego',

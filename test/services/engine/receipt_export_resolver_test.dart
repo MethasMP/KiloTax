@@ -315,7 +315,7 @@ void main() {
     final source = resolver((request) => reply(request, cloud(record)));
     final pack = await const TaxPackBuilder().build(
         vehicle: Vehicle(
-            id: 'vehicle-1',
+            payloadKg: 900, seatingCapacity: 5, id: 'vehicle-1',
             make: 'Toyota',
             model: 'Corolla',
             regoPlate: 'TEST'),

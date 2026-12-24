@@ -14,7 +14,7 @@ void main() {
       appState = AppState();
       appState.addVehicle(
         Vehicle(
-          id: 'v_hilux',
+          payloadKg: 900, seatingCapacity: 5, id: 'v_hilux',
           make: 'Toyota',
           model: 'HiLux',
           regoPlate: 'TT222 (NSW)',
@@ -106,7 +106,7 @@ void main() {
     testWidgets('4. Logbook vehicle trips do not show arbitrary dollar amounts',
         (tester) async {
       final logbookVehicle = Vehicle(
-        id: 'v_ranger',
+        payloadKg: 900, seatingCapacity: 5, id: 'v_ranger',
         make: 'Ford',
         model: 'Ranger',
         regoPlate: 'LOG-888',

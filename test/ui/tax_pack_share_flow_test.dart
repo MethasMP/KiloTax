@@ -102,6 +102,8 @@ void main() {
     final state = AppState(authService: auth);
     if (auth != null) await state.init();
     await state.addVehicle(Vehicle(
+      payloadKg: 900,
+      seatingCapacity: 5,
       id: 'v1',
       make: 'Toyota',
       model: 'HiLux',
@@ -193,7 +195,8 @@ void main() {
     await waitFor(tester, find.text('Review accountant pack'));
     expect(sentNames, isEmpty);
     expect(find.text('Preview report'), findsOneWidget);
-    expect(find.textContaining('The pack includes a PDF summary'), findsOneWidget);
+    expect(
+        find.textContaining('The pack includes a PDF summary'), findsOneWidget);
     await tester.tap(find.text('Preview report'));
     await waitFor(tester, find.text('Report preview'));
     await tester.pumpAndSettle();
@@ -353,6 +356,8 @@ void main() {
     final state = await fixture();
     addTearDown(state.dispose);
     await state.addVehicle(Vehicle(
+        payloadKg: 900,
+        seatingCapacity: 5,
         id: 'v2',
         make: 'Ford',
         model: 'Ranger',

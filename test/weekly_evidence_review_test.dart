@@ -14,6 +14,8 @@ import 'package:kiloclaim/ui/screens/evidence/evidence_review_screen.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final vehicle = Vehicle(
+      payloadKg: 900,
+      seatingCapacity: 5,
       id: 'weekly',
       make: 'Toyota',
       model: 'HiLux',

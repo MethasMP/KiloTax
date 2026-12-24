@@ -38,7 +38,7 @@ Future<AppState> _buildSampleLogbookState() async {
 
   await state.addVehicle(
     Vehicle(
-      id: 'matrix-car',
+      payloadKg: 900, seatingCapacity: 5, id: 'matrix-car',
       make: 'Toyota',
       model: 'HiLux SR5',
       regoPlate: 'TRD888',
@@ -120,7 +120,7 @@ Future<AppState> _buildSampleCpkState() async {
 
   await state.addVehicle(
     Vehicle(
-      id: 'matrix-cpk-car',
+      payloadKg: 900, seatingCapacity: 5, id: 'matrix-cpk-car',
       make: 'Ford',
       model: 'Ranger Wildtrak',
       regoPlate: 'CPK123',

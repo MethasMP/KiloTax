@@ -1,3 +1,5 @@
+import '../../../data/models/vehicle.dart';
+import '../../../services/vehicle/vehicle_classification_engine.dart';
 import '../workflow/workflow_trip_editor.dart';
 import '../../widgets/trip_banner.dart';
 import '../../../services/tax/ato_tax_period_engine.dart';
@@ -131,10 +133,18 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
       AppToast.show(context, 'Choose a vehicle first', isError: true);
       return;
     }
+    final selectedVehicle =
+        widget.appState.vehicles.where((v) => v.id == vehicleId).firstOrNull;
+    if (widget.detectedTrip == null && selectedVehicle == null) {
+      setState(() => _isSaving = false);
+      AppToast.show(context, 'Choose a valid vehicle first', isError: true);
+      return;
+    }
     final base = widget.detectedTrip ??
         Trip(
             id: 'cpk_trip_${DateTime.now().microsecondsSinceEpoch}',
             vehicleId: vehicleId,
+            taxMethod: selectedVehicle!.taxMethod,
             date: _tripDate,
             purpose: effectivePurpose,
             evidenceSource: 'manual_retroactive');
@@ -183,10 +193,16 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
   Widget build(BuildContext context) {
     final activeYear =
         widget.appState.activeTaxRule.financialYear.replaceAll('–', '-');
-    final hasEstimateScope = (widget.vehicleId ??
-                widget.detectedTrip?.vehicleId ??
-                widget.appState.primaryVehicle?.id) ==
-            widget.appState.primaryVehicle?.id &&
+    final selectedId = widget.detectedTrip?.vehicleId ??
+        widget.vehicleId ??
+        widget.appState.primaryVehicle?.id;
+    final vehicle =
+        widget.appState.vehicles.where((v) => v.id == selectedId).firstOrNull;
+    final isEligibleCpk =
+        VehicleClassificationEngine.canIllustrateCarMethods(vehicle) &&
+            vehicle?.taxMethod == TaxMethod.centsPerKm;
+    final hasEstimateScope = isEligibleCpk &&
+        selectedId == widget.appState.primaryVehicle?.id &&
         const AtoTaxPeriodEngine()
                 .forDate(_tripDate)
                 .shortLabel
@@ -223,7 +239,9 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
                 distance: _distanceController,
                 method: hasEstimateScope
                     ? 'Cents per kilometre · $rateCents¢/km'
-                    : 'Cents per kilometre',
+                    : isEligibleCpk
+                        ? 'Cents per kilometre'
+                        : 'Trip records',
                 onChanged: (value) {
                   final km = double.tryParse(value.trim()) ?? 0;
                   _currentDistance = km.isFinite && km > 0 ? km : 0;

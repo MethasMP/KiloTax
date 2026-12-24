@@ -48,7 +48,7 @@ void main() {
     addTearDown(state.dispose);
 
     final vehicle = Vehicle(
-      id: 'v-c2-1',
+      payloadKg: 900, seatingCapacity: 5, id: 'v-c2-1',
       make: 'Toyota',
       model: 'Hilux',
       regoPlate: 'HILUX01',
@@ -93,7 +93,7 @@ void main() {
     addTearDown(state.dispose);
 
     final vehicle = Vehicle(
-      id: 'v-c2-2',
+      payloadKg: 900, seatingCapacity: 5, id: 'v-c2-2',
       make: 'Ford',
       model: 'Ranger',
       regoPlate: 'RANGER02',
@@ -167,7 +167,7 @@ void main() {
     addTearDown(state.dispose);
 
     final vehicle = Vehicle(
-      id: 'v-c2-fix',
+      payloadKg: 900, seatingCapacity: 5, id: 'v-c2-fix',
       make: 'Ford',
       model: 'Ranger',
       regoPlate: 'FIX001',

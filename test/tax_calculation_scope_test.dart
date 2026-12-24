@@ -9,7 +9,7 @@ void main() {
     late AppState appState;
 
     final primaryVehicle = Vehicle(
-      id: 'veh_primary',
+      payloadKg: 900, seatingCapacity: 5, id: 'veh_primary',
       make: 'Toyota',
       model: 'Hilux',
       regoPlate: 'HILUX-01',
@@ -18,7 +18,7 @@ void main() {
     );
 
     final secondaryVehicle = Vehicle(
-      id: 'veh_secondary',
+      payloadKg: 900, seatingCapacity: 5, id: 'veh_secondary',
       make: 'Hyundai',
       model: 'i30',
       regoPlate: 'I30-02',

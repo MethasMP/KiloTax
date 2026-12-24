@@ -42,6 +42,7 @@ class _OnboardingFlowScreenState extends State<OnboardingFlowScreen> {
     }
 
     return VehicleSetupFlow(
+      allowDeferredTaxMethod: true,
       includeBluetoothSetup: false,
       onCancel: () {
         setState(() => _currentStep = 0);

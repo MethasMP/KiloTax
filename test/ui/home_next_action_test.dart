@@ -38,7 +38,7 @@ void main() {
   Future<AppState> records({required bool pending}) async {
     final state = AuditState();
     await state.addVehicle(Vehicle(
-      id: 'home-next',
+      payloadKg: 900, seatingCapacity: 5, id: 'home-next',
       make: 'Toyota',
       model: 'Corolla',
       initialOdometer: 1000,

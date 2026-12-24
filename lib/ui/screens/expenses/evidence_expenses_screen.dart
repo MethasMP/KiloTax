@@ -225,6 +225,7 @@ class _EvidenceExpensesScreenState extends State<EvidenceExpensesScreen> {
                   onPressed: () {
                     Navigator.of(context).push(MaterialPageRoute<void>(
                         builder: (ctx) => VehicleSetupFlow(
+                            allowDeferredTaxMethod: true,
                             onVehicleCreated: (v) async {
                               await appState.addVehicle(v);
                               if (ctx.mounted) Navigator.of(ctx).pop();

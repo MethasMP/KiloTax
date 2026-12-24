@@ -72,7 +72,8 @@ enum VehicleType {
 /// Structured ATO Substantiation / Recordkeeping item
 class TaxSubstantiationItem {
   final String text;
-  final bool isExemption; // If true, represents an exemption/benefit (e.g. no receipts needed)
+  final bool
+      isExemption; // If true, represents an exemption/benefit (e.g. no receipts needed)
 
   const TaxSubstantiationItem(this.text, {this.isExemption = false});
 }
@@ -198,7 +199,8 @@ enum TaxMethod {
     switch (this) {
       case TaxMethod.centsPerKm:
         return const [
-          TaxSubstantiationItem('Log daily business trips (purpose, date & km)'),
+          TaxSubstantiationItem(
+              'Log daily business trips (purpose, date & km)'),
           TaxSubstantiationItem('No fuel, service or repair receipts needed',
               isExemption: true),
           TaxSubstantiationItem('No continuous 12-week logbook required',
@@ -294,9 +296,17 @@ class Vehicle {
       regoPlate.trim().isNotEmpty &&
       regoPlate.trim().toLowerCase() != 'no plate';
 
-  String get displayName => hasRegoPlate
-      ? '$make $model ($regoPlate)'
-      : '$make $model';
+  String get displayName =>
+      hasRegoPlate ? '$make $model ($regoPlate)' : '$make $model';
+
+  /// Retain verified local facts when the legacy remote omits them.
+  Vehicle preserveLocalCapacityFrom(Vehicle local) {
+    if (id != local.id || make != local.make || model != local.model)
+      return this;
+    return copyWith(
+        payloadKg: payloadKg ?? local.payloadKg,
+        seatingCapacity: seatingCapacity ?? local.seatingCapacity);
+  }
 
   /// Body style resolver:
   /// Infers vehicle archetype from make & model keywords (Hilux, Ranger, RAV4, HiAce, etc.)
@@ -456,6 +466,8 @@ class Vehicle {
   }
 
   factory Vehicle.fromJson(Map<String, dynamic> json) {
+    final payload = json['payloadKg'] ?? json['payload_kg'];
+    final seats = json['seatingCapacity'] ?? json['seating_capacity'];
     return Vehicle(
       id: json['id'] as String,
       make: json['make'] as String,
@@ -465,9 +477,15 @@ class Vehicle {
           ((json['initialOdometer'] ?? json['initial_odometer'] ?? 0.0) as num)
               .toDouble(),
       year: (json['year'] as num?)?.toInt(),
-      payloadKg: ((json['payloadKg'] ?? json['payload_kg']) as num?)?.toDouble(),
-      seatingCapacity:
-          ((json['seatingCapacity'] ?? json['seating_capacity']) as num?)?.toInt(),
+      payloadKg: payload is num && payload.isFinite && payload > 0
+          ? payload.toDouble()
+          : null,
+      seatingCapacity: seats is num &&
+              seats.isFinite &&
+              seats > 0 &&
+              seats == seats.roundToDouble()
+          ? seats.toInt()
+          : null,
       engineCapacity:
           (json['engineCapacity'] ?? json['engine_capacity']) as String?,
       vehicleType: VehicleType.values.firstWhere(
@@ -483,9 +501,9 @@ class Vehicle {
         (t) => t.name == (json['taxMethod'] ?? json['tax_method']),
         orElse: () => TaxMethod.centsPerKm,
       ),
-      autoCompareBoth: (json['autoCompareBoth'] ??
-              json['auto_compare_both']) as bool? ??
-          false,
+      autoCompareBoth:
+          (json['autoCompareBoth'] ?? json['auto_compare_both']) as bool? ??
+              false,
       logbookStartDate:
           (json['logbookStartDate'] ?? json['logbook_start_date']) != null
               ? DateTime.tryParse((json['logbookStartDate'] ??
@@ -498,7 +516,7 @@ class Vehicle {
               (json['deletedAt'] ?? json['deleted_at']) as String)
           : null,
       startOdometerPhotoPath: (json['startOdometerPhotoPath'] ??
-              json['start_odometer_photo_path']) as String?,
+          json['start_odometer_photo_path']) as String?,
       startOdometerVerifiedAt: (json['startOdometerVerifiedAt'] ??
                   json['start_odometer_verified_at']) !=
               null
@@ -506,23 +524,23 @@ class Vehicle {
               json['start_odometer_verified_at']) as String)
           : null,
       startOdometerImageHash: (json['startOdometerImageHash'] ??
-              json['start_odometer_image_hash']) as String?,
+          json['start_odometer_image_hash']) as String?,
       endOdometerPhotoPath: (json['endOdometerPhotoPath'] ??
-              json['end_odometer_photo_path']) as String?,
-      endOdometerVerifiedAt: (json['endOdometerVerifiedAt'] ??
-                  json['end_odometer_verified_at']) !=
-              null
-          ? DateTime.tryParse((json['endOdometerVerifiedAt'] ??
-              json['end_odometer_verified_at']) as String)
-          : null,
+          json['end_odometer_photo_path']) as String?,
+      endOdometerVerifiedAt:
+          (json['endOdometerVerifiedAt'] ?? json['end_odometer_verified_at']) !=
+                  null
+              ? DateTime.tryParse((json['endOdometerVerifiedAt'] ??
+                  json['end_odometer_verified_at']) as String)
+              : null,
       endOdometerImageHash: (json['endOdometerImageHash'] ??
-              json['end_odometer_image_hash']) as String?,
+          json['end_odometer_image_hash']) as String?,
       tradeToolsDescription: (json['tradeToolsDescription'] ??
-              json['trade_tools_description']) as String?,
+          json['trade_tools_description']) as String?,
       tradeToolsPhotoPath: (json['tradeToolsPhotoPath'] ??
-              json['trade_tools_photo_path']) as String?,
+          json['trade_tools_photo_path']) as String?,
       tradeToolsImageHash: (json['tradeToolsImageHash'] ??
-              json['trade_tools_image_hash']) as String?,
+          json['trade_tools_image_hash']) as String?,
       tradeToolsRegisteredAt: (json['tradeToolsRegisteredAt'] ??
                   json['trade_tools_registered_at']) !=
               null

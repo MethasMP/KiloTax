@@ -15,7 +15,7 @@ void main() {
 
     final startDate = DateTime(2026, 1, 1);
     final vehicle = Vehicle(
-      id: 'v-gap-1',
+      payloadKg: 900, seatingCapacity: 5, id: 'v-gap-1',
       make: 'Toyota',
       model: 'Hilux',
       regoPlate: 'GAP001',
@@ -61,7 +61,7 @@ void main() {
 
     final startDate = DateTime(2026, 1, 1);
     final vehicle = Vehicle(
-      id: 'v-nogap-1',
+      payloadKg: 900, seatingCapacity: 5, id: 'v-nogap-1',
       make: 'Ford',
       model: 'Ranger',
       regoPlate: 'NOGAP1',
