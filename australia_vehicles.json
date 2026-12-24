@@ -1,8 +1,8 @@
 {
-  "version": "2026.3",
+  "version": "2026.5",
   "standard": "Fully-Disaggregated Flat Australian Vehicle Directory",
   "source": "BITRE Road Vehicles Australia / NEVDIS extract (CC BY 3.0 AU)",
-  "updated_at": "2026-09-06",
+  "updated_at": "2026-12-24",
   "total": 147,
   "vehicles": [
     {
@@ -673,7 +673,9 @@
       "type": "van",
       "engine": "2.8L Turbo Diesel",
       "fuel": "Diesel",
-      "display_name": "Toyota HiAce Commuter Bus 12-Seat"
+      "display_name": "Toyota HiAce Commuter Bus 12-Seat",
+      "seating_capacity": 12,
+      "seating_capacity_source": "https://www.toyota.com.au/hiace/fleet"
     },
     {
       "id": "ford-transit-custom-300s",
@@ -703,7 +705,9 @@
       "type": "van",
       "engine": "2.2L CRDi Diesel",
       "fuel": "Diesel",
-      "display_name": "Hyundai Staria Load 2-Seat Van Liftback"
+      "display_name": "Hyundai Staria Load 2-Seat Van Liftback",
+      "seating_capacity": 2,
+      "seating_capacity_source": "https://www.hyundai.com/content/dam/hyundai/au/en/documents/staria-load/MY25-Specification-Sheet-STARIA-Load.pdf#page=3"
     },
     {
       "id": "hyundai-staria-load-5seat",
@@ -713,7 +717,9 @@
       "type": "van",
       "engine": "2.2L CRDi Diesel",
       "fuel": "Diesel",
-      "display_name": "Hyundai Staria Load 5-Seat Crew Van Twin Swing"
+      "display_name": "Hyundai Staria Load 5-Seat Crew Van Twin Swing",
+      "seating_capacity": 5,
+      "seating_capacity_source": "https://www.hyundai.com/content/dam/hyundai/au/en/documents/staria-load/MY25-Specification-Sheet-STARIA-Load.pdf#page=3"
     },
     {
       "id": "hyundai-iload-liftback",
@@ -723,7 +729,9 @@
       "type": "van",
       "engine": "2.5L CRDi Diesel",
       "fuel": "Diesel",
-      "display_name": "Hyundai iLoad Liftback 3-Seat Van"
+      "display_name": "Hyundai iLoad Liftback 3-Seat Van",
+      "seating_capacity": 3,
+      "seating_capacity_source": "https://www.hyundai.com/au/en/hyundai-info/news/2016/02/new-looks-high-tech-features-imax-iload.html"
     },
     {
       "id": "renault-trafic-pro",
@@ -1093,7 +1101,9 @@
       "type": "suv",
       "engine": "2.8L Turbo Diesel",
       "fuel": "Diesel",
-      "display_name": "Toyota LandCruiser Prado GX 4x4 5-Seat 2.8L Diesel"
+      "display_name": "Toyota LandCruiser Prado GX 4x4 5-Seat 2.8L Diesel",
+      "seating_capacity": 5,
+      "seating_capacity_source": "https://www.toyota.com.au/-/media/toyota/main-site/vehicle-hubs/prado/files/20260626-landcruiser-prado-spec-sheet-010021.pdf?rev=bcb6c15de7fb45fbbb7e7b05401abf7b#page=2"
     },
     {
       "id": "toyota-prado-gxl",
@@ -1103,7 +1113,9 @@
       "type": "suv",
       "engine": "2.8L Turbo Diesel",
       "fuel": "Diesel",
-      "display_name": "Toyota LandCruiser Prado GXL 4x4 7-Seat 2.8L Diesel"
+      "display_name": "Toyota LandCruiser Prado GXL 4x4 7-Seat 2.8L Diesel",
+      "seating_capacity": 7,
+      "seating_capacity_source": "https://www.toyota.com.au/-/media/toyota/main-site/vehicle-hubs/prado/files/20260626-landcruiser-prado-spec-sheet-010021.pdf?rev=bcb6c15de7fb45fbbb7e7b05401abf7b#page=2"
     },
     {
       "id": "toyota-prado-vx",
@@ -1113,7 +1125,9 @@
       "type": "suv",
       "engine": "2.8L Turbo Diesel",
       "fuel": "Diesel",
-      "display_name": "Toyota LandCruiser Prado VX 4x4 7-Seat 2.8L Diesel"
+      "display_name": "Toyota LandCruiser Prado VX 4x4 7-Seat 2.8L Diesel",
+      "seating_capacity": 7,
+      "seating_capacity_source": "https://www.toyota.com.au/-/media/toyota/main-site/vehicle-hubs/prado/files/20260626-landcruiser-prado-spec-sheet-010021.pdf?rev=bcb6c15de7fb45fbbb7e7b05401abf7b#page=2"
     },
     {
       "id": "toyota-prado-kakadu",
@@ -1123,7 +1137,9 @@
       "type": "suv",
       "engine": "2.8L Turbo Diesel",
       "fuel": "Diesel",
-      "display_name": "Toyota LandCruiser Prado Kakadu 4x4 7-Seat 2.8L Diesel"
+      "display_name": "Toyota LandCruiser Prado Kakadu 4x4 7-Seat 2.8L Diesel",
+      "seating_capacity": 7,
+      "seating_capacity_source": "https://www.toyota.com.au/-/media/toyota/main-site/vehicle-hubs/prado/files/20260626-landcruiser-prado-spec-sheet-010021.pdf?rev=bcb6c15de7fb45fbbb7e7b05401abf7b#page=2"
     },
     {
       "id": "toyota-lc300-gx",
@@ -1133,7 +1149,9 @@
       "type": "suv",
       "engine": "3.3L Twin-Turbo V6 Diesel",
       "fuel": "Diesel",
-      "display_name": "Toyota LandCruiser 300 GX 4x4 5-Seat V6 Diesel"
+      "display_name": "Toyota LandCruiser 300 GX 4x4 5-Seat V6 Diesel",
+      "seating_capacity": 5,
+      "seating_capacity_source": "https://www.toyota.com.au/landcruiser-300"
     },
     {
       "id": "toyota-lc300-gxl",
@@ -1143,7 +1161,9 @@
       "type": "suv",
       "engine": "3.3L Twin-Turbo V6 Diesel",
       "fuel": "Diesel",
-      "display_name": "Toyota LandCruiser 300 GXL 4x4 7-Seat V6 Diesel"
+      "display_name": "Toyota LandCruiser 300 GXL 4x4 7-Seat V6 Diesel",
+      "seating_capacity": 7,
+      "seating_capacity_source": "https://www.toyota.com.au/landcruiser-300"
     },
     {
       "id": "toyota-lc300-sahara",
@@ -1153,7 +1173,9 @@
       "type": "suv",
       "engine": "3.3L Twin-Turbo V6 Diesel",
       "fuel": "Diesel",
-      "display_name": "Toyota LandCruiser 300 Sahara 4x4 7-Seat V6 Diesel"
+      "display_name": "Toyota LandCruiser 300 Sahara 4x4 7-Seat V6 Diesel",
+      "seating_capacity": 7,
+      "seating_capacity_source": "https://www.toyota.com.au/landcruiser-300"
     },
     {
       "id": "toyota-lc300-gr-sport",
@@ -1163,7 +1185,9 @@
       "type": "suv",
       "engine": "3.3L Twin-Turbo V6 Diesel",
       "fuel": "Diesel",
-      "display_name": "Toyota LandCruiser 300 GR Sport 4x4 5-Seat V6 Diesel"
+      "display_name": "Toyota LandCruiser 300 GR Sport 4x4 5-Seat V6 Diesel",
+      "seating_capacity": 5,
+      "seating_capacity_source": "https://www.toyota.com.au/landcruiser-300"
     },
     {
       "id": "ford-everest-trend-biturbo",
@@ -1203,7 +1227,9 @@
       "type": "suv",
       "engine": "3.0L Turbo Diesel",
       "fuel": "Diesel",
-      "display_name": "Isuzu MU-X LS-U 4x4 7-Seat SUV 3.0L"
+      "display_name": "Isuzu MU-X LS-U 4x4 7-Seat SUV 3.0L",
+      "seating_capacity": 7,
+      "seating_capacity_source": "https://www.isuzuute.com.au/mu-x/overview"
     },
     {
       "id": "isuzu-mux-lst",
@@ -1213,7 +1239,9 @@
       "type": "suv",
       "engine": "3.0L Turbo Diesel",
       "fuel": "Diesel",
-      "display_name": "Isuzu MU-X LS-T 4x4 7-Seat SUV 3.0L"
+      "display_name": "Isuzu MU-X LS-T 4x4 7-Seat SUV 3.0L",
+      "seating_capacity": 7,
+      "seating_capacity_source": "https://www.isuzuute.com.au/mu-x/overview"
     },
     {
       "id": "mitsubishi-outlander-aspire-phev",
@@ -1452,7 +1480,7 @@
       "variant": "Dual Cab 4x4 Plug-in Hybrid",
       "type": "ute",
       "engine": "2.3L Turbo PHEV",
-      "fuel": "Hybrid",
+      "fuel": "Plug-in Hybrid",
       "display_name": "Ford Ranger PHEV Dual Cab 4x4"
     },
     {
