@@ -71,6 +71,7 @@ class TaxRuleService {
     try {
       final data = await rootBundle.loadString(
         'assets/data/ato_rates_baseline.json',
+        cache: false,
       );
       final snapshot = _parse(data);
       final compiledYear =

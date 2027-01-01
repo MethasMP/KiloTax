@@ -12,6 +12,16 @@ on:
       - 'scripts/ato_tax_sentinel.dart'
       - 'scripts/test_ato_sentinel.py'
       - 'assets/data/ato_rates_baseline.json'
+      - 'lib/core/constants/app_constants.dart'
+      - 'lib/services/engine/tax_rule_service.dart'
+      - 'lib/services/engine/tax_calculator_service.dart'
+      - 'lib/services/engine/accountant_export_scope.dart'
+      - 'lib/services/engine/tax_pack_builder.dart'
+      - 'test/tax_rule_service_test.dart'
+      - 'test/tax_rule_future_year_simulation_test.dart'
+      - 'test/tax_calculation_scope_test.dart'
+      - 'test/tax_pack_builder_test.dart'
+      - 'test/architecture/tab_performance_policy_test.dart'
 
 permissions:
   contents: read
@@ -33,3 +43,24 @@ jobs:
       - name: Government source report (never publishes)
         if: github.event_name != 'pull_request'
         run: python3 scripts/ato_sentinel.py
+
+  flutter-rule-regressions:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+      - run: flutter pub get
+      - name: Validate the actual app and exact-year claim scope
+        run: >-
+          flutter test --no-pub --reporter expanded
+          test/tax_rule_service_test.dart
+          test/tax_rule_future_year_simulation_test.dart
+          test/tax_calculation_scope_test.dart
+          test/tax_pack_builder_test.dart
+          test/architecture/tab_performance_policy_test.dart
