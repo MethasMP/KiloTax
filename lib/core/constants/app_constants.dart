@@ -9,6 +9,8 @@ class AtoTaxRule {
   final int logbookValidityYears; // 5 years
   final String? legislativeRef;
   final String? sourceUrl;
+  final String? carLimitLegislativeRef;
+  final String? carLimitSourceUrl;
 
   const AtoTaxRule({
     required this.financialYear,
@@ -19,7 +21,13 @@ class AtoTaxRule {
     this.logbookValidityYears = 5,
     this.legislativeRef,
     this.sourceUrl,
+    this.carLimitLegislativeRef,
+    this.carLimitSourceUrl,
   });
+
+  /// A missing income-year rule can scope records but cannot substantiate a claim.
+  bool get isVerified =>
+      centsPerKmRate > 0 && centsPerKmMaxKm > 0 && carDepreciationLimit > 0;
 
   double get maxCentsPerKmClaim => centsPerKmRate * centsPerKmMaxKm;
 
@@ -33,6 +41,9 @@ class AtoTaxRule {
       'logbookValidityYears': logbookValidityYears,
       'legislativeRef': legislativeRef,
       'sourceUrl': sourceUrl,
+      if (carLimitLegislativeRef != null)
+        'carLimitLegislativeRef': carLimitLegislativeRef,
+      if (carLimitSourceUrl != null) 'carLimitSourceUrl': carLimitSourceUrl,
     };
   }
 
@@ -62,6 +73,8 @@ class AtoTaxRule {
       legislativeRef:
           (json['legislativeRef'] ?? json['legislative_ref']) as String?,
       sourceUrl: (json['sourceUrl'] ?? json['source_url']) as String?,
+      carLimitLegislativeRef: json['carLimitLegislativeRef'] as String?,
+      carLimitSourceUrl: json['carLimitSourceUrl'] as String?,
     );
   }
 }
@@ -74,7 +87,12 @@ class AppConstants {
     financialYear: '2026-27',
     centsPerKmRate: 0.91,
     centsPerKmMaxKm: 5000.0,
-    carDepreciationLimit: 69674.0,
+    carDepreciationLimit: 69883.0,
+    legislativeRef: 'ITAA 1997 s.28-25 / F2026L00785',
+    sourceUrl: 'https://www.legislation.gov.au/F2026L00785',
+    carLimitLegislativeRef: 'ITAA 1997 s.40-230',
+    carLimitSourceUrl:
+        'https://www.ato.gov.au/businesses-and-organisations/small-business-newsroom/car-thresholds-from-1-july',
   );
 
   static double get centsPerKmRate2026 => activeTaxRule.centsPerKmRate;
@@ -96,7 +114,10 @@ class AppConstants {
   static const String receiptStorageBucket = 'receipts';
 
   // Legal & Compliance URLs (Public Hosted Portal)
-  static const String privacyPolicyUrl = 'https://methasmp.github.io/KiloClaim/legal/#privacy';
-  static const String termsOfServiceUrl = 'https://methasmp.github.io/KiloClaim/legal/#terms';
-  static const String supportUrl = 'https://methasmp.github.io/KiloClaim/legal/#support';
+  static const String privacyPolicyUrl =
+      'https://methasmp.github.io/KiloClaim/legal/#privacy';
+  static const String termsOfServiceUrl =
+      'https://methasmp.github.io/KiloClaim/legal/#terms';
+  static const String supportUrl =
+      'https://methasmp.github.io/KiloClaim/legal/#support';
 }

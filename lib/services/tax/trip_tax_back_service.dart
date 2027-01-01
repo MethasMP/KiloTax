@@ -31,12 +31,16 @@ class TripTaxBackService {
     double annualRunningCostsAud = 0.0,
     double annualTotalKm = 0.0,
     double marginalTaxRate = 0.325,
+    double? centsPerKmRate,
   }) {
     final safeMarginalRate =
         marginalTaxRate.isFinite ? marginalTaxRate.clamp(0.0, 0.47) : 0.325;
 
     final businessKm = trip.businessDistanceKm;
-    if (!trip.isBusiness || trip.isDeleted || !businessKm.isFinite || businessKm <= 0.0) {
+    if (!trip.isBusiness ||
+        trip.isDeleted ||
+        !businessKm.isFinite ||
+        businessKm <= 0.0) {
       return TripTaxBackEstimate(
         tripId: trip.id,
         deductibleAud: 0.0,
@@ -51,7 +55,7 @@ class TripTaxBackService {
     String methodBasis;
 
     if (!useLogbookMethod) {
-      final cpkRate = AppConstants.centsPerKmRate2026;
+      final cpkRate = centsPerKmRate ?? AppConstants.centsPerKmRate2026;
       deductibleAud = businessKm * cpkRate;
       methodBasis = 'Cents per km (\$${cpkRate.toStringAsFixed(2)}/km)';
     } else {

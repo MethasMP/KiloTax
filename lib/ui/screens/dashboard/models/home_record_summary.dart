@@ -64,7 +64,7 @@ class HomeRecordSummary {
     final isCpk = report.vehicle?.taxMethod == TaxMethod.centsPerKm;
     final hasLogbookBasis = report.vehicle?.taxMethod != TaxMethod.logbook ||
         (start != null && (report.vehicle?.initialOdometer ?? 0) > 0);
-    final canIllustrate =
+    final canIllustrate = taxRule.isVerified &&
         VehicleClassificationEngine.canIllustrateCarMethods(report.vehicle);
     final useBenchmark = canIllustrate &&
         !isCpk &&

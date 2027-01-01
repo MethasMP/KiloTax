@@ -298,7 +298,7 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
       taxRule: appState.activeTaxRule,
       vehicle: vehicle,
     );
-    final canIllustrate =
+    final canIllustrate = appState.activeTaxRule.isVerified &&
         VehicleClassificationEngine.canIllustrateCarMethods(vehicle);
     final activeClaimAmount =
         isLogbook ? taxSummary.logbookClaim : taxSummary.centsPerKmClaim;
@@ -311,6 +311,7 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
       if (trip.date.isBefore(weekCutoff) || trip.date.isAfter(now)) continue;
       final estimate = TripTaxBackService.estimateTrip(
         trip: trip,
+        centsPerKmRate: appState.taxRuleService.getRateForDate(trip.date),
         useLogbookMethod: isLogbook,
         logbookBusinessPct: taxSummary.businessPercentage,
         annualRunningCostsAud: taxSummary.totalRunningExpenses,
@@ -797,8 +798,9 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
       MaterialPageRoute<void>(
         builder: (_) => WeeklySwipeReviewScreen(
           candidates: pendingPassive,
-          showCarEstimate: VehicleClassificationEngine.canIllustrateCarMethods(
-              appState.primaryVehicle),
+          showCarEstimate: appState.activeTaxRule.isVerified &&
+              VehicleClassificationEngine.canIllustrateCarMethods(
+                  appState.primaryVehicle),
           onApprove: (candidate, classification) async {
             if (widget.onApprovePassiveCandidate != null) {
               widget.onApprovePassiveCandidate!(candidate, classification);
@@ -828,6 +830,7 @@ class _TaskHomeBodyState extends State<TaskHomeBody> {
   ) {
     final vehicle = appState.primaryVehicle;
     if (vehicle == null ||
+        !appState.activeTaxRule.isVerified ||
         !VehicleClassificationEngine.canIllustrateCarMethods(vehicle) ||
         vehicle.taxMethod != TaxMethod.centsPerKm ||
         report.trips.isEmpty) {

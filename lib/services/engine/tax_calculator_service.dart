@@ -142,8 +142,9 @@ class TaxCalculatorService {
       }
     }
 
-    final permitted = vehicle == null ||
-        VehicleClassificationEngine.canIllustrateCarMethods(vehicle);
+    final permitted = (taxRule?.isVerified ?? true) &&
+        (vehicle == null ||
+            VehicleClassificationEngine.canIllustrateCarMethods(vehicle));
     final centsClaim = !permitted
         ? 0.0
         : multiVehicle

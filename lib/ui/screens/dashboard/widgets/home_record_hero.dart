@@ -59,7 +59,7 @@ class HomeRecordHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasRecords = summary.report.hasRecords;
     final vehicle = summary.report.vehicle;
-    final canIllustrate =
+    final canIllustrate = summary.taxRule.isVerified &&
         VehicleClassificationEngine.canIllustrateCarMethods(vehicle);
     final displayAmount =
         canIllustrate ? summary.deduction ?? totalClaimOverride : null;

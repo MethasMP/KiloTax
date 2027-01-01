@@ -60,11 +60,15 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
   Vehicle? get _selectedVehicle => _vehicleId == null
       ? _appState!.primaryVehicle
       : _appState!.vehicles.where((v) => v.id == _vehicleId).firstOrNull;
-  AtoTaxRule? get _rule => _year ==
-          AccountantExportScope.normalizeYear(
-              _appState!.activeTaxRule.financialYear)
-      ? _appState!.activeTaxRule
-      : _rules[_year];
+  AtoTaxRule? get _rule {
+    final active = _appState!.activeTaxRule;
+    final rule =
+        _year == AccountantExportScope.normalizeYear(active.financialYear)
+            ? active
+            : _rules[_year];
+    return rule?.isVerified == true ? rule : null;
+  }
+
   Map<String, ReceiptFileInspection> _receiptFiles = const {};
   bool _checking = true;
   bool _checkFailed = false;
@@ -166,8 +170,9 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
         widget.initialFinancialYear ?? state.activeTaxRule.financialYear);
     _rules = {
       ...state.taxRuleService.rulesByYear,
-      AccountantExportScope.normalizeYear(state.activeTaxRule.financialYear):
-          state.activeTaxRule,
+      if (state.activeTaxRule.isVerified)
+        AccountantExportScope.normalizeYear(state.activeTaxRule.financialYear):
+            state.activeTaxRule,
     };
     state.addListener(_refresh);
     _loadRules(state);
@@ -199,8 +204,9 @@ class _TaxSummaryScreenState extends State<TaxSummaryScreen> {
       _rules = {
         ..._rules,
         ...serviceRules,
-        AccountantExportScope.normalizeYear(state.activeTaxRule.financialYear):
-            state.activeTaxRule,
+        if (state.activeTaxRule.isVerified)
+          AccountantExportScope.normalizeYear(
+              state.activeTaxRule.financialYear): state.activeTaxRule,
       };
     }
     final report = _report;

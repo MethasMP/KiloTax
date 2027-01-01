@@ -1,225 +1,270 @@
 import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kiloclaim/services/engine/tax_rule_service.dart';
 import 'package:kiloclaim/services/storage/local_storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:kiloclaim/data/models/trip.dart';
+import 'package:kiloclaim/data/models/vehicle.dart';
+import 'package:kiloclaim/data/models/vehicle_expense.dart';
+import 'package:kiloclaim/state/app_state.dart';
+import 'package:kiloclaim/services/engine/accountant_export_scope.dart';
+
+Future<List<Map<String, dynamic>>> canonicalRows() async => (jsonDecode(
+      await rootBundle.loadString('assets/data/ato_rates_baseline.json'),
+    ) as List)
+        .cast<Map<String, dynamic>>();
+
+List<Map<String, dynamic>> futureRows(List<Map<String, dynamic>> source) => [
+      {
+        ...source.first,
+        'financialYear': '2027-28',
+        'startYear': 2027,
+        'centsPerKmRate': .95,
+        'carDepreciationLimit': 71000.0,
+        'cpkInstrumentId': 'F2027L12345',
+        'legislativeRef': 'ITAA 1997 s.28-25 / F2027L12345',
+        'source': 'Australian Government Gazette (F2027L12345)',
+        'sourceUrl': 'https://www.legislation.gov.au/F2027L12345',
+        'isActive': true,
+      },
+      for (final row in source) {...row, 'isActive': false},
+    ];
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late List<Map<String, dynamic>> baseline;
+  setUpAll(() async => baseline = await canonicalRows());
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+  DateTime clock() => DateTime(2027, 1, 1);
+  final expected = {
+    2020: (.72, 59136.0),
+    2021: (.72, 60733.0),
+    2022: (.78, 64741.0),
+    2023: (.85, 68108.0),
+    2024: (.88, 69674.0),
+    2025: (.88, 69674.0),
+    2026: (.91, 69883.0),
+  };
 
-  group('TaxRuleService - Dynamic Statutory Rate Lookup by Financial Year', () {
-    late TaxRuleService service;
-
-    setUp(() async {
-      service = TaxRuleService();
-      await service.init();
-    });
-
-    test('Returns 85c for FY 2023-24 dates (1 Jul 2023 - 30 Jun 2024)', () {
-      final date1 = DateTime(2023, 7, 1);
-      final date2 = DateTime(2023, 11, 15);
-      final date3 = DateTime(2024, 6, 30);
-
-      expect(service.getRateForDate(date1), equals(0.85));
-      expect(service.getRateForDate(date2), equals(0.85));
-      expect(service.getRateForDate(date3), equals(0.85));
-
-      expect(service.getRateCentsForDate(date1), equals(85));
-      expect(service.getRateCentsForDate(date2), equals(85));
-    });
-
-    test('Returns 88c for FY 2024-25 dates (1 Jul 2024 - 30 Jun 2025)', () {
-      final date1 = DateTime(2024, 7, 1);
-      final date2 = DateTime(2024, 9, 14);
-      final date3 = DateTime(2025, 6, 30);
-
-      expect(service.getRateForDate(date1), equals(0.88));
-      expect(service.getRateForDate(date2), equals(0.88));
-      expect(service.getRateForDate(date3), equals(0.88));
-
-      expect(service.getRateCentsForDate(date1), equals(88));
-      expect(service.getRateCentsForDate(date2), equals(88));
-    });
-
-    test('Returns 78c for FY 2022-23 dates (1 Jul 2022 - 30 Jun 2023)', () {
-      final date = DateTime(2022, 10, 10);
-      expect(service.getRateForDate(date), equals(0.78));
-      expect(service.getRateCentsForDate(date), equals(78));
-    });
+  test(
+      'all seven exact statutory rates, car caps and June/July boundaries offline',
+      () async {
+    final service = TaxRuleService(clock: clock);
+    await service.init();
+    expect(service.rulesByYear.length, greaterThanOrEqualTo(7));
+    for (final entry in expected.entries) {
+      final y = entry.key;
+      expect(service.getRateForDate(DateTime(y, 7, 1)), entry.value.$1);
+      expect(
+        service.getRateForDate(DateTime(y + 1, 6, 30, 23, 59, 59)),
+        entry.value.$1,
+      );
+      expect(
+        service.rulesByYear['$y-${(y + 1) % 100}']!.carDepreciationLimit,
+        entry.value.$2,
+      );
+    }
+    expect(service.currentRule.financialYear, '2026-27');
+    expect(service.currentRule.carDepreciationLimit, 69883.0);
+    expect(service.getRateForDate(DateTime(2019, 7, 1)), 0);
+    expect(service.getRateForDate(DateTime(2027, 7, 1)), 0);
   });
 
-  group('TaxRuleService - Cloud-First Multi-Tier Resilient Silent Sync', () {
-    setUp(() {
-      SharedPreferences.setMockInitialValues({});
-    });
+  test(
+      'unsupported current FY retains its own records and blocks claims and export',
+      () async {
+    final service = TaxRuleService(clock: () => DateTime(2027, 7, 1));
+    await service.init();
+    expect(service.currentRule.financialYear, '2027-28');
+    expect(service.currentRule.isVerified, isFalse);
+    expect(service.currentRule.maxCentsPerKmClaim, 0);
+    final state = AppState(taxRuleService: service);
+    addTearDown(state.dispose);
+    await state.addVehicle(Vehicle(
+        id: 'v',
+        make: 'Fixture',
+        model: 'Car',
+        payloadKg: 500,
+        seatingCapacity: 5,
+        taxMethod: TaxMethod.centsPerKm));
+    state.recordTrip(Trip(
+        id: 'future',
+        vehicleId: 'v',
+        date: DateTime(2027, 7, 2),
+        purpose: 'Deliver materials to job',
+        distanceKm: 20,
+        classification: TripClassification.business));
+    state.recordExpense(VehicleExpense(
+        id: 'fuel',
+        vehicleId: 'v',
+        date: DateTime(2027, 7, 2),
+        amount: 100,
+        category: ExpenseCategory.fuel));
+    expect(state.taxSummary.totalKm, 20);
+    expect(state.taxSummary.centsPerKmClaim, 0);
+    expect(state.taxSummary.logbookClaim, 0);
+    expect(
+        (await AccountantExportScope.loadRules(state)).containsKey('2027-28'),
+        isFalse);
+  });
 
-    test(
-        'Tier 1: Successfully syncs canonical rules from Global Supabase REST API',
-        () async {
-      final prefs = await SharedPreferences.getInstance();
-      final storage = LocalStorageService(prefs);
-
-      final mockSupabaseData = [
-        {
-          'financial_year': '2026-27',
-          'start_year': 2026,
-          'cents_per_km_rate': 0.91,
-          'cents_per_km_max_km': 5000.0,
-          'car_depreciation_limit': 69674.0,
-          'legislative_ref': 'ITAA 1997 s.28-25 / TD 2026/X',
-          'is_active': true,
-        },
-        {
-          'financial_year': '2025-26',
-          'start_year': 2025,
-          'cents_per_km_rate': 0.88,
-          'cents_per_km_max_km': 5000.0,
-          'car_depreciation_limit': 69674.0,
-          'legislative_ref': 'ITAA 1997 s.28-25 / TD 2024/6',
-          'is_active': false,
-        }
-      ];
-
-      final client = MockClient((request) async {
-        if (request.url.path.contains('ato_tax_rules')) {
-          return http.Response(jsonEncode(mockSupabaseData), 200);
-        }
-        return http.Response('Not Found', 404);
-      });
-
-      final service = TaxRuleService(
-        storageService: storage,
-        httpClient: client,
+  test(
+    'old corrupt caches cannot override statutory rows or create future year',
+    () async {
+      final storage = LocalStorageService(
+        await SharedPreferences.getInstance(),
       );
-
-      final success = await service.syncLatestOfficialRates();
-      expect(success, isTrue);
-
-      // Active rule should now be 2026-27 with 91c
-      expect(service.currentRule.financialYear, equals('2026-27'));
-      expect(service.currentRule.centsPerKmRate, equals(0.91));
-
-      // Querying date in FY 2026-27 should return 91c
-      final date2026 = DateTime(2026, 8, 1);
-      expect(service.getRateCentsForDate(date2026), equals(91));
-
-      // Should be saved into local storage cache
-      final cachedJson = storage.loadRawString('kiloclaim_cached_tax_rule_v1');
-      expect(cachedJson, isNotNull);
-      expect(cachedJson, contains('2026-27'));
-    });
-
-    test('Tier 2: Falls back to secondary CDN when Supabase is down or fails',
-        () async {
-      final prefs = await SharedPreferences.getInstance();
-      final storage = LocalStorageService(prefs);
-
-      final mockCdnData = {
-        'financialYear': '2026-27',
-        'centsPerKmRate': 0.91,
-        'centsPerKmMaxKm': 5000.0,
-        'carDepreciationLimit': 69674.0,
-      };
-
-      final client = MockClient((request) async {
-        if (request.url.host.contains('supabase.co')) {
-          // Supabase throws error
-          return http.Response('Internal Server Error', 500);
-        }
-        if (request.url.host.contains('githubusercontent.com')) {
-          // Secondary CDN succeeds
-          return http.Response(jsonEncode(mockCdnData), 200);
-        }
-        return http.Response('Not Found', 404);
-      });
-
-      final service = TaxRuleService(
-        storageService: storage,
-        httpClient: client,
-      );
-
-      final success = await service.syncLatestOfficialRates();
-      expect(success, isTrue);
-      expect(service.currentRule.centsPerKmRate, equals(0.91));
-    });
-
-    test(
-        'Tier 2: Falls back to secondary CDN when CDN returns baseline JSON List',
-        () async {
-      final prefs = await SharedPreferences.getInstance();
-      final storage = LocalStorageService(prefs);
-
-      final mockCdnList = [
-        {
-          'financialYear': '2027-28',
-          'startYear': 2027,
-          'centsPerKmRate': 0.95,
-          'centsPerKmMaxKm': 5000.0,
-          'carDepreciationLimit': 72000.0,
-          'isActive': true,
-        },
-        {
+      await storage.saveRawString(
+        'kiloclaim_cached_tax_rule_v1',
+        jsonEncode({
           'financialYear': '2026-27',
-          'startYear': 2026,
-          'centsPerKmRate': 0.91,
-          'centsPerKmMaxKm': 5000.0,
-          'carDepreciationLimit': 69674.0,
-          'isActive': false,
-        },
-      ];
-
-      final client = MockClient((request) async {
-        if (request.url.host.contains('supabase.co')) {
-          return http.Response('Service Unavailable', 503);
-        }
-        if (request.url.host.contains('githubusercontent.com')) {
-          return http.Response(jsonEncode(mockCdnList), 200);
-        }
-        return http.Response('Not Found', 404);
-      });
-
-      final service = TaxRuleService(
-        storageService: storage,
-        httpClient: client,
+          'centsPerKmRate': .99,
+          'carDepreciationLimit': 69674,
+        }),
       );
-
-      final success = await service.syncLatestOfficialRates();
-      expect(success, isTrue);
-      expect(service.currentRule.financialYear, equals('2027-28'));
-      expect(service.currentRule.centsPerKmRate, equals(0.95));
-      expect(service.getRateCentsForDate(DateTime(2027, 8, 1)), equals(95));
-      expect(service.getRateCentsForDate(DateTime(2026, 8, 1)), equals(91));
-    });
-
-    test(
-        'Tier 3 & 4: 100% Silent Offline Operation - Never crashes or throws exceptions',
-        () async {
-      final prefs = await SharedPreferences.getInstance();
-      final storage = LocalStorageService(prefs);
-
-      // Client throws network connection errors (simulating zero outback reception)
-      final client = MockClient((request) async {
-        throw http.ClientException('Network unreachable (no cellular data)');
-      });
-
-      final service = TaxRuleService(
-        storageService: storage,
-        httpClient: client,
+      await storage.saveRawString(
+        'kiloclaim_cached_rates_map_v1',
+        jsonEncode({'2021': .99, '2027': .99}),
       );
+      await storage.saveRawString(
+        'kiloclaim_cached_tax_rules_v2',
+        jsonEncode([
+          {'financialYear': '2025-26', 'centsPerKmRate': .99},
+        ]),
+      );
+      await storage.saveRawString(
+        TaxRuleService.cacheKey,
+        jsonEncode([
+          for (final row in baseline) {...row, 'carDepreciationLimit': 69674},
+        ]),
+      );
+      final service = TaxRuleService(storageService: storage, clock: clock);
       await service.init();
+      expect(service.currentRule.carDepreciationLimit, 69883.0);
+      expect(service.getRateForDate(DateTime(2021, 7, 1)), .72);
+      expect(service.getRateForDate(DateTime(2025, 7, 1)), .88);
+      expect(service.getRateForDate(DateTime(2027, 7, 1)), 0);
+    },
+  );
 
-      // Must complete safely without throwing any uncaught exception
-      final success = await service.syncLatestOfficialRates();
-      expect(success, isFalse);
-
-      // Historical calculation still works 100% using immutable binary map
-      final tripDate2024 = DateTime(2024, 10, 15);
-      expect(service.getRateCentsForDate(tripDate2024), equals(88));
-
-      final tripDate2023 = DateTime(2023, 9, 1);
-      expect(service.getRateCentsForDate(tripDate2023), equals(85));
+  test(
+      'reviewed canonical complete snapshot is fetched from actual repo, cache restores it',
+      () async {
+    final storage = LocalStorageService(await SharedPreferences.getInstance());
+    final candidate = futureRows(baseline);
+    var calls = 0;
+    final client = MockClient((request) async {
+      calls++;
+      expect(request.url.toString(), TaxRuleService.remoteEndpoint);
+      expect(request.url.path, contains('/MethasMP/KiloTax/main/'));
+      expect(request.headers.containsKey('authorization'), isFalse);
+      return http.Response(jsonEncode(candidate), 200);
     });
+    final service = TaxRuleService(
+      storageService: storage,
+      httpClient: client,
+      clock: clock,
+    );
+    expect(await service.syncLatestOfficialRates(), isTrue);
+    expect(calls, 1);
+    expect(
+      service.currentRule.financialYear,
+      '2026-27',
+    ); // upcoming active marker cannot promote early
+    expect(service.getRateForDate(DateTime(2027, 7, 1)), .95);
+    expect(storage.loadRawString(TaxRuleService.cacheKey), isNotNull);
+    final restart = TaxRuleService(
+      storageService: storage,
+      clock: () => DateTime(2027, 7, 1),
+    );
+    await restart.init();
+    expect(restart.currentRule.financialYear, '2027-28');
+    expect(restart.currentRule.maxCentsPerKmClaim, 4750);
+    expect(restart.rulesByYear['2021-22']!.carDepreciationLimit, 60733);
+  });
+
+  test(
+    'partial, malformed, conflicting or noncanonical responses reject all rows',
+    () async {
+      final candidate = futureRows(baseline);
+      final failures = <Object>[
+        [
+          for (final row in candidate)
+            if (row['startYear'] != 2021) row,
+        ],
+        [
+          for (final row in candidate)
+            {
+              ...row,
+              if (row['startYear'] == 2022) 'carDepreciationLimit': 69674.0,
+            },
+        ],
+        [
+          for (final row in candidate)
+            {...row, if (row['startYear'] == 2025) 'centsPerKmRate': .99},
+        ],
+        [
+          for (final row in candidate)
+            {
+              ...row,
+              if (row['startYear'] == 2026)
+                'carLimitSourceUrl': 'https://wrong.example',
+            },
+        ],
+        [...candidate, candidate.first],
+        [
+          for (final row in candidate)
+            {...row, if (row['startYear'] == 2027) 'logbook_min_weeks': 1}
+        ],
+        [
+          for (final row in candidate)
+            {...row, if (row['startYear'] == 2027) 'logbook_validity_years': 1}
+        ],
+        [
+          {...candidate.first}..remove('centsPerKmRate'),
+          ...candidate.skip(1),
+        ],
+        {'financialYear': '2027-28', 'centsPerKmRate': .95},
+      ];
+      for (final broken in failures) {
+        final service = TaxRuleService(
+          clock: clock,
+          httpClient: MockClient(
+            (_) async => http.Response(jsonEncode(broken), 200),
+          ),
+        );
+        expect(await service.syncLatestOfficialRates(), isFalse);
+        expect(service.rulesByYear.length, baseline.length);
+        expect(service.getRateForDate(DateTime(2027, 7, 1)), 0);
+        expect(service.rulesByYear['2022-23']!.carDepreciationLimit, 64741);
+      }
+    },
+  );
+
+  test(
+      'network failure and stale canonical cannot degrade previously accepted coverage',
+      () async {
+    final storage = LocalStorageService(await SharedPreferences.getInstance());
+    await storage.saveRawString(
+      TaxRuleService.cacheKey,
+      jsonEncode(futureRows(baseline)),
+    );
+    for (final client in [
+      MockClient((_) async => http.Response(jsonEncode(baseline), 200)),
+      MockClient((_) async => throw http.ClientException('offline')),
+    ]) {
+      final service = TaxRuleService(
+        storageService: storage,
+        httpClient: client,
+        clock: clock,
+      );
+      expect(await service.syncLatestOfficialRates(), isFalse);
+      expect(service.getRateForDate(DateTime(2027, 7, 1)), .95);
+      expect(service.getRateForDate(DateTime(2026, 7, 1)), .91);
+    }
   });
 }

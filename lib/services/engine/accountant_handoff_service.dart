@@ -128,6 +128,9 @@ class AccountantHandoffService {
     ByteData? regularFont,
     ByteData? boldFont,
   }) async {
+    if (!taxRule.isVerified) {
+      throw StateError('No verified tax rule for this financial year.');
+    }
     if (!VehicleClassificationEngine.canIssueCarClaim(vehicle)) {
       throw StateError(
           'Confirm vehicle capacity and eligible tax method before issuing a statutory car claim.');
