@@ -189,14 +189,16 @@ class HomeRecentActivity extends StatelessWidget {
 
     final estimate = TripTaxBackService.estimateTrip(
       trip: trip,
+      centsPerKmRate: appState.taxRuleService.getRateForDate(trip.date),
       useLogbookMethod: isLogbook,
       logbookBusinessPct: businessPct,
       annualRunningCostsAud: annualRunningCostsAud,
       annualTotalKm: annualTotalKm,
       marginalTaxRate: marginalTaxRate,
     );
-    final canIllustrate = VehicleClassificationEngine.canIllustrateCarMethods(
-        appState.primaryVehicle);
+    final canIllustrate = appState.activeTaxRule.isVerified &&
+        VehicleClassificationEngine.canIllustrateCarMethods(
+            appState.primaryVehicle);
     final hasTaxBack = canIllustrate && estimate.estimatedTaxRefundAud > 0;
     final amountText = hasTaxBack
         ? '+${Formatters.currency(estimate.estimatedTaxRefundAud)}'

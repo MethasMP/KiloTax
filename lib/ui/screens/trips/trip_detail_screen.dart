@@ -379,7 +379,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
               method: method,
               trip: trip,
               claimAmount: claimAmount,
-              canIllustrate:
+              canIllustrate: rate > 0 &&
                   VehicleClassificationEngine.canIllustrateCarMethods(vehicle),
             ),
             const SizedBox(height: 14),
@@ -636,7 +636,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
       required TaxMethod method}) {
     final rate = appState.taxRuleService.getRateCentsForDate(trip.date);
     final methodName = switch (method) {
-      TaxMethod.centsPerKm => '$rate¢/km',
+      TaxMethod.centsPerKm => rate > 0 ? '$rate¢/km' : 'Rate unavailable',
       TaxMethod.logbook => 'Logbook',
       TaxMethod.actualExpenses => 'Actual expenses',
     };

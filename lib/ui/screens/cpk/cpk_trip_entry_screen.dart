@@ -202,6 +202,7 @@ class _CpkTripEntryScreenState extends State<CpkTripEntryScreen> {
         VehicleClassificationEngine.canIllustrateCarMethods(vehicle) &&
             vehicle?.taxMethod == TaxMethod.centsPerKm;
     final hasEstimateScope = isEligibleCpk &&
+        widget.appState.activeTaxRule.isVerified &&
         selectedId == widget.appState.primaryVehicle?.id &&
         const AtoTaxPeriodEngine()
                 .forDate(_tripDate)

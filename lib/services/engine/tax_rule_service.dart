@@ -1,286 +1,263 @@
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
+
 import '../../core/constants/app_constants.dart';
-import '../../services/storage/local_storage_service.dart';
+import '../storage/local_storage_service.dart';
 
-/// Official ATO Tax Legislation & Global Remote Compliance Engine
-///
-/// Ensures Cents-per-kilometre rates are always legally current without requiring
-/// manual developer intervention or mobile app store updates.
-///
-/// Features:
-/// 1. Offline-First: Statutory baseline in app binary ensures 100% operation in outback/zero-reception.
-/// 2. Multi-tier Silent Sync:
-///    - Tier 1: Canonical Global Supabase REST API (`ato_tax_rules`).
-///    - Tier 2: Resilient CDN / GitHub Raw fallback.
-///    - Tier 3: Local flash memory cache.
-///    - Tier 4: Immutable statutory map compiled into Dart binary.
-/// 3. Zero User Friction: Operates 100% silently in the background. Traps all network drops
-///    gracefully without popping error dialogs or technical banners.
+/// Only a reviewed, complete KiloTax canonical snapshot may extend the bundled
+/// statutory baseline. Supabase mirrors and legacy caches cannot override it.
 class TaxRuleService {
-  static const String _remoteEndpoint =
-      'https://raw.githubusercontent.com/MethasMP/KiloClaim/main/assets/data/ato_rates_baseline.json';
-
-  static const String _cacheKey = 'kiloclaim_cached_tax_rule_v1';
-  static const String _cachedRatesKey = 'kiloclaim_cached_rates_map_v1';
-  static const String _cachedRulesListKey = 'kiloclaim_cached_tax_rules_v2';
+  static const String remoteEndpoint =
+      'https://raw.githubusercontent.com/MethasMP/KiloTax/main/assets/data/ato_rates_baseline.json';
+  static const String cacheKey = 'kiloclaim_reviewed_tax_rules_v3';
+  static const int _firstYear = 2020;
+  static const int _minimumLastYear = 2026;
 
   final LocalStorageService? _storageService;
   final http.Client _httpClient;
-  final String _supabaseUrl;
-  final String _anonKey;
-
-  AtoTaxRule _currentRule;
-  final Map<int, double> _syncedRatesByStartYear = {};
-  final Map<String, AtoTaxRule> _rulesByYear = {};
+  final DateTime Function() _clock;
+  final Map<int, Map<String, dynamic>> _accepted = {};
+  final Map<String, AtoTaxRule> _rulesByYear = {
+    AppConstants.activeTaxRule.financialYear: AppConstants.activeTaxRule,
+  };
+  bool _baselineLoaded = false;
   bool _hasSyncedFromCloud = false;
+  Future<void>? _initialization;
 
   TaxRuleService({
     LocalStorageService? storageService,
     http.Client? httpClient,
+    // Legacy named parameters retained for existing callers. Database data
+    // is not a trusted publication channel for statutory tax rules.
     String? supabaseUrl,
     String? anonKey,
+    DateTime Function()? clock,
   })  : _storageService = storageService,
         _httpClient = httpClient ?? http.Client(),
-        _supabaseUrl = supabaseUrl ?? AppConstants.supabaseUrl,
-        _anonKey = anonKey ?? AppConstants.supabaseAnonKey,
-        _currentRule = AppConstants.activeTaxRule {
-    _rulesByYear[_normalizeFy(AppConstants.activeTaxRule.financialYear)] =
-        AppConstants.activeTaxRule;
+        _clock = clock ?? DateTime.now;
+
+  static int _startYear(DateTime date) =>
+      date.month >= 7 ? date.year : date.year - 1;
+  static String _fy(int year) =>
+      '$year-${((year + 1) % 100).toString().padLeft(2, '0')}';
+
+  /// Use actual FY even when no verified rule exists, so new records remain
+  /// visible while statutory calculation and export are unavailable.
+  AtoTaxRule get currentRule {
+    final fy = _fy(_startYear(_clock()));
+    return _rulesByYear[fy] ??
+        AtoTaxRule(
+          financialYear: fy,
+          centsPerKmRate: 0,
+          centsPerKmMaxKm: 0,
+          carDepreciationLimit: 0,
+          legislativeRef: 'Unverified income year',
+        );
   }
 
-  AtoTaxRule get currentRule => _currentRule;
-
-  /// All known ATO rules keyed by normalized financial year (e.g. '2026-27').
   Map<String, AtoTaxRule> get rulesByYear => Map.unmodifiable(_rulesByYear);
-
   bool get hasSyncedFromCloud => _hasSyncedFromCloud;
+  Map<int, double> get allKnownRates => Map.unmodifiable({
+        for (final rule in _rulesByYear.values)
+          int.parse(rule.financialYear.substring(0, 4)): rule.centsPerKmRate,
+      });
 
-  /// Returns an unmodifiable map of all verified historical and active rates
-  Map<int, double> get allKnownRates =>
-      Map.unmodifiable(_syncedRatesByStartYear);
+  Future<void> init() => _initialization ??= _initialize();
 
-  static String _normalizeFy(String fy) => fy.replaceAll('–', '-');
-
-  void _recordRule(AtoTaxRule rule, {int? startYear}) {
-    final normalizedFy = _normalizeFy(rule.financialYear);
-    _rulesByYear[normalizedFy] = rule;
-    final sy = startYear ?? _extractStartYearFromFy(normalizedFy);
-    if (sy != null &&
-        rule.centsPerKmRate >= 0.50 &&
-        rule.centsPerKmRate <= 2.00) {
-      _syncedRatesByStartYear[sy] = rule.centsPerKmRate;
-    }
-  }
-
-  /// Initialize and load cached tax rules from persistent storage or bundled JSON asset
-  Future<void> init() async {
-    await _loadBaselineFromAsset();
-
-    final cachedJson = _storageService?.loadRawString(_cacheKey);
-    if (cachedJson != null && cachedJson.isNotEmpty) {
-      try {
-        final data = jsonDecode(cachedJson) as Map<String, dynamic>;
-        _currentRule = AtoTaxRule.fromJson(data);
-        _recordRule(_currentRule);
-      } catch (e, stack) {
-        debugPrint(
-            '[TaxRuleService] Warning parsing cached single rule: $e\n$stack');
-        _currentRule = AppConstants.activeTaxRule;
-      }
-    }
-
-    final cachedRulesListJson =
-        _storageService?.loadRawString(_cachedRulesListKey);
-    if (cachedRulesListJson != null && cachedRulesListJson.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(cachedRulesListJson) as List<dynamic>;
-        for (final item in decoded.whereType<Map<String, dynamic>>()) {
-          final rule = AtoTaxRule.fromJson(item);
-          _recordRule(rule);
-        }
-      } catch (e, stack) {
-        debugPrint(
-            '[TaxRuleService] Warning parsing cached rules list: $e\n$stack');
-      }
-    }
-
-    final cachedRatesJson = _storageService?.loadRawString(_cachedRatesKey);
-    if (cachedRatesJson != null && cachedRatesJson.isNotEmpty) {
-      try {
-        final ratesMap = jsonDecode(cachedRatesJson) as Map<String, dynamic>;
-        for (final entry in ratesMap.entries) {
-          final year = int.tryParse(entry.key);
-          final rate = (entry.value as num?)?.toDouble();
-          if (year != null && rate != null && rate >= 0.50 && rate <= 2.00) {
-            _syncedRatesByStartYear[year] = rate;
-          }
-        }
-      } catch (e, stack) {
-        debugPrint(
-            '[TaxRuleService] Warning parsing cached rate map: $e\n$stack');
-      }
-    }
-  }
-
-  Future<void> _loadBaselineFromAsset() async {
+  Future<void> _initialize() async {
     try {
-      final jsonString = await rootBundle.loadString('assets/data/ato_rates_baseline.json');
-      final dynamic decoded = jsonDecode(jsonString);
-      if (decoded is List) {
-        for (final item in decoded) {
-          if (item is Map<String, dynamic>) {
-            final rule = AtoTaxRule.fromJson(item);
-            final startYear = (item['startYear'] as num?)?.toInt();
-            _recordRule(rule, startYear: startYear);
-          }
-        }
+      final data = await rootBundle.loadString(
+        'assets/data/ato_rates_baseline.json',
+        cache: false,
+      );
+      final snapshot = _parse(data);
+      final compiledYear =
+          int.parse(AppConstants.activeTaxRule.financialYear.substring(0, 4));
+      final fallback = snapshot[compiledYear];
+      if (fallback == null ||
+          fallback['centsPerKmRate'] !=
+              AppConstants.activeTaxRule.centsPerKmRate ||
+          fallback['carDepreciationLimit'] !=
+              AppConstants.activeTaxRule.carDepreciationLimit) {
+        throw const FormatException(
+          'Bundled baseline disagrees with compiled verified FY',
+        );
       }
-    } catch (e) {
-      debugPrint('[TaxRuleService] Note: rootBundle baseline bypassed or unavailable in environment: $e');
+      _replace(snapshot);
+      _baselineLoaded = true;
+    } catch (error) {
+      debugPrint(
+        '[TaxRuleService] Bundled baseline unavailable or invalid: $error',
+      );
+      // Without a verified bundled baseline there is no safe remote anchor.
+      return;
+    }
+    // Old single/list/rate-map caches may contain the Sentinel regression.
+    // Do not import them; accept only a complete, validated v3 snapshot.
+    final cached = _storageService?.loadRawString(cacheKey);
+    if (cached != null) {
+      try {
+        final snapshot = _parse(cached);
+        _checkExtension(snapshot);
+        _replace(snapshot);
+      } catch (error) {
+        debugPrint('[TaxRuleService] Ignoring unverified tax cache: $error');
+      }
     }
   }
 
-  /// Silently fetch latest official rates from Global Cloud (Supabase) or Secondary CDN
-  /// Never throws, never disrupts UI, and operates 100% in the background.
+  static bool _safeAtoUrl(Object? value) {
+    if (value is! String) return false;
+    final uri = Uri.tryParse(value);
+    return uri != null &&
+        uri.scheme == 'https' &&
+        uri.authority == 'www.ato.gov.au' &&
+        uri.path.isNotEmpty;
+  }
+
+  static bool _validNumber(Object? value, double lower, double upper) =>
+      value is num && value.isFinite && value >= lower && value <= upper;
+
+  static Map<int, Map<String, dynamic>> _parse(String body) {
+    final decoded = jsonDecode(body);
+    if (decoded is! List || decoded.isEmpty)
+      throw const FormatException('Incomplete tax snapshot');
+    final rows = <int, Map<String, dynamic>>{};
+    var active = 0;
+    for (final item in decoded) {
+      if (item is! Map<String, dynamic>)
+        throw const FormatException('Malformed tax row');
+      final year = item['startYear'];
+      final rate = item['centsPerKmRate'];
+      final cap = item['carDepreciationLimit'];
+      final instrument = item['cpkInstrumentId'];
+      if (year is! int ||
+          year < _firstYear ||
+          year > 2200 ||
+          rows.containsKey(year) ||
+          item['financialYear'] != _fy(year) ||
+          !_validNumber(rate, .5, 2) ||
+          ((rate as num) * 100 - (rate * 100).round()).abs() > 1e-8 ||
+          item['centsPerKmMaxKm'] != 5000 ||
+          !_validNumber(cap, 10000, 1000000) ||
+          (cap as num) != cap.round() ||
+          instrument is! String ||
+          !RegExp(r'^F\d{4}L\d{5}$').hasMatch(instrument) ||
+          int.parse(instrument.substring(1, 5)) > year ||
+          item['sourceUrl'] != 'https://www.legislation.gov.au/$instrument' ||
+          item['legislativeRef'] is! String ||
+          !(item['legislativeRef'] as String).contains(instrument) ||
+          item['source'] is! String ||
+          !(item['source'] as String).contains(instrument) ||
+          item['carLimitLegislativeRef'] != 'ITAA 1997 s.40-230' ||
+          !_safeAtoUrl(item['carLimitSourceUrl']) ||
+          item.containsKey('logbook_min_weeks') ||
+          item.containsKey('logbook_validity_years') ||
+          (item.containsKey('logbookMinWeeks') &&
+              item['logbookMinWeeks'] != 12) ||
+          (item.containsKey('logbookValidityYears') &&
+              item['logbookValidityYears'] != 5) ||
+          item['isActive'] is! bool) {
+        throw FormatException('Invalid or incomplete tax row: $year');
+      }
+      if (item['isActive'] == true) active++;
+      rows[year] = item;
+    }
+    final last = rows.keys.reduce((a, b) => a > b ? a : b);
+    if (last < _minimumLastYear ||
+        rows.length != last - _firstYear + 1 ||
+        active != 1) {
+      throw const FormatException(
+        'Missing financial years or invalid published active marker',
+      );
+    }
+    return rows;
+  }
+
+  void _checkExtension(Map<int, Map<String, dynamic>> snapshot) {
+    final permittedLast = _startYear(_clock()) + 1;
+    final acceptedLast = _accepted.keys.reduce((a, b) => a > b ? a : b);
+    for (final entry in snapshot.entries) {
+      if (entry.key > permittedLast && entry.key > acceptedLast) {
+        throw const FormatException('Unreviewed distant future year');
+      }
+    }
+    // Known statutory values and their evidence cannot be eroded or replaced
+    // by a remote list, even if its HTTP status is 200 or newer-looking.
+    for (final entry in _accepted.entries) {
+      final incoming = snapshot[entry.key];
+      if (incoming == null) throw const FormatException('Tax year removed');
+      for (final key in const [
+        'financialYear',
+        'startYear',
+        'centsPerKmRate',
+        'centsPerKmMaxKm',
+        'carDepreciationLimit',
+        'cpkInstrumentId',
+        'legislativeRef',
+        'sourceUrl',
+        'source',
+        'carLimitLegislativeRef',
+        'carLimitSourceUrl',
+      ]) {
+        if (incoming[key] != entry.value[key]) {
+          throw FormatException(
+            'Conflicting verified tax value for ${entry.key}: $key',
+          );
+        }
+      }
+    }
+  }
+
+  void _replace(Map<int, Map<String, dynamic>> snapshot) {
+    final rules = {
+      for (final entry in snapshot.entries)
+        _fy(entry.key): AtoTaxRule.fromJson(entry.value),
+    };
+    _accepted
+      ..clear()
+      ..addAll(snapshot);
+    _rulesByYear
+      ..clear()
+      ..addAll(rules);
+  }
+
   Future<bool> syncLatestOfficialRates() async {
-    try {
-      final supabaseUri = Uri.parse(
-          '$_supabaseUrl/rest/v1/ato_tax_rules?select=*&order=start_year.desc');
-      final response = await _httpClient.get(
-        supabaseUri,
-        headers: {
-          'apikey': _anonKey,
-          'Authorization': 'Bearer $_anonKey',
-          'Content-Type': 'application/json',
-        },
-      ).timeout(const Duration(seconds: 8));
-
-      if (response.statusCode == 200) {
-        final List<dynamic> rows = jsonDecode(response.body) as List<dynamic>;
-        if (rows.isNotEmpty) {
-          bool updatedActiveRule = false;
-          for (final item in rows) {
-            if (item is Map<String, dynamic>) {
-              final rule = AtoTaxRule.fromJson(item);
-              final startYear = (item['start_year'] as num?)?.toInt() ??
-                  _extractStartYearFromFy(rule.financialYear);
-
-              if (startYear != null &&
-                  rule.centsPerKmRate >= 0.50 &&
-                  rule.centsPerKmRate <= 2.00) {
-                _recordRule(rule, startYear: startYear);
-
-                final isActive = item['is_active'] == true;
-                if (isActive || !updatedActiveRule) {
-                  _currentRule = rule;
-                  updatedActiveRule = true;
-                }
-              }
-            }
-          }
-
-          _hasSyncedFromCloud = true;
-          await _persistCachedRules();
-          return true;
-        }
-      }
-    } catch (e) {
-      debugPrint('[TaxRuleService] Silent Supabase sync bypassed: $e');
-    }
-
+    await init();
+    if (!_baselineLoaded) return false;
     try {
       final response = await _httpClient
-          .get(Uri.parse(_remoteEndpoint))
+          .get(Uri.parse(remoteEndpoint))
           .timeout(const Duration(seconds: 8));
-
-      if (response.statusCode == 200) {
-        final dynamic decoded = jsonDecode(response.body);
-        if (decoded is List && decoded.isNotEmpty) {
-          bool updatedActiveRule = false;
-          for (final item in decoded) {
-            if (item is Map<String, dynamic>) {
-              final rule = AtoTaxRule.fromJson(item);
-              final startYear = (item['startYear'] as num?)?.toInt() ??
-                  (item['start_year'] as num?)?.toInt() ??
-                  _extractStartYearFromFy(rule.financialYear);
-
-              if (startYear != null &&
-                  rule.centsPerKmRate >= 0.50 &&
-                  rule.centsPerKmRate <= 2.00) {
-                _recordRule(rule, startYear: startYear);
-                final isActive =
-                    item['isActive'] == true || item['is_active'] == true;
-                if (isActive || !updatedActiveRule) {
-                  _currentRule = rule;
-                  updatedActiveRule = true;
-                }
-              }
-            }
-          }
-          if (updatedActiveRule) {
-            await _persistCachedRules();
-            return true;
-          }
-        } else if (decoded is Map<String, dynamic>) {
-          final newRule = AtoTaxRule.fromJson(decoded);
-          if (newRule.centsPerKmRate >= 0.50 &&
-              newRule.centsPerKmRate <= 2.00) {
-            _currentRule = newRule;
-            final startYear = _extractStartYearFromFy(newRule.financialYear);
-            if (startYear != null) {
-              _syncedRatesByStartYear[startYear] = newRule.centsPerKmRate;
-            }
-
-            await _storageService?.saveRawString(_cacheKey, response.body);
-            final stringKeyMap = _syncedRatesByStartYear
-                .map((k, v) => MapEntry(k.toString(), v));
-            await _storageService?.saveRawString(
-                _cachedRatesKey, jsonEncode(stringKeyMap));
-            return true;
-          }
-        }
+      if (response.statusCode != 200) return false;
+      final snapshot = _parse(response.body);
+      _checkExtension(snapshot);
+      // Stage and validate the entire list before publishing any row; a bad
+      // row rejects the whole response. Cache only the same reviewed snapshot.
+      _replace(snapshot);
+      _hasSyncedFromCloud = true;
+      try {
+        await _storageService?.saveRawString(cacheKey, response.body);
+      } catch (error) {
+        debugPrint('[TaxRuleService] Could not cache validated rules: $error');
       }
-    } catch (e) {
-      debugPrint('[TaxRuleService] Silent CDN fallback bypassed: $e');
+      return true;
+    } catch (error) {
+      debugPrint(
+        '[TaxRuleService] Keeping verified statutory baseline: $error',
+      );
+      return false;
     }
-
-    return false;
   }
 
-  Future<void> _persistCachedRules() async {
-    await _storageService?.saveRawString(
-        _cacheKey, jsonEncode(_currentRule.toJson()));
-    final stringKeyMap =
-        _syncedRatesByStartYear.map((k, v) => MapEntry(k.toString(), v));
-    await _storageService?.saveRawString(
-        _cachedRatesKey, jsonEncode(stringKeyMap));
-    final rulesList = _rulesByYear.values.map((r) => r.toJson()).toList();
-    await _storageService?.saveRawString(
-        _cachedRulesListKey, jsonEncode(rulesList));
-  }
+  /// An unsupported date has no verified rate. Never borrow another year's
+  /// number (zero preserves existing numeric callers without a false claim).
+  double getRateForDate(DateTime date) =>
+      _rulesByYear[_fy(_startYear(date))]?.centsPerKmRate ?? 0.0;
 
-  /// Returns the exact statutory ATO rate for any given expense or trip date.
-  /// Dynamically resolves against synced rates, falling back to active rule.
-  double getRateForDate(DateTime date) {
-    final startYear = date.month >= 7 ? date.year : date.year - 1;
-    if (_syncedRatesByStartYear.containsKey(startYear)) {
-      return _syncedRatesByStartYear[startYear]!;
-    }
-    return _currentRule.centsPerKmRate;
-  }
-
-  /// Returns the integer cents per km (e.g. 85, 88, 91) for clean UI display.
   int getRateCentsForDate(DateTime date) =>
       (getRateForDate(date) * 100).round();
-
-  static int? _extractStartYearFromFy(String fy) {
-    final match = RegExp(r'(\d{4})').firstMatch(fy);
-    if (match != null) {
-      return int.tryParse(match.group(1)!);
-    }
-    return null;
-  }
 }

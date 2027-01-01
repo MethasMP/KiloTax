@@ -1,56 +1,66 @@
-name: ATO Tax Rate Sentinel (Autonomous Gazette Crawler)
+name: ATO Tax Rate Sentinel (Report Only)
 
 on:
   schedule:
-    # 1. Peak Gazette Season (May - July): Check weekly every Monday at 02:00 UTC (12:00 PM AEST)
     - cron: '0 2 * 5-7 1'
-    # 2. Regular Off-Peak Season (Aug - April): Check once a month on the 1st at 02:00 UTC
     - cron: '0 2 1 1-4,8-12 *'
-  workflow_dispatch: # Allows manual trigger from GitHub UI
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/ato_tax_sentinel.yml'
+      - 'scripts/ato_sentinel.py'
+      - 'scripts/ato_tax_sentinel.dart'
+      - 'scripts/test_ato_sentinel.py'
+      - 'assets/data/ato_rates_baseline.json'
+      - 'lib/core/constants/app_constants.dart'
+      - 'lib/services/engine/tax_rule_service.dart'
+      - 'lib/services/engine/tax_calculator_service.dart'
+      - 'lib/services/engine/accountant_export_scope.dart'
+      - 'lib/services/engine/tax_pack_builder.dart'
+      - 'test/tax_rule_service_test.dart'
+      - 'test/tax_rule_future_year_simulation_test.dart'
+      - 'test/tax_calculation_scope_test.dart'
+      - 'test/tax_pack_builder_test.dart'
+      - 'test/architecture/tab_performance_policy_test.dart'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  crawl-and-sync:
-    name: Crawl Federal Register of Legislation & Sync Supabase
+  validate-and-report:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout Code Repository
-        uses: actions/checkout@v4
-
-      - name: Setup Python 3.11
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
-      - name: Install Dependencies
+      - name: Test offline validation and failure modes
         run: |
-          pip install pypdf
+          python3 -m unittest discover -s scripts -p test_ato_sentinel.py
+          python3 scripts/ato_sentinel.py --validate-only
+      - name: Government source report (never publishes)
+        if: github.event_name != 'pull_request'
+        run: python3 scripts/ato_sentinel.py
 
-      - name: Run ATO Sentinel Pipeline
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: |
-          python3 scripts/ato_sentinel.py
-
-      - name: Check for Changes in Baseline
-        id: git_status
-        run: |
-          git status --porcelain assets/data/ato_rates_baseline.json
-          if [ -n "$(git status --porcelain assets/data/ato_rates_baseline.json)" ]; then
-            echo "has_changes=true" >> $GITHUB_OUTPUT
-          else
-            echo "has_changes=false" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Commit & Push New Statutory Baseline
-        if: steps.git_status.outputs.has_changes == 'true'
-        run: |
-          git config --global user.name "KiloClaim Statutory Sentinel Bot"
-          git config --global user.email "bot@kiloclaim.com.au"
-          git add assets/data/ato_rates_baseline.json
-          git commit -m "chore(compliance): auto-update statutory ATO rates from Federal Register [skip ci]"
-          git push origin main
+  flutter-rule-regressions:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+      - run: flutter pub get
+      - name: Validate the actual app and exact-year claim scope
+        run: >-
+          flutter test --no-pub --reporter expanded
+          test/tax_rule_service_test.dart
+          test/tax_rule_future_year_simulation_test.dart
+          test/tax_calculation_scope_test.dart
+          test/tax_pack_builder_test.dart
+          test/architecture/tab_performance_policy_test.dart
